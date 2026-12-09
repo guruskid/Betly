@@ -2,6 +2,8 @@
 
 namespace App\Jobs;
 
+use App\Models\User;
+use App\Services\PushNotificationService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -9,19 +11,25 @@ class SendPushNotificationJob implements ShouldQueue
 {
     use Queueable;
 
-    /**
-     * Create a new job instance.
-     */
-    public function __construct()
-    {
-        //
-    }
+    public int $tries = 2;
 
     /**
-     * Execute the job.
+     * @param  array<string, mixed>  $payload
      */
-    public function handle(): void
+    public function __construct(
+        public int $userId,
+        public array $payload,
+        public string $preference,
+    ) {}
+
+    public function handle(PushNotificationService $push): void
     {
-        //
+        $user = User::query()->with('notificationPreferences')->find($this->userId);
+
+        if (! $user || ! (bool) data_get($user->notificationPreferences, $this->preference, false)) {
+            return;
+        }
+
+        $push->send($user, $this->payload);
     }
 }

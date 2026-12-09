@@ -9,11 +9,14 @@ use App\Models\MatchStatistic;
 use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\PredictionResult;
+use App\Services\PredictionNotificationDispatcher;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class PredictionSettlementService
 {
+    public function __construct(private readonly PredictionNotificationDispatcher $notifications) {}
+
     /**
      * Settle every open prediction for a finished fixture. Existing results are
      * immutable: once settled, a prediction is never rewritten.
@@ -25,6 +28,7 @@ class PredictionSettlementService
         }
 
         $settled = 0;
+        $settledPredictions = collect();
 
         DB::transaction(function () use ($fixture, &$settled): void {
             $predictions = Prediction::query()
@@ -62,9 +66,12 @@ class PredictionSettlementService
 
                 $this->archive($prediction, $fixture, $status, $actualOutcome, $statistics);
                 $prediction->update(['locked_at' => $prediction->locked_at ?? now()]);
+                $settledPredictions->push($prediction->fresh(['fixture.league', 'fixture.homeTeam', 'fixture.awayTeam', 'market', 'result']));
                 $settled++;
             }
         });
+
+        $settledPredictions->each(fn (Prediction $prediction) => $this->notifications->settled($prediction));
 
         return $settled;
     }

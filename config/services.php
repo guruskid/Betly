@@ -42,4 +42,10 @@ return [
         'train_token' => env('AI_ENGINE_TRAIN_TOKEN'),
     ],
 
+    'webpush' => [
+        'subject' => env('VAPID_SUBJECT', 'mailto:admin@betly.test'),
+        'vapid_public_key' => env('VAPID_PUBLIC_KEY'),
+        'vapid_private_key' => env('VAPID_PRIVATE_KEY'),
+    ],
+
 ];

@@ -8,6 +8,7 @@ use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
+use App\Services\PredictionNotificationDispatcher;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -19,6 +20,7 @@ class PredictionService
         private readonly PredictionEngineClient $client,
         private readonly FixtureFeatureBuilder $features,
         private readonly PredictionAnalyticsService $analytics,
+        private readonly PredictionNotificationDispatcher $notifications,
     ) {}
 
     /**
@@ -192,6 +194,10 @@ class PredictionService
 
                     if ($prediction->is_recommended) {
                         $this->archivePendingHistory($prediction, $fixture);
+
+                        if ($prediction->wasRecentlyCreated) {
+                            DB::afterCommit(fn () => $this->notifications->published($prediction));
+                        }
                     }
 
                     $stored++;

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\AccuracyController;
 use App\Http\Controllers\Admin\AiSettingsController;
+use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\BookmakerIntegrationController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\FixtureController as AdminFixtureController;
@@ -28,16 +29,26 @@ use App\Http\Controllers\BookmakerController;
 use App\Http\Controllers\BuilderController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\AccountSecurityController;
+use App\Http\Controllers\FollowController;
 use App\Http\Controllers\LeagueController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\PredictionController;
+use App\Http\Controllers\PreferenceController;
 use App\Http\Controllers\PricingController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\ResultController;
+use App\Http\Controllers\SafetyController;
+use App\Http\Controllers\SavedFilterController;
 use App\Http\Controllers\SavedPredictionController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\TeamController;
+use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\UserSlipController;
+use App\Http\Controllers\WatchlistController;
+use App\Http\Controllers\Auth\TwoFactorChallengeController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
@@ -56,13 +67,13 @@ Route::get('/bookmakers', [BookmakerController::class, 'index'])->name('bookmake
 Route::get('/pricing', PricingController::class)->name('pricing');
 
 Route::get('/builder', [BuilderController::class, 'index'])->name('builder.index');
-Route::post('/builder/add/{prediction}', [BuilderController::class, 'add'])->name('builder.add')->middleware('throttle:prediction-builder');
-Route::post('/builder/remove/{prediction}', [BuilderController::class, 'remove'])->name('builder.remove');
-Route::post('/builder/clear', [BuilderController::class, 'clear'])->name('builder.clear');
-Route::post('/builder/create-slip', [BuilderController::class, 'store'])->name('builder.store')->middleware('throttle:prediction-builder');
+Route::post('/builder/add/{prediction}', [BuilderController::class, 'add'])->name('builder.add')->middleware(['throttle:prediction-builder', 'not-self-excluded']);
+Route::post('/builder/remove/{prediction}', [BuilderController::class, 'remove'])->name('builder.remove')->middleware('not-self-excluded');
+Route::post('/builder/clear', [BuilderController::class, 'clear'])->name('builder.clear')->middleware('not-self-excluded');
+Route::post('/builder/create-slip', [BuilderController::class, 'store'])->name('builder.store')->middleware(['throttle:prediction-builder', 'not-self-excluded']);
 
 Route::get('/slip/{bettingSlip:share_token}', [BettingSlipController::class, 'show'])->name('slips.show');
-Route::post('/slip/{bettingSlip:share_token}/generate-code', [BettingSlipController::class, 'generateCode'])->name('slips.generate')->middleware('throttle:10,1');
+Route::post('/slip/{bettingSlip:share_token}/generate-code', [BettingSlipController::class, 'generateCode'])->name('slips.generate')->middleware(['throttle:10,1', 'not-self-excluded']);
 Route::get('/slip/{bettingSlip:share_token}/selections.txt', [BettingSlipController::class, 'selections'])->name('slips.selections');
 Route::get('/slip/{bettingSlip:share_token}/copy.json', [BettingSlipController::class, 'copyPayload'])->name('slips.copy');
 
@@ -76,6 +87,9 @@ Route::middleware('guest')->group(function (): void {
     Route::post('/forgot-password', [PasswordResetLinkController::class, 'store'])->name('password.email');
     Route::get('/reset-password/{token}', [NewPasswordController::class, 'create'])->name('password.reset');
     Route::post('/reset-password', [NewPasswordController::class, 'store'])->name('password.store');
+
+    Route::get('/two-factor-challenge', [TwoFactorChallengeController::class, 'create'])->name('two-factor.challenge');
+    Route::post('/two-factor-challenge', [TwoFactorChallengeController::class, 'store'])->name('two-factor.challenge.store');
 });
 
 Route::post('/logout', [LoginController::class, 'destroy'])->middleware('auth')->name('logout');
@@ -91,7 +105,7 @@ Route::middleware('auth')->group(function (): void {
 });
 
 Route::middleware('auth')->group(function (): void {
-    Route::post('/billing/checkout/{plan}', [BillingController::class, 'checkout'])->name('billing.checkout');
+    Route::post('/billing/checkout/{plan}', [BillingController::class, 'checkout'])->name('billing.checkout')->middleware('not-self-excluded');
     Route::get('/billing/callback', [BillingController::class, 'callback'])->name('billing.callback');
 });
 
@@ -102,12 +116,34 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::post('/dashboard/saved/{prediction}', [SavedPredictionController::class, 'store'])->name('dashboard.saved.store');
     Route::delete('/dashboard/saved/{prediction}', [SavedPredictionController::class, 'destroy'])->name('dashboard.saved.destroy');
     Route::get('/dashboard/slips', [UserSlipController::class, 'index'])->name('dashboard.slips');
+    Route::get('/dashboard/watchlist', [WatchlistController::class, 'index'])->name('watchlist.index');
+    Route::post('/dashboard/watchlist/{fixture}', [WatchlistController::class, 'toggle'])->name('watchlist.toggle');
+    Route::get('/dashboard/filters', [SavedFilterController::class, 'index'])->name('saved-filters.index');
+    Route::post('/dashboard/filters', [SavedFilterController::class, 'store'])->name('saved-filters.store');
+    Route::delete('/dashboard/filters/{savedFilter}', [SavedFilterController::class, 'destroy'])->name('saved-filters.destroy');
+    Route::post('/follows/{type}/{id}', [FollowController::class, 'toggle'])->name('follows.toggle');
+
+    Route::get('/dashboard/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::patch('/dashboard/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
+    Route::patch('/dashboard/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
+    Route::delete('/dashboard/notifications/{notification}', [NotificationController::class, 'destroy'])->name('notifications.destroy');
 });
 
 Route::middleware('auth')->group(function (): void {
     Route::get('/dashboard/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/dashboard/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/dashboard/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
+    Route::get('/dashboard/preferences', [PreferenceController::class, 'edit'])->name('notification-preferences.edit');
+    Route::patch('/dashboard/preferences', [PreferenceController::class, 'update'])->name('notification-preferences.update');
+    Route::post('/push-subscriptions', [PushSubscriptionController::class, 'store'])->name('push-subscriptions.store');
+    Route::delete('/push-subscriptions/{pushSubscription}', [PushSubscriptionController::class, 'destroy'])->name('push-subscriptions.destroy');
+    Route::get('/dashboard/account-security', [AccountSecurityController::class, 'index'])->name('account-security.index');
+    Route::get('/two-factor/setup', [TwoFactorController::class, 'setup'])->name('two-factor.setup');
+    Route::post('/two-factor/enable', [TwoFactorController::class, 'enable'])->name('two-factor.enable');
+    Route::post('/two-factor/disable', [TwoFactorController::class, 'disable'])->name('two-factor.disable');
+    Route::patch('/dashboard/safety', [SafetyController::class, 'update'])->name('safety.update');
+    Route::post('/dashboard/safety/self-exclusion', [SafetyController::class, 'selfExclude'])->name('safety.self-exclude');
+    Route::post('/dashboard/safety/self-exclusion/end', [SafetyController::class, 'deactivateSelfExclusion'])->name('safety.self-exclusion-end');
 });
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(function (): void {
@@ -156,9 +192,12 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::post('/integrations/bookmakers/{bookmaker}/validate', [BookmakerIntegrationController::class, 'validateConfiguration'])->name('integrations.bookmakers.validate');
 
     Route::get('/logs', [SystemLogController::class, 'index'])->name('logs.index');
+    Route::get('/health', OperationalHealthController::class)->name('health');
+    Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
 
     Route::get('/settings', [AdminSettingController::class, 'index'])->name('settings.index');
     Route::patch('/settings', [AdminSettingController::class, 'update'])->name('settings.update');
     Route::post('/settings', [AdminSettingController::class, 'store'])->name('settings.store');
     Route::delete('/settings/{setting}', [AdminSettingController::class, 'destroy'])->name('settings.destroy');
 });
+use App\Http\Controllers\Admin\OperationalHealthController;

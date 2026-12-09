@@ -44,3 +44,9 @@ Schedule::command('notifications:send-daily-prediction-digest')
     ->withoutOverlapping()
     ->onOneServer()
     ->name('daily-prediction-digest');
+
+Schedule::command('reliability:reconcile --apply')
+    ->dailyAt('03:00')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('reliability-reconciliation');

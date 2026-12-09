@@ -139,6 +139,7 @@ class PredictionController extends Controller
             'chartData' => $this->chartData($predictionsByMarket),
             'dataMode' => SystemSetting::get('football.data_mode', 'demo'),
             'quality' => $qualityService->forFixture($fixture),
+            'isWatched' => request()->user()?->watchedFixtures()->whereKey($fixture->id)->exists() ?? false,
         ]);
     }
 

@@ -33,6 +33,15 @@
                     <h1 class="mt-1 font-display text-3xl font-bold text-[#f7f5ee]">{{ $league->name }}</h1>
                     <p class="mt-1 text-[11px] text-[#9ebbaa]">Fixtures, standings and prediction coverage from the current dataset.</p>
                 </div>
+                @auth
+                    <form method="POST" action="{{ route('follows.toggle', ['type' => 'league', 'id' => $league->id]) }}" class="ml-auto">
+                        @csrf
+                        <button class="{{ $isFollowing ? 'btn-secondary' : 'btn-primary' }} btn-sm">
+                            <i data-lucide="{{ $isFollowing ? 'check' : 'bell' }}" class="h-3.5 w-3.5"></i>
+                            {{ $isFollowing ? 'Following' : 'Follow league' }}
+                        </button>
+                    </form>
+                @endauth
             </div>
         </section>
 

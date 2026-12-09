@@ -23,8 +23,11 @@
             @foreach ([
                 ['route' => 'dashboard', 'label' => 'Overview', 'icon' => 'layout-dashboard', 'match' => 'dashboard'],
                 ['route' => 'dashboard.saved', 'label' => 'Saved', 'icon' => 'bookmark', 'match' => 'dashboard.saved*'],
+                ['route' => 'watchlist.index', 'label' => 'Watchlist', 'icon' => 'eye', 'match' => 'watchlist.*'],
+                ['route' => 'saved-filters.index', 'label' => 'Filters', 'icon' => 'list-filter', 'match' => 'saved-filters.*'],
                 ['route' => 'dashboard.history', 'label' => 'My history', 'icon' => 'clock', 'match' => 'dashboard.history'],
                 ['route' => 'dashboard.slips', 'label' => 'Betting slips', 'icon' => 'file-text', 'match' => 'dashboard.slips'],
+                ['route' => 'notifications.index', 'label' => 'Notifications', 'icon' => 'bell', 'match' => 'notifications.*'],
                 ['route' => 'profile.edit', 'label' => 'Profile', 'icon' => 'settings', 'match' => 'profile.*'],
             ] as $item)
                 <a href="{{ route($item['route']) }}" class="inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition {{ request()->routeIs($item['match']) ? 'bg-electric-400/10 text-electric-300 ring-1 ring-inset ring-electric-400/20' : 'text-slate-400 hover:bg-white/[0.05] hover:text-white' }}">

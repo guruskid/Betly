@@ -20,7 +20,7 @@
             </div>
         </div>
 
-        <form method="POST" action="/two-factor/enable" class="surface p-5 sm:p-6">
+        <form method="POST" action="{{ route('two-factor.enable') }}" class="surface p-5 sm:p-6">
             @csrf
             <div class="grid gap-4 sm:grid-cols-2">
                 <div>

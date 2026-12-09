@@ -4,7 +4,7 @@
         <p class="mt-1 text-[11px] leading-relaxed text-slate-500">Set preferences, acknowledge play risks, or pause all betting-related activity.</p>
     </div>
 
-    <form method="POST" action="/dashboard/safety" class="mt-5 grid gap-4 sm:grid-cols-2">
+    <form method="POST" action="{{ route('safety.update') }}" class="mt-5 grid gap-4 sm:grid-cols-2">
         @csrf
         @method('PATCH')
         <div>
@@ -35,7 +35,7 @@
             <p class="text-xs font-semibold text-amber-200">Self-exclusion is active</p>
             <p class="mt-1 text-[11px] text-amber-100/65">Betting activity is blocked until {{ $user->self_excluded_until->toDayDateTimeString() }}.</p>
             @if ($user->self_excluded_until->lte(now()->addYears(99)))
-                <form method="POST" action="/dashboard/safety/self-exclusion/end" class="mt-4 flex flex-col gap-3 sm:flex-row">
+                <form method="POST" action="{{ route('safety.self-exclusion-end') }}" class="mt-4 flex flex-col gap-3 sm:flex-row">
                     @csrf
                     <input name="current_password" type="password" required autocomplete="current-password" class="input" placeholder="Current password">
                     <button type="submit" class="btn-secondary btn-sm shrink-0">End temporary exclusion</button>
@@ -43,7 +43,7 @@
             @endif
         </div>
     @else
-        <form method="POST" action="/dashboard/safety/self-exclusion">
+        <form method="POST" action="{{ route('safety.self-exclude') }}">
             @csrf
             <label for="duration" class="label">Self-exclude for</label>
             <select id="duration" name="duration" required class="select mt-1">

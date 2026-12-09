@@ -60,6 +60,10 @@ class TeamController extends Controller
             'upcomingFixtures' => $upcomingFixtures,
             'recentFixtures' => $recentFixtures,
             'recentPredictions' => $recentPredictions,
+            'isFollowing' => $request->user()?->follows()
+                ->where('followable_type', Team::class)
+                ->where('followable_id', $team->id)
+                ->exists() ?? false,
         ]);
     }
 }

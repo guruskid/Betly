@@ -50,9 +50,11 @@
                 </div>
                 <div>
                     <p class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-600">Operations</p>
+                    <a href="{{ route('admin.health') }}" class="admin-link {{ request()->routeIs('admin.health') ? 'admin-link-active' : '' }}"><i data-lucide="activity" class="h-4 w-4"></i> Operational health</a>
                     <a href="{{ route('admin.integrations.football') }}" class="admin-link {{ request()->routeIs('admin.integrations.football*') ? 'admin-link-active' : '' }}"><i data-lucide="database" class="h-4 w-4"></i> Football API</a>
                     <a href="{{ route('admin.integrations.bookmakers') }}" class="admin-link {{ request()->routeIs('admin.integrations.bookmakers*') ? 'admin-link-active' : '' }}"><i data-lucide="wallet" class="h-4 w-4"></i> Bookmakers</a>
                     <a href="{{ route('admin.logs.index') }}" class="admin-link {{ request()->routeIs('admin.logs.*') ? 'admin-link-active' : '' }}"><i data-lucide="scroll-text" class="h-4 w-4"></i> System logs</a>
+                    <a href="{{ route('admin.audit-logs.index') }}" class="admin-link {{ request()->routeIs('admin.audit-logs.*') ? 'admin-link-active' : '' }}"><i data-lucide="shield-check" class="h-4 w-4"></i> Audit trail</a>
                 </div>
                 <div>
                     <p class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-600">Platform</p>

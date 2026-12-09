@@ -75,6 +75,12 @@
                     @else
                         <span class="rounded-full bg-[#eef3eb] px-2.5 py-1 text-[8px] font-bold uppercase tracking-[0.08em] text-[#1d7047]">Pro</span>
                     @endif
+                    <a href="{{ route('notifications.index') }}" class="relative icon-btn h-9 w-9" title="Notifications" aria-label="Notifications">
+                        <i data-lucide="bell" class="h-4 w-4"></i>
+                        @if ($accountUnreadNotifications > 0)
+                            <span class="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-electric-400 px-1 text-[8px] font-bold text-ink-950">{{ min(99, $accountUnreadNotifications) }}</span>
+                        @endif
+                    </a>
                     <a href="{{ route('builder.index') }}" class="relative icon-btn h-9 w-9" title="Prediction builder" aria-label="Prediction builder">
                         <i data-lucide="layers" class="h-4 w-4"></i>
                         @if (count((array) session('builder.selections', [])) > 0)
@@ -94,6 +100,9 @@
                             </div>
                             <div class="p-1.5">
                                 <a href="{{ route('dashboard') }}" class="admin-link"><i data-lucide="layout-dashboard" class="h-4 w-4"></i> My dashboard</a>
+                                <a href="{{ route('notifications.index') }}" class="admin-link"><i data-lucide="bell" class="h-4 w-4"></i> Notifications</a>
+                                <a href="{{ route('watchlist.index') }}" class="admin-link"><i data-lucide="eye" class="h-4 w-4"></i> Watchlist</a>
+                                <a href="{{ route('saved-filters.index') }}" class="admin-link"><i data-lucide="list-filter" class="h-4 w-4"></i> Saved filters</a>
                                 <a href="{{ route('dashboard.saved') }}" class="admin-link"><i data-lucide="bookmark" class="h-4 w-4"></i> Saved predictions</a>
                                 <a href="{{ route('dashboard.slips') }}" class="admin-link"><i data-lucide="file-text" class="h-4 w-4"></i> My betting slips</a>
                                 <a href="{{ route('pricing') }}" class="admin-link"><i data-lucide="credit-card" class="h-4 w-4"></i> Plan & billing</a>
@@ -157,6 +166,25 @@
     </header>
 
     <x-flash-toast />
+
+    @auth
+        @if ($accountRemindersEnabled && auth()->user()->play_reminder_minutes > 0)
+            <div
+                x-data="{ show: false }"
+                x-init="window.setTimeout(() => show = true, {{ auth()->user()->play_reminder_minutes * 60000 }})"
+                x-show="show"
+                x-cloak
+                class="fixed bottom-4 left-4 right-4 z-40 mx-auto max-w-xl rounded-xl border border-amber-300/30 bg-[#2b2418] p-4 shadow-2xl"
+                role="status"
+            >
+                <div class="flex items-start gap-3">
+                    <i data-lucide="clock-3" class="mt-0.5 h-4 w-4 shrink-0 text-amber-300"></i>
+                    <p class="flex-1 text-xs leading-relaxed text-amber-100">Take a moment to review your time and decisions. Betly predictions are not guarantees, and you should never chase a loss.</p>
+                    <button type="button" @click="show = false" class="text-amber-200" aria-label="Dismiss reminder"><i data-lucide="x" class="h-4 w-4"></i></button>
+                </div>
+            </div>
+        @endif
+    @endauth
 
     <main class="min-h-[70vh]">
         @yield('content')

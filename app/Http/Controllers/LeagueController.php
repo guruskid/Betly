@@ -67,6 +67,10 @@ class LeagueController extends Controller
             'recentFixtures' => $recentFixtures,
             'recentPredictions' => $recentPredictions,
             'recentForm' => $recentForm,
+            'isFollowing' => $request->user()?->follows()
+                ->where('followable_type', League::class)
+                ->where('followable_id', $league->id)
+                ->exists() ?? false,
         ]);
     }
 }

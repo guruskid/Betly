@@ -30,6 +30,15 @@
                     <h1 class="mt-1 font-display text-3xl font-bold text-[#f7f5ee]">{{ $team->name }}</h1>
                     <p class="mt-1 text-[11px] text-[#9ebbaa]">{{ $team->venue ?: 'Venue not listed' }}@if ($team->founded) · Founded {{ $team->founded }}@endif</p>
                 </div>
+                @auth
+                    <form method="POST" action="{{ route('follows.toggle', ['type' => 'team', 'id' => $team->id]) }}" class="ml-auto">
+                        @csrf
+                        <button class="{{ $isFollowing ? 'btn-secondary' : 'btn-primary' }} btn-sm">
+                            <i data-lucide="{{ $isFollowing ? 'check' : 'bell' }}" class="h-3.5 w-3.5"></i>
+                            {{ $isFollowing ? 'Following' : 'Follow team' }}
+                        </button>
+                    </form>
+                @endauth
             </div>
         </section>
 

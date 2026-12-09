@@ -103,9 +103,17 @@
             <div class="surface p-5">
                 <p class="text-xs font-semibold text-white">Account security</p>
                 <p class="mt-2 text-[11px] leading-relaxed text-slate-500">Sessions are protected with Laravel's encrypted cookies. Your role controls access to the admin console. API secrets are encrypted at rest.</p>
-                <a href="/dashboard/account-security" class="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-electric-300">Sign-in activity and sessions <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i></a>
-                <a href="{{ route('responsible-gambling') }}" class="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-electric-300">Responsible play <i data-lucide="arrow-right" class="h-3 w-3"></i></a>
+                <div class="mt-3 flex flex-col gap-2">
+                    <a href="{{ route('account-security.index') }}" class="inline-flex items-center gap-1 text-[11px] font-semibold text-electric-300">Sign-in activity and sessions <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i></a>
+                    <a href="{{ route('notification-preferences.edit') }}" class="inline-flex items-center gap-1 text-[11px] font-semibold text-electric-300">Notification preferences <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i></a>
+                    <a href="{{ route('responsible-gambling') }}" class="inline-flex items-center gap-1 text-[11px] font-semibold text-electric-300">Responsible play <i data-lucide="arrow-right" class="h-3 w-3"></i></a>
+                </div>
             </div>
         </aside>
+    </div>
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-2">
+        @include('dashboard.partials.two-factor')
+        @include('dashboard.partials.responsible-gambling')
     </div>
 @endsection

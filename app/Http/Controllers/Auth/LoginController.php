@@ -70,7 +70,7 @@ class LoginController extends Controller
                 'requested_at' => now()->timestamp,
             ]);
 
-            return redirect('/two-factor-challenge');
+            return redirect()->route('two-factor.challenge');
         }
 
         $request->session()->regenerate();

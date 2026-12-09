@@ -65,10 +65,15 @@ class AppServiceProvider extends ServiceProvider
         View::composer('*', function ($view): void {
             $user = auth()->user();
             $access = app(PlanAccessService::class);
+            $user?->loadMissing('notificationPreferences');
 
             $view->with('accountPlan', $access->currentPlan($user));
             $view->with('accountHasPremium', $access->hasPremium($user));
             $view->with('accountMaxSelections', $access->maxBuilderSelections($user));
+            $view->with('accountUnreadNotifications', $user?->unreadNotifications()->count() ?? 0);
+            $view->with('accountRemindersEnabled', $user
+                ? ($user->notificationPreferences?->responsible_play_reminders ?? true)
+                : false);
         });
     }
 }

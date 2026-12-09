@@ -22,12 +22,12 @@
     @endif
 
     @if ($user->hasTwoFactorEnabled())
-        <form method="POST" action="/two-factor/disable" class="mt-5 flex flex-col gap-3 sm:flex-row">
+        <form method="POST" action="{{ route('two-factor.disable') }}" class="mt-5 flex flex-col gap-3 sm:flex-row">
             @csrf
             <input name="current_password" type="password" required autocomplete="current-password" class="input" placeholder="Current password">
             <button type="submit" class="btn-secondary btn-sm shrink-0">Disable 2FA</button>
         </form>
     @else
-        <a href="/two-factor/setup" class="btn-primary btn-sm mt-5">Set up authenticator</a>
+        <a href="{{ route('two-factor.setup') }}" class="btn-primary btn-sm mt-5">Set up authenticator</a>
     @endif
 </section>

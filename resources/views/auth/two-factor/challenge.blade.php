@@ -9,7 +9,7 @@
         <p class="mt-2 text-xs leading-relaxed text-slate-500">Enter the six-digit code from your authenticator app, or use a recovery code.</p>
     </div>
 
-    <form method="POST" action="/two-factor-challenge" class="space-y-4">
+    <form method="POST" action="{{ route('two-factor.challenge.store') }}" class="space-y-4">
         @csrf
         <div>
             <label for="code" class="label">Authentication or recovery code</label>

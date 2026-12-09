@@ -170,10 +170,19 @@
                     <a href="{{ route('pricing') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-[10px] font-semibold text-[#f7f5ee] transition hover:bg-white/10"><i data-lucide="lock" class="h-3 w-3"></i> Unlock with Pro</a>
                 @endif
                 @auth
+                    <form method="POST" action="{{ route('watchlist.toggle', $fixture) }}">
+                        @csrf
+                        <button type="submit" class="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-[10px] font-semibold text-[#f7f5ee] transition hover:bg-white/10">
+                            <i data-lucide="{{ $isWatched ? 'eye-off' : 'eye' }}" class="h-3 w-3"></i>
+                            {{ $isWatched ? 'Unwatch' : 'Watch' }}
+                        </button>
+                    </form>
+                    @if ($bestPrediction)
                     <form method="POST" action="{{ route('dashboard.saved.store', $bestPrediction) }}">
                         @csrf
                         <button type="submit" class="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-[10px] font-semibold text-[#f7f5ee] transition hover:bg-white/10"><i data-lucide="bookmark" class="h-3 w-3"></i> Save</button>
                     </form>
+                    @endif
                 @else
                     <a href="{{ route('login') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-[10px] font-semibold text-[#f7f5ee] transition hover:bg-white/10"><i data-lucide="bookmark" class="h-3 w-3"></i> Sign in to save</a>
                 @endauth

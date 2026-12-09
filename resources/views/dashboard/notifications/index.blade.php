@@ -21,7 +21,7 @@
     <div class="surface mt-5 divide-y divide-white/[0.06] overflow-hidden">
         @forelse ($notifications as $notification)
             @php($payload = $notification->data)
-            <article class="flex gap-4 p-4 {{ $notification->read_at ? 'opacity-70' : '' }}">
+            <article class="notification-row flex gap-4 p-4 {{ $notification->read_at ? 'opacity-70' : '' }}">
                 <span class="mt-1 h-2 w-2 shrink-0 rounded-full {{ $notification->read_at ? 'bg-slate-700' : 'bg-electric-400' }}"></span>
                 <div class="min-w-0 flex-1">
                     <p class="text-xs font-semibold text-white">
@@ -33,7 +33,7 @@
                     </p>
                     <p class="mt-2 text-[10px] text-slate-600">{{ $notification->created_at->diffForHumans() }}</p>
                 </div>
-                <div class="flex items-start gap-2">
+                <div class="notification-actions flex items-start gap-2">
                     @if (! empty($payload['url']))
                         <a href="{{ $payload['url'] }}" class="btn-secondary btn-sm">Open</a>
                     @endif

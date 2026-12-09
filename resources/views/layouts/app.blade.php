@@ -13,6 +13,7 @@
     <meta property="og:type" content="website">
     <link rel="preload" as="style" href="{{ asset('assets/app.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/mobile.css') }}">
     @php
         $assetVersion = fn (string $path): string => asset($path).'?v='.(@filemtime(public_path($path)) ?: '1');
     @endphp
@@ -54,7 +55,7 @@
         </div>
     </div>
 
-    <header class="sticky top-0 z-50 border-b border-white/[0.07] bg-ink-950/80 backdrop-blur-xl">
+    <header class="site-header sticky top-0 z-50 border-b border-white/[0.07] bg-ink-950/80 backdrop-blur-xl">
         <div class="shell flex h-16 items-center justify-between gap-4">
             <div class="flex items-center gap-8">
                 <x-brand />
@@ -142,7 +143,7 @@
             </div>
         </div>
 
-        <div x-data="{ open: false }" @toggle-mobile-nav.window="open = !open" x-show="open" x-cloak x-transition class="border-t border-white/[0.07] bg-ink-950/95 lg:hidden">
+        <div x-data="{ open: false }" @toggle-mobile-nav.window="open = !open" x-show="open" x-cloak x-transition class="mobile-site-nav border-t border-white/[0.07] bg-ink-950/95 lg:hidden">
             <div class="shell space-y-3 py-4">
                 <nav class="grid gap-1">
                     <a href="{{ route('home') }}" class="admin-link {{ request()->routeIs('home') ? 'admin-link-active' : '' }}"><i data-lucide="home" class="h-4 w-4"></i> Dashboard</a>
@@ -193,7 +194,7 @@
     @if (! View::hasSection('hide-footer'))
     <footer class="mt-12 border-t border-[#e2e6e0] bg-[#fafcf9]">
         <div class="shell py-12">
-            <div class="grid gap-8 md:grid-cols-2 lg:grid-cols-[1.5fr_0.8fr_0.8fr_1.2fr]">
+            <div class="footer-grid grid gap-8 md:grid-cols-2 lg:grid-cols-[1.5fr_0.8fr_0.8fr_1.2fr]">
                 <div>
                     <x-brand />
                     <p class="mt-4 max-w-xs text-[13px] leading-relaxed text-slate-500">

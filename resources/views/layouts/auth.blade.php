@@ -9,6 +9,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="preload" as="style" href="{{ asset('assets/app.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/mobile.css') }}">
     @php
         $assetVersion = fn (string $path): string => asset($path).'?v='.(@filemtime(public_path($path)) ?: '1');
     @endphp

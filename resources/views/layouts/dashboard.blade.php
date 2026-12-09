@@ -13,13 +13,13 @@
                     <p class="text-xs text-slate-500">{{ auth()->user()->email }}</p>
                 </div>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="member-heading-actions flex items-center gap-2">
                 <a href="{{ route('builder.index') }}" class="btn-secondary btn-sm"><i data-lucide="layers" class="h-3.5 w-3.5"></i> Open builder</a>
                 <a href="{{ route('predictions.index') }}" class="btn-primary btn-sm"><i data-lucide="sparkles" class="h-3.5 w-3.5"></i> Explore picks</a>
             </div>
         </div>
 
-        <nav class="mt-6 flex gap-1 overflow-x-auto rounded-xl border border-white/[0.07] bg-white/[0.025] p-1.5">
+        <nav class="dashboard-tabs mt-6 flex gap-1 overflow-x-auto rounded-xl border border-white/[0.07] bg-white/[0.025] p-1.5">
             @foreach ([
                 ['route' => 'dashboard', 'label' => 'Overview', 'icon' => 'layout-dashboard', 'match' => 'dashboard'],
                 ['route' => 'dashboard.saved', 'label' => 'Saved', 'icon' => 'bookmark', 'match' => 'dashboard.saved*'],

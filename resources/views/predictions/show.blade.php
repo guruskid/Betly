@@ -55,7 +55,7 @@
         </nav>
 
         {{-- Match header --}}
-        <section class="overflow-hidden brand-band rounded-xl text-[#f7f5ee]">
+        <section class="prediction-detail-header overflow-hidden brand-band rounded-xl text-[#f7f5ee]">
             <div class="grid gap-5 p-5 lg:grid-cols-[1fr_300px] lg:gap-8 lg:p-6">
                 <div>
                     <div class="flex flex-wrap items-center gap-2 text-[9px] font-bold uppercase tracking-[0.12em] text-[#9ebbaa]">
@@ -71,7 +71,7 @@
                         @endif
                     </div>
 
-                    <div class="mt-5 grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-5">
+                    <div class="prediction-detail-team-row mt-5 grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-5">
                         <div class="flex min-w-0 items-center gap-3">
                             <x-team-crest :team="$fixture->homeTeam" size="lg" />
                             <div class="min-w-0">
@@ -151,7 +151,7 @@
                 </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2 border-t border-white/10 px-5 py-3 lg:px-6">
+            <div class="mobile-actions flex flex-wrap items-center gap-2 border-t border-white/10 px-5 py-3 lg:px-6">
                 <button
                     type="button"
                     class="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-[10px] font-semibold text-[#f7f5ee] transition hover:bg-white/10"

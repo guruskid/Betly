@@ -15,7 +15,7 @@
 @endphp
 
 @section('content')
-    <div class="shell flex flex-col py-4 pb-20 lg:h-[calc(100vh-92px)] lg:min-h-[640px] lg:overflow-hidden lg:pb-4">
+    <div class="prediction-desk shell flex flex-col py-4 pb-20 lg:h-[calc(100vh-92px)] lg:min-h-[640px] lg:overflow-hidden lg:pb-4">
         {{-- Desk header --}}
         <div class="mb-3 overflow-hidden brand-band rounded-xl px-4 py-3.5 sm:px-5">
             <div class="flex flex-wrap items-center justify-between gap-4">
@@ -41,7 +41,7 @@
             </div>
         </div>
 
-        <div class="grid min-h-0 flex-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)_300px]">
+        <div class="prediction-desk-columns grid min-h-0 flex-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)_300px]">
             {{-- Match list --}}
             <aside class="surface flex min-h-0 flex-col">
                 <form method="GET" action="{{ route('home') }}" data-ajax="true" class="space-y-2 border-b border-[#e8ece7] p-3">
@@ -71,7 +71,7 @@
                     <a href="{{ route('predictions.index') }}" class="text-[10px] font-semibold text-[#1d7047] hover:underline">All predictions</a>
                 </div>
 
-                <div class="max-h-[380px] min-h-0 flex-1 overflow-y-auto lg:max-h-none">
+                <div class="prediction-match-list max-h-[380px] min-h-0 flex-1 overflow-y-auto lg:max-h-none">
                     @forelse ($fixtures as $fixture)
                         @php
                             $pick = $fixture->bestPrediction();
@@ -131,7 +131,7 @@
                             <a href="{{ route('predictions.show', $selected) }}" class="shrink-0 text-[10px] font-semibold text-[#1d7047] hover:underline">Full analysis</a>
                         </div>
 
-                        <div class="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                        <div class="prediction-team-row mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                             <div class="flex min-w-0 items-center gap-2.5">
                                 <x-team-crest :team="$selected->homeTeam" size="md" />
                                 <p class="truncate text-[13px] font-bold text-slate-200">{{ $selected->homeTeam->short_name ?: $selected->homeTeam->name }}</p>
@@ -152,7 +152,7 @@
                         </div>
                     </div>
 
-                    <div class="min-h-0 flex-1 overflow-y-auto p-4">
+                    <div class="prediction-content min-h-0 flex-1 overflow-y-auto p-4">
                         @if ($selectedPrediction)
                             <div class="rounded-xl bg-[#edf4ee] p-3.5">
                                 <div class="flex items-start justify-between gap-3">

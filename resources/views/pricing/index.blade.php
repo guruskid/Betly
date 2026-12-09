@@ -1,0 +1,58 @@
+@extends('layouts.app')
+
+@section('title', 'Plans & pricing — Betly')
+@section('description', 'Free and Pro access to Betly prediction markets and analysis.')
+
+@section('content')
+    <div class="shell py-8">
+        <div class="rounded-xl bg-[#103d2a] px-5 py-6">
+            <p class="text-[9px] font-bold uppercase tracking-[0.14em] text-[#9ebbaa]">Plans</p>
+            <h1 class="mt-2 font-display text-[30px] font-bold tracking-[-0.03em] text-[#f7f5ee]">Choose your access</h1>
+            <p class="mt-2 max-w-xl text-[12px] leading-relaxed text-[#aec7b8]">Three core markets are free to explore. Pro unlocks the full market board, advanced scorelines and value indicators.</p>
+        </div>
+
+        <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            @foreach ($plans as $plan)
+                @php $current = $currentPlan?->id === $plan->id; @endphp
+                <div class="surface flex flex-col p-5 {{ $plan->slug === 'pro-weekly' ? 'ring-1 ring-[#1f7a4d]' : '' }}">
+                    <div class="flex items-center justify-between">
+                        <h2 class="font-display text-lg font-bold text-slate-100">{{ $plan->name }}</h2>
+                        @if ($plan->slug === 'pro-weekly')
+                            <span class="rounded-full bg-[#eef3eb] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">Popular</span>
+                        @endif
+                    </div>
+                    <p class="mt-2 min-h-[32px] text-[11px] leading-relaxed text-slate-500">{{ $plan->description }}</p>
+                    <p class="mt-4 font-display text-2xl font-bold text-slate-100">
+                        {{ $plan->isFree() ? 'Free' : $plan->currency.' '.number_format((float) $plan->price) }}
+                        @if (! $plan->isFree())<span class="text-[11px] font-medium text-slate-500"> / {{ $plan->billing_period === 'yearly' ? 'year' : ($plan->billing_period === 'weekly' ? 'week' : 'month') }}</span>@endif
+                    </p>
+
+                    <ul class="mt-4 flex-1 space-y-1.5 text-[11px] text-slate-500">
+                        <li>{{ $plan->hasFeature('advanced_markets') ? 'All 14 markets' : '3 core markets' }}</li>
+                        <li>{{ $plan->hasFeature('value_bets') ? 'Value indicators' : 'Basic probabilities' }}</li>
+                        <li>Up to {{ $plan->maxBuilderSelections() }} slip selections</li>
+                        <li>{{ $plan->hasFeature('full_history') ? 'Full history and analysis' : 'Standard history' }}</li>
+                    </ul>
+
+                    <div class="mt-5">
+                        @if ($current)
+                            <span class="flex h-9 items-center justify-center rounded-lg bg-[#eef3eb] text-[10px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">Current plan</span>
+                        @elseif ($plan->isFree())
+                            <a href="{{ auth()->check() ? route('home') : route('register') }}" class="btn-secondary btn-sm w-full">Use Free</a>
+                        @elseif (auth()->check() && $paystackConfigured)
+                            <form method="POST" action="{{ route('billing.checkout', $plan) }}" data-ajax="false">@csrf<button class="btn-primary btn-sm w-full">Upgrade</button></form>
+                        @elseif (auth()->check())
+                            <span class="btn-secondary btn-sm w-full cursor-default">Checkout not configured</span>
+                        @else
+                            <a href="{{ route('login') }}" class="btn-primary btn-sm w-full">Sign in to upgrade</a>
+                        @endif
+                    </div>
+                </div>
+            @endforeach
+        </div>
+
+        @if (! $paystackConfigured)
+            <p class="mt-3 rounded-lg border border-[#e8dcc1] bg-[#faf6ec] px-3 py-2 text-[10px] text-[#8a6b2a]">Online card checkout needs Paystack keys. An administrator can activate a plan manually.</p>
+        @endif
+    </div>
+@endsection

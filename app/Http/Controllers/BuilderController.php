@@ -1,0 +1,187 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\BookmakerIntegration;
+use App\Models\Fixture;
+use App\Models\League;
+use App\Models\Prediction;
+use App\Models\PredictionMarket;
+use App\Services\Billing\PlanAccessService;
+use App\Services\Bookmakers\BettingSlipService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Session;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+
+class BuilderController extends Controller
+{
+    private const SESSION_KEY = 'builder.selections';
+
+    public function __construct(private readonly PlanAccessService $access) {}
+
+    public function index(Request $request): View
+    {
+        $ids = $this->selectedIds();
+        $selections = $this->selectedPredictions($ids);
+
+        $filters = $request->validate([
+            'league' => ['nullable', 'integer', 'exists:leagues,id'],
+            'market' => ['nullable', 'string', 'max:50'],
+            'confidence' => ['nullable', 'in:high,medium,low'],
+        ]);
+
+        $selectedFixtureIds = $selections->pluck('fixture_id')->all();
+
+        $fixtures = Fixture::query()
+            ->upcoming()
+            ->with([
+                'league',
+                'homeTeam',
+                'awayTeam',
+                'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
+            ])
+            ->when($filters['league'] ?? null, fn ($query, $league) => $query->where('league_id', $league))
+            ->when($filters['market'] ?? null, function ($query, $market): void {
+                $query->whereHas('predictions', fn ($prediction) => $prediction->where('is_recommended', true)->whereHas('market', fn ($marketQuery) => $marketQuery->where('code', $market)));
+            })
+            ->when($filters['confidence'] ?? null, function ($query, $confidence): void {
+                $query->whereHas('predictions', fn ($prediction) => $prediction->where('is_recommended', true)->where('confidence', $confidence));
+            })
+            ->orderBy('kickoff_at')
+            ->limit(80)
+            ->get();
+
+        $available = $fixtures
+            ->map(function (Fixture $fixture) use ($filters): ?Prediction {
+                if (! empty($filters['market'])) {
+                    return $fixture->recommendedPredictions->first(fn (Prediction $prediction): bool => $prediction->market?->code === $filters['market']);
+                }
+
+                return $fixture->bestPrediction();
+            })
+            ->filter()
+            ->when($filters['confidence'] ?? null, fn ($predictions, $confidence) => $predictions->filter(fn (Prediction $prediction): bool => $prediction->confidence->value === $confidence))
+            ->reject(fn (Prediction $prediction): bool => in_array($prediction->fixture_id, $selectedFixtureIds, true))
+            ->take(18)
+            ->values();
+
+        return view('builder.index', [
+            'selections' => $selections,
+            'available' => $available,
+            'bookmakers' => BookmakerIntegration::where('is_enabled', true)->get(),
+            'leagues' => League::active()->get(['id', 'name']),
+            'markets' => PredictionMarket::active()->get(),
+            'filters' => $filters,
+            'selectedFixtureIds' => $selectedFixtureIds,
+            'preferredBookmaker' => $request->string('bookmaker')->toString(),
+            'selectionLimit' => $this->access->maxBuilderSelections($request->user()),
+        ]);
+    }
+
+    public function add(Request $request, Prediction $prediction): RedirectResponse
+    {
+        $prediction->loadMissing(['fixture', 'market']);
+
+        if ($prediction->isLocked() || ! $prediction->fixture->isPredictionOpen() || ! $prediction->market->is_active) {
+            return back()->with('error', 'That prediction is no longer open.');
+        }
+
+        if (! $this->access->canAccessMarket($prediction->market->code, $request->user())) {
+            return redirect()->route('pricing')->with('error', 'That market is part of Pro access. Choose a plan to unlock it.');
+        }
+
+        $ids = $this->selectedIds();
+
+        if (count($ids) >= $this->access->maxBuilderSelections($request->user())) {
+            return redirect()->route('pricing')->with('error', 'Your current plan allows '.$this->access->maxBuilderSelections($request->user()).' selections. Upgrade for up to 20.');
+        }
+
+        if (in_array($prediction->id, $ids, true)) {
+            return back()->with('info', 'That prediction is already in your builder.');
+        }
+
+        $predictions = $this->selectedPredictions($ids);
+        if ($predictions->contains(fn (Prediction $selected): bool => $selected->fixture_id === $prediction->fixture_id)) {
+            return back()->with('error', 'A bookmaker slip can only contain one selection from each match. Remove the existing selection first.');
+        }
+
+        $ids[] = $prediction->id;
+        Session::put(self::SESSION_KEY, array_values(array_unique($ids)));
+
+        return back()->with('success', 'Added to your prediction builder.');
+    }
+
+    public function remove(Prediction $prediction): RedirectResponse
+    {
+        $ids = array_values(array_filter($this->selectedIds(), fn (int $id): bool => $id !== $prediction->id));
+        Session::put(self::SESSION_KEY, $ids);
+
+        return back()->with('success', 'Selection removed.');
+    }
+
+    public function clear(): RedirectResponse
+    {
+        Session::forget(self::SESSION_KEY);
+
+        return back()->with('success', 'Builder cleared.');
+    }
+
+    public function store(Request $request, BettingSlipService $slips): RedirectResponse
+    {
+        $validated = $request->validate([
+            'bookmaker' => ['required', 'string', 'exists:bookmaker_integrations,slug'],
+        ]);
+
+        $ids = $this->selectedIds();
+
+        if ($ids === []) {
+            throw ValidationException::withMessages(['selections' => 'Add at least one prediction before generating a slip.']);
+        }
+
+        $slip = $slips->create($request->user(), $validated['bookmaker'], $ids);
+        Session::forget(self::SESSION_KEY);
+
+        return redirect()->route('slips.show', $slip->share_token)
+            ->with('success', 'Betting slip created. Review your selections and generate a bookmaker code.');
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function selectedIds(): array
+    {
+        $ids = Session::get(self::SESSION_KEY, []);
+
+        return is_array($ids) ? array_values(array_map('intval', $ids)) : [];
+    }
+
+    /**
+     * @param  array<int, int>  $ids
+     * @return Collection<int, Prediction>
+     */
+    private function selectedPredictions(array $ids): Collection
+    {
+        if ($ids === []) {
+            return collect();
+        }
+
+        $predictions = Prediction::query()
+            ->with(['fixture.league', 'fixture.homeTeam', 'fixture.awayTeam', 'market'])
+            ->whereIn('id', $ids)
+            ->get();
+
+        $validIds = $predictions
+            ->filter(fn (Prediction $prediction): bool => $prediction->fixture && $prediction->fixture->isPredictionOpen() && ! $prediction->isLocked())
+            ->pluck('id')
+            ->all();
+
+        if (count($validIds) !== count($ids)) {
+            Session::put(self::SESSION_KEY, $validIds);
+        }
+
+        return $predictions->filter(fn (Prediction $prediction): bool => in_array($prediction->id, $validIds, true))->values();
+    }
+}

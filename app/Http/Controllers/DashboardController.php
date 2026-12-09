@@ -1,0 +1,130 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\PredictionConfidence;
+use App\Models\BettingSlip;
+use App\Models\Fixture;
+use App\Models\SavedPrediction;
+use App\Services\Prediction\PredictionAnalyticsService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Session;
+use Illuminate\View\View;
+
+class DashboardController extends Controller
+{
+    public function index(Request $request, PredictionAnalyticsService $analytics): View
+    {
+        $user = $request->user();
+
+        $saved = SavedPrediction::query()
+            ->with(['prediction.fixture.homeTeam', 'prediction.fixture.awayTeam', 'prediction.market', 'prediction.result'])
+            ->where('user_id', $user->id)
+            ->latest()
+            ->limit(6)
+            ->get();
+
+        $personal = $this->personalAccuracy($user->id);
+
+        $slips = BettingSlip::query()
+            ->with('bookmaker')
+            ->where('user_id', $user->id)
+            ->latest()
+            ->limit(5)
+            ->get();
+
+        $followedTeamIds = $user->followedTeams()->pluck('teams.id');
+        $followedLeagueIds = $user->followedLeagues()->pluck('leagues.id');
+
+        $recommendationsQuery = Fixture::query()
+            ->upcoming()
+            ->with([
+                'league',
+                'homeTeam',
+                'awayTeam',
+                'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
+            ])
+            ->whereHas('predictions', fn ($prediction) => $prediction->where('is_recommended', true)->where('confidence', 'high'));
+
+        if ($followedTeamIds->isNotEmpty() || $followedLeagueIds->isNotEmpty()) {
+            $conditions = [];
+            $bindings = [];
+
+            if ($followedTeamIds->isNotEmpty()) {
+                $placeholders = $followedTeamIds->map(fn (): string => '?')->implode(',');
+                $conditions[] = "home_team_id IN ({$placeholders})";
+                $conditions[] = "away_team_id IN ({$placeholders})";
+                $bindings = [...$bindings, ...$followedTeamIds->all(), ...$followedTeamIds->all()];
+            }
+
+            if ($followedLeagueIds->isNotEmpty()) {
+                $conditions[] = 'league_id IN ('.$followedLeagueIds->map(fn (): string => '?')->implode(',').')';
+                $bindings = [...$bindings, ...$followedLeagueIds->all()];
+            }
+
+            $recommendationsQuery->orderByRaw('CASE WHEN '.implode(' OR ', $conditions).' THEN 0 ELSE 1 END', $bindings);
+        }
+
+        $recommendations = $recommendationsQuery
+            ->orderBy('kickoff_at')
+            ->limit(40)
+            ->get()
+            ->map(fn (Fixture $fixture) => $fixture->bestPrediction())
+            ->filter(fn ($prediction) => $prediction !== null && $prediction->confidence === PredictionConfidence::High)
+            ->take(4)
+            ->values();
+
+        return view('dashboard.index', [
+            'saved' => $saved,
+            'slips' => $slips,
+            'personal' => $personal,
+            'recommendations' => $recommendations,
+            'platform' => $analytics->platformStats(),
+            'builderCount' => count((array) Session::get('builder.selections', [])),
+        ]);
+    }
+
+    public function history(Request $request): View
+    {
+        $user = $request->user();
+
+        $saved = SavedPrediction::query()
+            ->with(['prediction.fixture.league', 'prediction.fixture.homeTeam', 'prediction.fixture.awayTeam', 'prediction.market', 'prediction.result'])
+            ->where('user_id', $user->id)
+            ->when($request->input('status'), function ($query, $status): void {
+                $query->whereHas('prediction.result', fn ($result) => $result->where('status', $status));
+            })
+            ->latest()
+            ->paginate(15)
+            ->withQueryString();
+
+        return view('dashboard.history', [
+            'saved' => $saved,
+            'personal' => $this->personalAccuracy($user->id),
+        ]);
+    }
+
+    /**
+     * @return array<string, int|float>
+     */
+    private function personalAccuracy(int $userId): array
+    {
+        $rows = SavedPrediction::query()
+            ->join('predictions', 'saved_predictions.prediction_id', '=', 'predictions.id')
+            ->join('prediction_results', 'predictions.id', '=', 'prediction_results.prediction_id')
+            ->where('saved_predictions.user_id', $userId)
+            ->whereIn('prediction_results.status', ['won', 'lost'])
+            ->selectRaw("COUNT(*) as total, SUM(CASE WHEN prediction_results.status = 'won' THEN 1 ELSE 0 END) as wins")
+            ->first();
+
+        $total = (int) ($rows->total ?? 0);
+        $wins = (int) ($rows->wins ?? 0);
+
+        return [
+            'total' => $total,
+            'wins' => $wins,
+            'losses' => $total - $wins,
+            'accuracy' => $total > 0 ? round(($wins / $total) * 100, 1) : 0.0,
+        ];
+    }
+}

@@ -1,0 +1,230 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\BookingCodeStatus;
+use App\Enums\PredictionConfidence;
+use App\Models\BettingSlip;
+use App\Models\BookmakerIntegration;
+use App\Models\Fixture;
+use App\Models\Prediction;
+use App\Models\PredictionMarket;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class BettingSlipWorkflowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_a_guest_can_build_a_slip_and_receives_an_honest_manual_fallback(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 58.4,
+            'confidence' => PredictionConfidence::Medium,
+            'is_recommended' => true,
+        ]);
+
+        $this->post(route('builder.add', $prediction))->assertRedirect();
+        $this->get(route('builder.index'))->assertOk()->assertSee('Home Win');
+
+        $this->post(route('builder.store'), ['bookmaker' => 'bet9ja'])
+            ->assertRedirect();
+
+        $slip = BettingSlip::firstOrFail();
+        $this->assertNull($slip->user_id);
+        $this->assertSame(1, $slip->selections_count);
+
+        $this->get(route('slips.show', $slip->share_token))
+            ->assertOk()
+            ->assertSee('No booking code has been generated')
+            ->assertSee('Prepare Bet9ja Manual Transfer');
+
+        $this->post(route('slips.generate', $slip->share_token))->assertRedirect();
+
+        $slip->refresh();
+        $this->assertNull($slip->code, 'A manual fallback must never fabricate a code.');
+        $this->assertSame(BookingCodeStatus::Manual, $slip->code_status);
+        $this->assertDatabaseCount('bookmaker_booking_codes', 0);
+
+        $this->get(route('slips.show', $slip->share_token))
+            ->assertOk()
+            ->assertSee('No booking code has been generated')
+            ->assertSee('How to transfer manually');
+
+        $this->get(route('slips.selections', $slip->share_token))
+            ->assertOk()
+            ->assertSee('Home Win');
+    }
+
+    public function test_an_authorised_bookmaker_response_is_required_before_a_code_is_displayed(): void
+    {
+        $this->seed();
+
+        $bookmaker = BookmakerIntegration::where('slug', 'bet9ja')->firstOrFail();
+        $bookmaker->update([
+            'api_base_url' => 'https://partner.example.test',
+            'api_key' => 'test-key',
+            'api_secret' => 'test-secret',
+            'supports_direct_booking' => true,
+            'configuration' => ['booking_path' => '/booking-codes', 'code_path' => 'data.booking_code'],
+        ]);
+
+        Http::fake([
+            '*/booking-codes' => Http::response([
+                'status' => 'confirmed',
+                'data' => ['booking_code' => 'SPORTY-REAL-CODE'],
+            ]),
+        ]);
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'is_recommended' => true,
+        ]);
+
+        $this->post(route('builder.add', $prediction));
+        $this->post(route('builder.store'), ['bookmaker' => 'bet9ja'])->assertRedirect();
+
+        $slip = BettingSlip::firstOrFail();
+        $this->post(route('slips.generate', $slip->share_token))->assertRedirect();
+
+        $slip->refresh();
+        $this->assertSame('SPORTY-REAL-CODE', $slip->code);
+        $this->assertSame(BookingCodeStatus::Confirmed, $slip->code_status);
+        $this->assertDatabaseHas('bookmaker_booking_codes', [
+            'betting_slip_id' => $slip->id,
+            'code' => 'SPORTY-REAL-CODE',
+            'status' => 'confirmed',
+        ]);
+
+        Http::assertSent(fn ($request): bool => str_ends_with($request->url(), '/booking-codes')
+            && $request->hasHeader('X-API-Key', 'test-key'));
+    }
+
+    public function test_betking_creates_a_real_code_through_the_public_booking_flow(): void
+    {
+        $this->seed();
+
+        $this->assertDatabaseHas('bookmaker_integrations', ['slug' => 'betking', 'name' => 'BetKing']);
+        $this->assertSame(3, BookmakerIntegration::where('is_enabled', true)->count());
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'is_recommended' => true,
+        ]);
+
+        $home = $fixture->homeTeam->name;
+        $away = $fixture->awayTeam->name;
+
+        Http::fake([
+            '*/api/settings/globalvariables' => Http::response(['MaxNoOfSelections' => 40]),
+            '*/api/feeds/prematch/GetPagedEvents/*' => Http::response([
+                'TotalNoOfItems' => 1,
+                'AreaMatches' => [['Items' => [[
+                    'ItemID' => 1006116472,
+                    'ItemName' => $home.' - '.$away,
+                    'ItemDate' => '2026-12-10T21:00:00+01:00',
+                    'CategoryId' => 10000840,
+                    'CategoryName' => 'England',
+                    'TournamentId' => 20000863,
+                    'TournamentName' => 'Championship',
+                    'SmartBetCode' => 116472,
+                    'EventCategory' => 'F',
+                    'OddsCollection' => [[
+                        'OddCollectionID' => 839641648,
+                        'SpecialBetValue' => 0,
+                        'OddsType' => ['OddsTypeID' => 110, 'OddsTypeName' => '1X2'],
+                        'MatchOdds' => [
+                            ['MatchOddsID' => 1, 'OddAttribute' => ['OddName' => '1'], 'Outcome' => ['OddOutcome' => 1.64, 'UnboostedOddValue' => null]],
+                            ['MatchOddsID' => 2, 'OddAttribute' => ['OddName' => 'X'], 'Outcome' => ['OddOutcome' => 4.25, 'UnboostedOddValue' => null]],
+                            ['MatchOddsID' => 3, 'OddAttribute' => ['OddName' => '2'], 'Outcome' => ['OddOutcome' => 4.85, 'UnboostedOddValue' => null]],
+                        ],
+                    ]],
+                ]]]],
+            ]),
+            '*/api/sports/v1/bet/Book/*' => Http::response(['ResponseStatus' => 1, 'BookedCouponCode' => 'TESTKING']),
+            '*/api/sports/v1/bet/Booked/*' => Http::response([
+                'ResponseStatus' => 1,
+                'BookedCoupon' => ['Odds' => [['MatchName' => $home.' - '.$away]]],
+            ]),
+        ]);
+
+        $this->post(route('builder.add', $prediction));
+        $this->post(route('builder.store'), ['bookmaker' => 'betking'])->assertRedirect();
+
+        $slip = BettingSlip::latest('id')->firstOrFail();
+        $this->assertSame('betking', $slip->bookmaker->slug);
+        $this->post(route('slips.generate', $slip->share_token))->assertRedirect();
+
+        $slip->refresh();
+        $this->assertSame('TESTKING', $slip->code);
+        $this->assertSame(BookingCodeStatus::Confirmed, $slip->code_status);
+    }
+
+    public function test_an_account_slip_is_linked_to_the_user(): void
+    {
+        $this->seed();
+
+        $user = User::factory()->create(['email_verified_at' => now()]);
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'btts')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'yes',
+            'outcome_label' => 'Both Teams To Score — Yes',
+            'is_recommended' => true,
+        ]);
+
+        $this->actingAs($user)->post(route('builder.add', $prediction));
+        $this->actingAs($user)->post(route('builder.store'), ['bookmaker' => 'bet9ja'])->assertRedirect();
+
+        $this->assertDatabaseHas('betting_slips', ['user_id' => $user->id]);
+    }
+
+    public function test_the_builder_rejects_two_markets_from_the_same_match(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $resultMarket = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $bttsMarket = PredictionMarket::where('code', 'btts')->firstOrFail();
+
+        $first = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $resultMarket->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+        ]);
+        $second = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $bttsMarket->id,
+            'outcome_code' => 'yes',
+            'outcome_label' => 'Both Teams To Score — Yes',
+        ]);
+
+        $this->post(route('builder.add', $first));
+        $this->post(route('builder.add', $second))->assertSessionHas('error');
+
+        $this->assertSame([$first->id], session('builder.selections'));
+    }
+}

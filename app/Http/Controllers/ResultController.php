@@ -1,0 +1,73 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\League;
+use App\Models\PredictionHistory;
+use App\Models\PredictionMarket;
+use App\Models\SystemSetting;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\View\View;
+
+class ResultController extends Controller
+{
+    /**
+     * Broad groups that can still be used as a market filter value.
+     *
+     * @var array<int, string>
+     */
+    private const MARKET_CATEGORIES = ['result', 'goals', 'halftime', 'score', 'corners', 'cards'];
+
+    public function index(Request $request): View
+    {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'league' => ['nullable', 'integer', 'exists:leagues,id'],
+            'market' => ['nullable', 'string', 'max:50'],
+            'status' => ['nullable', 'in:pending,won,lost,void'],
+            'source' => ['nullable', 'in:live,backtest'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+        ]);
+
+        $status = $filters['status'] ?? null;
+
+        $history = PredictionHistory::query()
+            ->when($filters['q'] ?? null, fn ($query, $search) => $query->where('fixture_label', 'like', "%{$search}%"))
+            ->when($filters['league'] ?? null, fn ($query, $leagueId) => $query->where('league_id', $leagueId))
+            ->when($filters['market'] ?? null, function ($query, string $market): void {
+                // Accept either a specific market ("Total Goals 2.5") or one of
+                // the broad categories used by the older filter values.
+                if (in_array($market, self::MARKET_CATEGORIES, true)) {
+                    $query->where('market_category', $market);
+                } else {
+                    $query->where('market_name', $market);
+                }
+            })
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query->where('kickoff_at', '>=', Carbon::parse($from)->startOfDay()))
+            ->when($filters['to'] ?? null, fn ($query, $to) => $query->where('kickoff_at', '<=', Carbon::parse($to)->endOfDay()))
+            ->when(($filters['source'] ?? null) === 'backtest', fn ($query) => $query->where('is_backtest', true))
+            ->when(($filters['source'] ?? null) === 'live', fn ($query) => $query->where('is_backtest', false))
+            ->when($status, fn ($query) => $query->where('status', $status))
+            ->when(! $status, fn ($query) => $query->whereIn('status', ['won', 'lost', 'void']))
+            ->orderByDesc('kickoff_at')
+            // The archive is ~125k rows; counting it on every page view cost
+            // more than it was worth, and the UI only needs prev/next.
+            ->simplePaginate(20)
+            ->withQueryString();
+
+        return view('results.index', [
+            'history' => $history,
+            'leagues' => League::active()->get(['id', 'name']),
+            'markets' => PredictionMarket::query()
+                ->where('is_active', true)
+                ->orderBy('category')
+                ->orderBy('name')
+                ->get(['name', 'category']),
+            'filters' => $filters,
+            'backtestCount' => PredictionHistory::query()->where('is_backtest', true)->whereIn('status', ['won', 'lost', 'void'])->count(),
+            'dataMode' => SystemSetting::get('football.data_mode', 'demo'),
+        ]);
+    }
+}

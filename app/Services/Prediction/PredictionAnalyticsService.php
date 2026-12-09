@@ -1,0 +1,202 @@
+<?php
+
+namespace App\Services\Prediction;
+
+use App\Models\Fixture;
+use App\Models\League;
+use App\Models\Prediction;
+use App\Models\PredictionHistory;
+use App\Models\User;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+
+class PredictionAnalyticsService
+{
+    /**
+     * @return array<string, float|int>
+     */
+    public function overview(): array
+    {
+        return Cache::remember('analytics.overview', now()->addMinutes(5), function (): array {
+            $settled = PredictionHistory::query()
+                ->whereIn('status', ['won', 'lost'])
+                ->selectRaw("COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
+                ->first();
+
+            $total = (int) ($settled->total ?? 0);
+            $wins = (int) ($settled->wins ?? 0);
+
+            $pending = PredictionHistory::where('status', 'pending')->count();
+            $void = PredictionHistory::where('status', 'void')->count();
+
+            return [
+                'total' => $total,
+                'wins' => $wins,
+                'losses' => $total - $wins,
+                'pending' => $pending,
+                'void' => $void,
+                'accuracy' => $total > 0 ? round(($wins / $total) * 100, 1) : 0.0,
+            ];
+        });
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function byMarket(): Collection
+    {
+        $rows = Cache::remember('analytics.by_market', now()->addMinutes(5), function (): array {
+            return PredictionHistory::query()
+                ->whereIn('status', ['won', 'lost'])
+                ->selectRaw("market_category, market_name, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
+                ->groupBy('market_category', 'market_name')
+                ->orderByDesc('total')
+                ->get()
+                ->map(fn ($row): array => [
+                    'category' => $row->market_category,
+                    'market' => $row->market_name,
+                    'total' => (int) $row->total,
+                    'wins' => (int) $row->wins,
+                    'accuracy' => (int) $row->total > 0 ? round(((int) $row->wins / (int) $row->total) * 100, 1) : 0.0,
+                ])->all();
+        });
+
+        return collect($rows);
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function byLeague(): Collection
+    {
+        $rows = Cache::remember('analytics.by_league', now()->addMinutes(5), function (): array {
+            return PredictionHistory::query()
+                ->whereIn('status', ['won', 'lost'])
+                ->selectRaw("league_id, league_name, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
+                ->groupBy('league_id', 'league_name')
+                ->orderByDesc('total')
+                ->get()
+                ->map(fn ($row): array => [
+                    'league_id' => $row->league_id,
+                    'league' => $row->league_name ?? 'Unknown',
+                    'total' => (int) $row->total,
+                    'wins' => (int) $row->wins,
+                    'accuracy' => (int) $row->total > 0 ? round(((int) $row->wins / (int) $row->total) * 100, 1) : 0.0,
+                ])->all();
+        });
+
+        return collect($rows);
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function timeline(string $period = 'daily'): Collection
+    {
+        $rows = Cache::remember('analytics.timeline.'.$period, now()->addMinutes(5), function () use ($period): array {
+            $query = PredictionHistory::query()
+                ->whereIn('status', ['won', 'lost'])
+                ->whereNotNull('settled_at');
+
+            match ($period) {
+                'weekly' => $query->where('settled_at', '>=', now()->subWeeks(12))
+                    ->selectRaw("DATE_FORMAT(settled_at, '%x-W%v') as bucket, MIN(settled_at) as period_start, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
+                    ->groupBy('bucket'),
+                'monthly' => $query->where('settled_at', '>=', now()->subMonths(12))
+                    ->selectRaw("DATE_FORMAT(settled_at, '%Y-%m') as bucket, MIN(settled_at) as period_start, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
+                    ->groupBy('bucket'),
+                default => $query->where('settled_at', '>=', now()->subDays(30))
+                    ->selectRaw('DATE(settled_at) as bucket, MIN(settled_at) as period_start, COUNT(*) as total, SUM(CASE WHEN status = \'won\' THEN 1 ELSE 0 END) as wins')
+                    ->groupBy('bucket'),
+            };
+
+            return $query->orderBy('bucket')->get()->map(fn ($row): array => [
+                'bucket' => (string) $row->bucket,
+                'label' => $this->bucketLabel((string) $row->bucket, $period),
+                'total' => (int) $row->total,
+                'wins' => (int) $row->wins,
+                'accuracy' => (int) $row->total > 0 ? round(((int) $row->wins / (int) $row->total) * 100, 1) : 0.0,
+            ])->all();
+        });
+
+        return collect($rows);
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function byConfidence(): Collection
+    {
+        $rows = Cache::remember('analytics.by_confidence', now()->addMinutes(5), function (): array {
+            return PredictionHistory::query()
+                ->whereIn('status', ['won', 'lost'])
+                ->selectRaw("confidence, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
+                ->groupBy('confidence')
+                ->orderByDesc('total')
+                ->get()
+                ->map(fn ($row): array => [
+                    'confidence' => $row->confidence,
+                    'total' => (int) $row->total,
+                    'wins' => (int) $row->wins,
+                    'accuracy' => (int) $row->total > 0 ? round(((int) $row->wins / (int) $row->total) * 100, 1) : 0.0,
+                ])->all();
+        });
+
+        return collect($rows);
+    }
+
+    /**
+     * @return array<string, int|float>
+     */
+    public function platformStats(): array
+    {
+        return Cache::remember('analytics.platform', now()->addMinutes(5), function (): array {
+            $overview = $this->overview();
+
+            return [
+                'fixtures' => Fixture::count(),
+                'upcoming' => Fixture::upcoming()->count(),
+                'predictions' => Prediction::count(),
+                'leagues' => League::where('is_active', true)->count(),
+                'members' => User::count(),
+                'accuracy' => $overview['accuracy'],
+                'wins' => $overview['wins'],
+                'settled' => $overview['total'],
+            ];
+        });
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function unmatchedSettlements(): Collection
+    {
+        return PredictionHistory::query()
+            ->selectRaw('status, COUNT(*) as total')
+            ->whereIn('status', ['won', 'lost', 'void', 'pending'])
+            ->groupBy('status')
+            ->get()
+            ->map(fn ($row): array => ['status' => $row->status, 'total' => (int) $row->total]);
+    }
+
+    private function bucketLabel(string $bucket, string $period): string
+    {
+        try {
+            return match ($period) {
+                'monthly' => Carbon::createFromFormat('Y-m', $bucket)->format('M Y'),
+                'weekly' => $bucket,
+                default => Carbon::parse($bucket)->format('d M'),
+            };
+        } catch (\Throwable) {
+            return $bucket;
+        }
+    }
+
+    public function clearCache(): void
+    {
+        foreach (['overview', 'by_market', 'by_league', 'by_confidence', 'platform', 'timeline.daily', 'timeline.weekly', 'timeline.monthly'] as $key) {
+            Cache::forget('analytics.'.$key);
+        }
+    }
+}

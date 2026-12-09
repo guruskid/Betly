@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import get_settings, reload_settings
+from app.mathmodel import build_goal_model, build_markets, calibrate_outcomes, score_matrix
+from app.main import app
+from app.schemas import FixtureFeatures
+
+
+def make_features(home_goals: int = 12, away_goals: int = 9) -> FixtureFeatures:
+    return FixtureFeatures.model_validate(
+        {
+            "fixture": {
+                "fixture_id": 101,
+                "home_team": "Arsenal",
+                "away_team": "Chelsea",
+                "league": "Premier League",
+                "kickoff_at": "2026-12-10T18:00:00Z",
+                "data_source": "provider",
+            },
+            "home": {
+                "matches": 10,
+                "wins": 6,
+                "draws": 2,
+                "losses": 2,
+                "goals_for": home_goals,
+                "goals_against": 8,
+                "home_matches": 5,
+                "home_goals_for": 8,
+                "home_goals_against": 3,
+                "away_matches": 5,
+                "away_goals_for": 4,
+                "away_goals_against": 5,
+                "xg_for": 1.42,
+                "xg_against": 0.84,
+                "corners_for": 6.1,
+                "corners_against": 4.2,
+                "cards_for": 1.8,
+                "cards_against": 2.1,
+                "rest_days": 4,
+                "injuries": 1,
+                "standing_position": 2,
+                "points_per_game": 2.0,
+            },
+            "away": {
+                "matches": 10,
+                "wins": 4,
+                "draws": 3,
+                "losses": 3,
+                "goals_for": away_goals,
+                "goals_against": 11,
+                "home_matches": 5,
+                "home_goals_for": 6,
+                "home_goals_against": 4,
+                "away_matches": 5,
+                "away_goals_for": 3,
+                "away_goals_against": 7,
+                "xg_for": 1.01,
+                "xg_against": 1.23,
+                "corners_for": 5.2,
+                "corners_against": 5.8,
+                "cards_for": 2.3,
+                "cards_against": 1.9,
+                "rest_days": 3,
+                "injuries": 2,
+                "standing_position": 6,
+                "points_per_game": 1.5,
+            },
+            "h2h": {
+                "matches": 6,
+                "home_wins": 3,
+                "draws": 2,
+                "away_wins": 1,
+                "avg_total_goals": 2.8,
+                "avg_home_goals": 1.7,
+                "avg_away_goals": 1.1,
+            },
+            "league": {"avg_home_goals": 1.52, "avg_away_goals": 1.18, "sample_size": 120},
+        }
+    )
+
+
+def test_score_matrix_is_normalised_and_dixon_coles_adjusted() -> None:
+    matrix = score_matrix(1.6, 1.1, maximum=10, rho=-0.10)
+
+    assert matrix.shape == (11, 11)
+    assert matrix.sum() == pytest.approx(1.0, abs=1e-9)
+    assert (matrix >= 0).all()
+    assert matrix[1, 1] > matrix[2, 2]
+
+
+def test_short_samples_do_not_produce_near_certain_outcomes() -> None:
+    """A hot home attack and leaky away defence must not compound into a 90% pick."""
+    features = make_features(home_goals=14, away_goals=3)
+    features.home.home_matches = 5
+    features.home.home_goals_for = 14
+    features.home.home_goals_against = 5
+    features.away.away_matches = 5
+    features.away.away_goals_for = 3
+    features.away.away_goals_against = 13
+
+    model = build_goal_model(features)
+
+    assert model.expected_home <= 3.2
+    assert model.expected_away <= 3.2
+    assert model.home_probability < 0.8
+
+
+def test_outcome_calibration_pulls_extremes_toward_base_rates() -> None:
+    calibrated = calibrate_outcomes([0.95, 0.03, 0.02], strength=0.2)
+
+    assert calibrated[0] < 0.95
+    assert calibrated[0] > calibrated[1]
+    assert calibrated.sum() == pytest.approx(1.0, abs=1e-9)
+
+
+def test_markets_are_consistent_with_the_goal_distribution() -> None:
+    features = make_features()
+    model = build_goal_model(features)
+    markets = {market.code: market for market in build_markets(features, model, quality=0.9)}
+
+    assert {"match_result", "double_chance", "draw_no_bet", "over_under_2_5", "btts", "htft", "correct_score"} <= markets.keys()
+
+    result_total = sum(outcome.probability for outcome in markets["match_result"].outcomes)
+    assert result_total == pytest.approx(100.0, abs=0.05)
+
+    goals_total = sum(outcome.probability for outcome in markets["over_under_2_5"].outcomes)
+    assert goals_total == pytest.approx(100.0, abs=0.05)
+
+    btts_total = sum(outcome.probability for outcome in markets["btts"].outcomes)
+    assert btts_total == pytest.approx(100.0, abs=0.05)
+
+    htft_total = sum(outcome.probability for outcome in markets["htft"].outcomes)
+    assert htft_total == pytest.approx(100.0, abs=0.05)
+
+    all_outcomes = [outcome for market in markets.values() for outcome in market.outcomes]
+    assert all(0 <= outcome.probability <= 100 for outcome in all_outcomes)
+    assert all(outcome.explanation for outcome in all_outcomes)
+    assert any(outcome.confidence == "high" for outcome in all_outcomes)
+
+
+def test_corner_and_card_markets_are_omitted_without_data() -> None:
+    features = make_features()
+    features.home.corners_for = None
+    features.away.cards_for = None
+
+    markets = {market.code for market in build_markets(features, build_goal_model(features), quality=0.9)}
+
+    assert "corners_over_under" not in markets
+    assert "cards_over_under" not in markets
+
+
+def test_health_endpoint() -> None:
+    with TestClient(app) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+def test_predict_endpoint_returns_a_full_market_board() -> None:
+    with TestClient(app) as client:
+        response = client.post("/predict", json={"fixtures": [make_features().model_dump(mode="json")]})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["predictions"]) == 1
+    prediction = body["predictions"][0]
+    assert prediction["fixture_id"] == 101
+    assert len(prediction["markets"]) >= 10
+    # The flag depends on whether a trained artifact is present, so only its
+    # type is guaranteed across environments.
+    assert isinstance(prediction["experimental"], bool)
+
+
+def build_training_matches(count: int = 36) -> list[dict]:
+    matches = []
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    for index in range(count):
+        features = make_features(home_goals=8 + index % 8, away_goals=4 + index % 7)
+        features.fixture.fixture_id = 1000 + index
+        home_goals = index % 4
+        away_goals = (index * 3) % 3
+
+        matches.append(
+            {
+                "fixture_id": 1000 + index,
+                "kickoff_at": (start + timedelta(days=index * 3)).isoformat(),
+                "features": features.model_dump(mode="json"),
+                "home_goals": home_goals,
+                "away_goals": away_goals,
+                "ht_home_goals": max(0, home_goals - 1),
+                "ht_away_goals": away_goals,
+            }
+        )
+
+    return matches
+
+
+def test_training_persists_a_versioned_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_MODEL_DIR", str(tmp_path))
+    reload_settings()
+
+    try:
+        with TestClient(app) as client:
+            response = client.post("/train", json={"matches": build_training_matches(), "notes": "pytest dataset"})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["trained"] is True
+        assert body["samples"] == 36
+        assert (tmp_path / "model.joblib").exists()
+
+        with TestClient(app) as client:
+            info = client.get("/model").json()
+
+        assert info["trained"] is True
+        assert info["samples"] == 36
+    finally:
+        monkeypatch.delenv("AI_MODEL_DIR", raising=False)
+        reload_settings()

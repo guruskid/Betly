@@ -1,0 +1,224 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\FixtureStatus;
+use App\Models\Fixture;
+use App\Models\League;
+use App\Models\LeagueStanding;
+use App\Models\Prediction;
+use App\Models\PredictionMarket;
+use App\Models\SystemSetting;
+use App\Models\TeamForm;
+use App\Services\Prediction\PredictionQualityService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\View\View;
+
+class PredictionController extends Controller
+{
+    public function index(Request $request, PredictionQualityService $qualityService): View
+    {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'league' => ['nullable', 'integer', 'exists:leagues,id'],
+            'date' => ['nullable', 'string', 'max:30'],
+            'market' => ['nullable', 'string', 'max:50'],
+            'confidence' => ['nullable', 'in:high,medium,low'],
+            'custom_date' => ['nullable', 'date'],
+        ]);
+
+        $query = Fixture::query()
+            ->upcoming()
+            ->with([
+                'league',
+                'homeTeam',
+                'awayTeam',
+                'statistics',
+                'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
+            ]);
+
+        if (! empty($filters['q'])) {
+            $search = $filters['q'];
+            $query->where(function ($inner) use ($search): void {
+                $inner->whereHas('homeTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('awayTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('league', fn ($league) => $league->where('name', 'like', "%{$search}%"));
+            });
+        }
+
+        if (! empty($filters['league'])) {
+            $query->where('league_id', $filters['league']);
+        }
+
+        $this->applyDateFilter($query, $filters['date'] ?? null, $filters['custom_date'] ?? null);
+
+        if (! empty($filters['market'])) {
+            $marketCode = $filters['market'];
+            $query->whereHas('predictions', function ($prediction) use ($marketCode): void {
+                $prediction->where('is_recommended', true)
+                    ->whereHas('market', fn ($market) => $market->where('code', $marketCode));
+            });
+        }
+
+        if (! empty($filters['confidence'])) {
+            $confidence = $filters['confidence'];
+            $query->whereHas('predictions', function ($prediction) use ($confidence): void {
+                $prediction->where('is_recommended', true)->where('confidence', $confidence);
+            });
+        }
+
+        $this->applyFollowedPriority($query, $request);
+
+        $fixtures = $query->orderBy('kickoff_at')->paginate(20)->withQueryString();
+
+        return view('predictions.index', [
+            'fixtures' => $fixtures,
+            'qualityByFixture' => $qualityService->forFixtures($fixtures->getCollection()),
+            'leagues' => League::active()->get(['id', 'name', 'country', 'logo_url']),
+            'markets' => PredictionMarket::active()->get(),
+            'filters' => $filters,
+            'marketFilter' => $filters['market'] ?? null,
+        ]);
+    }
+
+    public function show(Fixture $fixture, PredictionQualityService $qualityService): View
+    {
+        $fixture->load([
+            'league',
+            'homeTeam',
+            'awayTeam',
+            'statistics.team',
+            'predictions' => fn ($query) => $query->with('market', 'result')->orderByDesc('probability'),
+        ]);
+
+        $predictionsByMarket = $fixture->predictions
+            ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active)
+            ->groupBy('prediction_market_id')
+            ->sortBy(fn (Collection $group) => $group->first()->market->sort_order);
+
+        $bestPrediction = $fixture->bestPrediction();
+        $valuePredictions = $fixture->predictions
+            ->filter(fn (Prediction $prediction): bool => $prediction->value_edge !== null && (float) $prediction->value_edge > 0)
+            ->sortByDesc('value_edge')
+            ->take(3);
+
+        $homeForm = TeamForm::where('team_id', $fixture->home_team_id)->latest('played_at')->limit(5)->get();
+        $awayForm = TeamForm::where('team_id', $fixture->away_team_id)->latest('played_at')->limit(5)->get();
+
+        $headToHead = Fixture::query()
+            ->where('status', FixtureStatus::Finished->value)
+            ->where(function ($query) use ($fixture): void {
+                $query->where(function ($inner) use ($fixture): void {
+                    $inner->where('home_team_id', $fixture->home_team_id)->where('away_team_id', $fixture->away_team_id);
+                })->orWhere(function ($inner) use ($fixture): void {
+                    $inner->where('home_team_id', $fixture->away_team_id)->where('away_team_id', $fixture->home_team_id);
+                });
+            })
+            ->orderByDesc('kickoff_at')
+            ->limit(5)
+            ->with(['homeTeam', 'awayTeam'])
+            ->get();
+
+        $standings = LeagueStanding::query()
+            ->where('league_id', $fixture->league_id)
+            ->whereIn('team_id', [$fixture->home_team_id, $fixture->away_team_id])
+            ->get()
+            ->keyBy('team_id');
+
+        return view('predictions.show', [
+            'fixture' => $fixture,
+            'predictionsByMarket' => $predictionsByMarket,
+            'bestPrediction' => $bestPrediction,
+            'valuePredictions' => $valuePredictions,
+            'homeForm' => $homeForm,
+            'awayForm' => $awayForm,
+            'headToHead' => $headToHead,
+            'standings' => $standings,
+            'chartData' => $this->chartData($predictionsByMarket),
+            'dataMode' => SystemSetting::get('football.data_mode', 'demo'),
+            'quality' => $qualityService->forFixture($fixture),
+        ]);
+    }
+
+    private function applyFollowedPriority($query, Request $request): void
+    {
+        $user = $request->user();
+
+        if (! $user) {
+            return;
+        }
+
+        $teamIds = $user->followedTeams()->pluck('teams.id');
+        $leagueIds = $user->followedLeagues()->pluck('leagues.id');
+
+        if ($teamIds->isEmpty() && $leagueIds->isEmpty()) {
+            return;
+        }
+
+        $conditions = [];
+        $bindings = [];
+
+        if ($teamIds->isNotEmpty()) {
+            $placeholders = $teamIds->map(fn (): string => '?')->implode(',');
+            $conditions[] = "home_team_id IN ({$placeholders})";
+            $conditions[] = "away_team_id IN ({$placeholders})";
+            $bindings = [...$bindings, ...$teamIds->all(), ...$teamIds->all()];
+        }
+
+        if ($leagueIds->isNotEmpty()) {
+            $conditions[] = 'league_id IN ('.$leagueIds->map(fn (): string => '?')->implode(',').')';
+            $bindings = [...$bindings, ...$leagueIds->all()];
+        }
+
+        $query->orderByRaw('CASE WHEN '.implode(' OR ', $conditions).' THEN 0 ELSE 1 END', $bindings);
+    }
+
+    private function applyDateFilter($query, ?string $date, ?string $customDate): void
+    {
+        match ($date) {
+            'today' => $query->whereBetween('kickoff_at', [Carbon::today()->startOfDay(), Carbon::today()->endOfDay()]),
+            'tomorrow' => $query->whereBetween('kickoff_at', [Carbon::tomorrow()->startOfDay(), Carbon::tomorrow()->endOfDay()]),
+            'weekend' => $query->whereBetween('kickoff_at', [
+                Carbon::now()->next(Carbon::SATURDAY)->startOfDay(),
+                Carbon::now()->next(Carbon::SUNDAY)->endOfDay(),
+            ]),
+            'custom' => $customDate
+                ? $query->whereBetween('kickoff_at', [Carbon::parse($customDate)->startOfDay(), Carbon::parse($customDate)->endOfDay()])
+                : null,
+            default => null,
+        };
+    }
+
+    /**
+     * @param  Collection<int, Collection<int, Prediction>>  $predictionsByMarket
+     * @return array<string, mixed>
+     */
+    private function chartData(Collection $predictionsByMarket): array
+    {
+        $result = $predictionsByMarket->first(fn (Collection $group) => $group->first()->market->code === 'match_result');
+        $goals = $predictionsByMarket->first(fn (Collection $group) => $group->first()->market->code === 'over_under_2_5');
+        $btts = $predictionsByMarket->first(fn (Collection $group) => $group->first()->market->code === 'btts');
+        $scores = $predictionsByMarket->first(fn (Collection $group) => $group->first()->market->code === 'correct_score');
+
+        return [
+            'result' => $result ? [
+                'labels' => $result->pluck('outcome_label')->values(),
+                'values' => $result->pluck('probability')->map(fn ($value): float => (float) $value)->values(),
+            ] : null,
+            'goals' => $goals ? [
+                'labels' => $goals->pluck('outcome_label')->values(),
+                'values' => $goals->pluck('probability')->map(fn ($value): float => (float) $value)->values(),
+            ] : null,
+            'btts' => $btts ? [
+                'labels' => $btts->pluck('outcome_label')->values(),
+                'values' => $btts->pluck('probability')->map(fn ($value): float => (float) $value)->values(),
+            ] : null,
+            'scores' => $scores ? [
+                'labels' => $scores->pluck('outcome_label')->values(),
+                'values' => $scores->pluck('probability')->map(fn ($value): float => (float) $value)->values(),
+            ] : null,
+        ];
+    }
+}

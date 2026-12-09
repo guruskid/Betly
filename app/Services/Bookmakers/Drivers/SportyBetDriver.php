@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Services\Bookmakers\Drivers;
+
+use App\Models\BettingSlip;
+use App\Models\BookmakerIntegration;
+use App\Services\Bookmakers\BookingResult;
+use App\Services\Bookmakers\ConfigurableBookmakerDriver;
+use App\Services\Bookmakers\SportyBetBooker;
+
+class SportyBetDriver extends ConfigurableBookmakerDriver
+{
+    public function __construct(private readonly SportyBetBooker $booker = new SportyBetBooker) {}
+
+    public function slug(): string
+    {
+        return 'sportybet';
+    }
+
+    public function name(): string
+    {
+        return 'SportyBet';
+    }
+
+    /**
+     * SportyBet allows guest booking, so no API key is required.
+     */
+    public function supportsDirectBooking(BookmakerIntegration $integration): bool
+    {
+        return $integration->is_enabled && (bool) config('betly.sportybet_guest_booking', true);
+    }
+
+    public function createBooking(BettingSlip $slip, BookmakerIntegration $integration): BookingResult
+    {
+        return $this->booker->book($slip);
+    }
+
+    protected function marketCodeMap(): array
+    {
+        return [
+            'Match Result' => ['Home Win' => '1', 'Draw' => 'X', 'Away Win' => '2'],
+            'Double Chance' => ['Home or Draw' => '1X', 'Home or Away' => '12', 'Draw or Away' => 'X2'],
+            'Draw No Bet' => ['Home (Draw No Bet)' => '1', 'Away (Draw No Bet)' => '2'],
+            'Total Goals 1.5' => ['Over 1.5 Goals' => 'Over 1.5', 'Under 1.5 Goals' => 'Under 1.5'],
+            'Total Goals 2.5' => ['Over 2.5 Goals' => 'Over 2.5', 'Under 2.5 Goals' => 'Under 2.5'],
+            'Total Goals 3.5' => ['Over 3.5 Goals' => 'Over 3.5', 'Under 3.5 Goals' => 'Under 3.5'],
+            'Both Teams To Score' => ['Both Teams To Score — Yes' => 'GG', 'Both Teams To Score — No' => 'NG'],
+        ];
+    }
+
+    protected function defaultInstructions(BookmakerIntegration $integration): string
+    {
+        return 'Betly can create a real SportyBet code for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the goal lines. '
+            .'If SportyBet is not listing one of the selections, copy it in manually — Betly never invents a code.';
+    }
+}

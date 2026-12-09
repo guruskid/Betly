@@ -1,0 +1,306 @@
+<?php
+
+namespace App\Services\Prediction;
+
+use App\Enums\PredictionConfidence;
+use App\Models\Fixture;
+use App\Models\Prediction;
+use App\Models\PredictionHistory;
+use App\Models\PredictionMarket;
+use App\Models\SystemSetting;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+class PredictionService
+{
+    public function __construct(
+        private readonly PredictionEngineClient $client,
+        private readonly FixtureFeatureBuilder $features,
+        private readonly PredictionAnalyticsService $analytics,
+    ) {}
+
+    /**
+     * Generate one prediction batch for fixtures that do not yet have a model output.
+     *
+     * @return array{fixtures: int, predictions: int, errors: array<int, string>}
+     */
+    public function generateForUpcoming(int $limit = 24, bool $force = false): array
+    {
+        $fixtures = Fixture::query()
+            ->upcoming()
+            ->with(['league', 'homeTeam', 'awayTeam'])
+            ->when(! $force, fn ($query) => $query->whereDoesntHave('predictions'))
+            ->orderBy('kickoff_at')
+            ->limit($limit)
+            ->get()
+            ->filter(fn (Fixture $fixture): bool => $fixture->isPredictionOpen())
+            ->values();
+
+        return $this->generateForFixtures($fixtures);
+    }
+
+    /**
+     * @param  Collection<int, Fixture>|array<int, Fixture>  $fixtures
+     * @return array{fixtures: int, predictions: int, errors: array<int, string>}
+     */
+    public function generateForFixtures(Collection|array $fixtures): array
+    {
+        $fixtures = collect($fixtures);
+        $stored = 0;
+        $errors = [];
+
+        foreach ($fixtures->chunk(config('betly.batch_size', 12)) as $chunk) {
+            $payloads = [];
+
+            foreach ($chunk as $fixture) {
+                if (! $fixture->isPredictionOpen()) {
+                    continue;
+                }
+
+                try {
+                    $payloads[$fixture->id] = $this->features->build($fixture);
+                } catch (Throwable $exception) {
+                    $errors[$fixture->id] = $exception->getMessage();
+                }
+            }
+
+            if ($payloads === []) {
+                continue;
+            }
+
+            try {
+                $response = $this->client->predict(array_values($payloads));
+            } catch (PredictionEngineException $exception) {
+                foreach (array_keys($payloads) as $fixtureId) {
+                    $errors[$fixtureId] = $exception->getMessage();
+                }
+                SystemSetting::put('ai.last_error', $exception->getMessage(), 'string', 'ai');
+
+                continue;
+            }
+
+            foreach ($response['predictions'] ?? [] as $predictionPayload) {
+                $fixture = $chunk->firstWhere('id', (int) ($predictionPayload['fixture_id'] ?? 0));
+
+                if (! $fixture) {
+                    continue;
+                }
+
+                try {
+                    $stored += $this->storePrediction($fixture, $predictionPayload);
+                } catch (Throwable $exception) {
+                    Log::error('Unable to store AI prediction', [
+                        'fixture_id' => $fixture->id,
+                        'error' => $exception->getMessage(),
+                    ]);
+                    $errors[$fixture->id] = $exception->getMessage();
+                }
+            }
+
+            $model = $response['model'] ?? [];
+            SystemSetting::put('ai.last_run_at', now()->toIso8601String(), 'datetime', 'ai');
+            SystemSetting::put('ai.last_model_version', (string) ($model['version'] ?? 'unknown'), 'string', 'ai');
+            SystemSetting::put('ai.last_run_experimental', ! empty($model['experimental']) ? '1' : '0', 'boolean', 'ai');
+        }
+
+        $this->analytics->clearCache();
+
+        return [
+            'fixtures' => $fixtures->count(),
+            'predictions' => $stored,
+            'errors' => $errors,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function storePrediction(Fixture $fixture, array $payload): int
+    {
+        $stored = 0;
+
+        DB::transaction(function () use ($fixture, $payload, &$stored): void {
+            $odds = $fixture->external_payload['consensus_odds'] ?? null;
+            $modelVersion = (string) ($payload['model_version'] ?? 'unknown');
+            $experimental = (bool) ($payload['experimental'] ?? true);
+
+            foreach ($payload['markets'] ?? [] as $marketPayload) {
+                $market = PredictionMarket::where('code', $marketPayload['code'] ?? '')->first();
+
+                if (! $market || ! $market->is_active) {
+                    continue;
+                }
+
+                $isLocked = Prediction::query()
+                    ->where('fixture_id', $fixture->id)
+                    ->where('prediction_market_id', $market->id)
+                    ->whereNotNull('locked_at')
+                    ->exists();
+
+                if ($isLocked) {
+                    continue;
+                }
+
+                $outcomes = collect($marketPayload['outcomes'] ?? [])
+                    ->filter(fn (array $outcome): bool => (float) ($outcome['probability'] ?? 0) > 0)
+                    ->sortByDesc('probability')
+                    ->values();
+
+                if ($outcomes->isEmpty()) {
+                    continue;
+                }
+
+                $recommendedCode = $outcomes->first()['code'];
+                $keepCodes = $outcomes->pluck('code')->all();
+
+                Prediction::query()
+                    ->where('fixture_id', $fixture->id)
+                    ->where('prediction_market_id', $market->id)
+                    ->whereNotIn('outcome_code', $keepCodes)
+                    ->whereNull('locked_at')
+                    ->delete();
+
+                foreach ($outcomes as $outcome) {
+                    $probability = round((float) $outcome['probability'], 2);
+                    $bookmakerOdds = $this->oddsForOutcome($market->code, (string) $outcome['code'], $odds);
+                    $implied = $bookmakerOdds ? round(100 / $bookmakerOdds, 2) : null;
+                    $edge = $bookmakerOdds && $implied !== null ? round($probability - $implied, 2) : null;
+                    $confidence = PredictionConfidence::tryFrom((string) ($outcome['confidence'] ?? 'low')) ?? PredictionConfidence::Low;
+
+                    $prediction = Prediction::updateOrCreate(
+                        [
+                            'fixture_id' => $fixture->id,
+                            'prediction_market_id' => $market->id,
+                            'outcome_code' => (string) $outcome['code'],
+                        ],
+                        [
+                            'model_version' => $modelVersion,
+                            'outcome_label' => (string) $outcome['label'],
+                            'probability' => $probability,
+                            'confidence' => $confidence,
+                            'explanation' => (string) ($outcome['explanation'] ?? 'Statistical model output.'),
+                            'odds' => $bookmakerOdds,
+                            'implied_probability' => $implied,
+                            'value_edge' => $edge,
+                            'is_recommended' => $outcome['code'] === $recommendedCode,
+                            'is_experimental' => $experimental,
+                            'generated_at' => now(),
+                        ],
+                    );
+
+                    if ($prediction->is_recommended) {
+                        $this->archivePendingHistory($prediction, $fixture);
+                    }
+
+                    $stored++;
+                }
+            }
+
+        });
+
+        return $stored;
+    }
+
+    private function archivePendingHistory(Prediction $prediction, Fixture $fixture): void
+    {
+        $fixture->loadMissing(['league', 'homeTeam', 'awayTeam', 'predictions']);
+        $prediction->loadMissing('market');
+
+        $history = PredictionHistory::firstOrNew(['prediction_id' => $prediction->id]);
+
+        if ($history->exists && $history->status?->isSettled()) {
+            return;
+        }
+
+        $history->fill([
+            'fixture_id' => $fixture->id,
+            'league_id' => $fixture->league_id,
+            'fixture_label' => $fixture->fixtureLabel(),
+            'league_name' => $fixture->league->name,
+            'market_name' => $prediction->market->name,
+            'market_category' => $prediction->market->category,
+            'outcome_label' => $prediction->outcome_label,
+            'probability' => $prediction->probability,
+            'confidence' => $prediction->confidence->value,
+            'status' => 'pending',
+            'kickoff_at' => $fixture->kickoff_at,
+            'settled_at' => null,
+            'snapshot' => [
+                'fixture' => $fixture->fixtureLabel(),
+                'league' => $fixture->league->name,
+                'market' => $prediction->market->name,
+                'market_code' => $prediction->market->code,
+                'prediction' => $prediction->outcome_label,
+                'outcome_code' => $prediction->outcome_code,
+                'probability' => (float) $prediction->probability,
+                'confidence' => $prediction->confidence->value,
+                'model_version' => $prediction->model_version,
+                'score' => null,
+                'half_time' => null,
+                'actual_outcome' => null,
+                'published_at' => now()->toIso8601String(),
+            ],
+        ])->save();
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $odds
+     */
+    private function oddsForOutcome(string $marketCode, string $outcomeCode, ?array $odds): ?float
+    {
+        if (! $odds || $marketCode !== 'match_result') {
+            return null;
+        }
+
+        $odd = $odds[$outcomeCode] ?? null;
+
+        return is_numeric($odd) && (float) $odd > 0 ? (float) $odd : null;
+    }
+
+    public function lockStartedPredictions(): int
+    {
+        return Prediction::query()
+            ->whereNull('locked_at')
+            ->whereHas('fixture', fn ($query) => $query->where('kickoff_at', '<=', now()))
+            ->update(['locked_at' => now()]);
+    }
+
+    public function engineModelInfo(): array
+    {
+        try {
+            return $this->client->modelInfo() + ['available' => true];
+        } catch (Throwable $exception) {
+            return [
+                'available' => false,
+                'error' => $exception->getMessage(),
+                'version' => 'unavailable',
+                'trained' => false,
+                'experimental' => true,
+            ];
+        }
+    }
+
+    public function engineHealth(): array
+    {
+        try {
+            return $this->client->health() + ['available' => true];
+        } catch (Throwable $exception) {
+            return ['available' => false, 'error' => $exception->getMessage(), 'status' => 'unavailable'];
+        }
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $matches
+     */
+    public function train(array $matches, string $notes = 'demo'): array
+    {
+        $result = $this->client->train($matches, $notes);
+
+        SystemSetting::put('ai.last_trained_at', now()->toIso8601String(), 'datetime', 'ai');
+        SystemSetting::put('ai.last_training_samples', (string) ($result['samples'] ?? 0), 'integer', 'ai');
+
+        return $result;
+    }
+}

@@ -1,0 +1,184 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\FixtureStatus;
+use App\Enums\PredictionConfidence;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+#[Fillable([
+    'provider_id', 'league_id', 'home_team_id', 'away_team_id', 'kickoff_at',
+    'status', 'minute', 'home_score', 'away_score', 'ht_home_score', 'ht_away_score',
+    'venue', 'round', 'season', 'is_featured', 'last_synced_at', 'external_payload',
+])]
+class Fixture extends Model
+{
+    use HasFactory;
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'kickoff_at' => 'datetime',
+            'last_synced_at' => 'datetime',
+            'status' => FixtureStatus::class,
+            'is_featured' => 'boolean',
+            'external_payload' => 'array',
+        ];
+    }
+
+    public function league(): BelongsTo
+    {
+        return $this->belongsTo(League::class);
+    }
+
+    public function homeTeam(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'home_team_id');
+    }
+
+    public function awayTeam(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'away_team_id');
+    }
+
+    public function statistics(): HasMany
+    {
+        return $this->hasMany(MatchStatistic::class);
+    }
+
+    public function predictions(): HasMany
+    {
+        return $this->hasMany(Prediction::class);
+    }
+
+    public function recommendedPredictions(): HasMany
+    {
+        return $this->predictions()->where('is_recommended', true);
+    }
+
+    public function scopeUpcoming(Builder $query): Builder
+    {
+        return $query->where('kickoff_at', '>=', now()->subMinutes(10))
+            ->whereIn('status', [FixtureStatus::Scheduled->value, FixtureStatus::Live->value]);
+    }
+
+    public function scopeFinished(Builder $query): Builder
+    {
+        return $query->where('status', FixtureStatus::Finished->value);
+    }
+
+    public function scopeBetween(Builder $query, mixed $from, mixed $to): Builder
+    {
+        return $query->whereBetween('kickoff_at', [$from, $to]);
+    }
+
+    public function fixtureLabel(): string
+    {
+        return "{$this->homeTeam->name} vs {$this->awayTeam->name}";
+    }
+
+    public function scoreline(): ?string
+    {
+        if ($this->home_score === null || $this->away_score === null) {
+            return null;
+        }
+
+        return "{$this->home_score} - {$this->away_score}";
+    }
+
+    /**
+     * Bundled sample data, not a real fixture from a provider. Bookmakers
+     * cannot list these, so no booking code can exist for them.
+     */
+    public function isSample(): bool
+    {
+        return (bool) ($this->external_payload['demo'] ?? false);
+    }
+
+    public function isPredictionOpen(): bool
+    {
+        return $this->status->isOpenForPredictions() && $this->kickoff_at->isFuture();
+    }
+
+    public function topPrediction(): HasOne
+    {
+        return $this->hasOne(Prediction::class)
+            ->ofMany(['probability' => 'max'], fn (Builder $query) => $query->where('is_recommended', true));
+    }
+
+    private const INSIGHTFUL_MARKETS = [
+        'match_result', 'double_chance', 'btts',
+        'over_under_2_5', 'over_under_3_5', 'ht_result', 'htft',
+    ];
+
+    /**
+     * Markets the desk treats as worth surfacing, in probability order.
+     *
+     * @return array<int, string>
+     */
+    public static function insightfulMarkets(): array
+    {
+        return self::INSIGHTFUL_MARKETS;
+    }
+
+    public function bestPrediction(): ?Prediction
+    {
+        $predictions = $this->relationLoaded('recommendedPredictions')
+            ? $this->recommendedPredictions
+            : $this->recommendedPredictions()->with('market')->get();
+
+        $active = $predictions->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active ?? true);
+        $insightful = $active->filter(fn (Prediction $prediction): bool => in_array($prediction->market?->code, self::INSIGHTFUL_MARKETS, true));
+        $minimum = (float) SystemSetting::get('ai.minimum_probability', 40);
+        $aboveMinimum = $insightful->filter(fn (Prediction $prediction): bool => (float) $prediction->probability >= $minimum);
+
+        $pool = $aboveMinimum->isNotEmpty() ? $aboveMinimum : ($insightful->isNotEmpty() ? $insightful : $active);
+
+        return $pool
+            ->sortByDesc(fn (Prediction $prediction): float => $this->predictionWeight($prediction))
+            ->first();
+    }
+
+    public function predictionScore(): float
+    {
+        $prediction = $this->bestPrediction();
+
+        return $prediction ? $this->predictionWeight($prediction) : 0.0;
+    }
+
+    private function predictionWeight(Prediction $prediction): float
+    {
+        $probability = (float) $prediction->probability;
+
+        // Trim over-confident novelty lines (e.g. 98% over 0.5) so the card
+        // surfaces a market that is actually useful to analyse.
+        $extremityPenalty = $probability > 85 ? (($probability - 85) / 15) * 20 : 0;
+        $lowPenalty = $probability < 30 ? ((30 - $probability) / 30) * 5 : 0;
+        $marketBonus = match ($prediction->market?->code) {
+            'match_result' => 1.0,
+            'btts' => 0.4,
+            'double_chance' => 0.2,
+            default => 0.0,
+        };
+
+        return $this->confidenceWeight($prediction->confidence) + ($probability / 100) + $marketBonus - $extremityPenalty - $lowPenalty;
+    }
+
+    private function confidenceWeight(?PredictionConfidence $confidence): float
+    {
+        return match ($confidence) {
+            PredictionConfidence::High => 100.0,
+            PredictionConfidence::Medium => 10.0,
+            default => 0.1,
+        };
+    }
+}

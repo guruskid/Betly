@@ -1,0 +1,171 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\BettingSlip;
+use App\Models\BettingSlipSelection;
+use App\Models\Fixture;
+use App\Models\Prediction;
+use App\Models\PredictionMarket;
+use App\Models\User;
+use App\Services\Bookmakers\BettingSlipService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class SportyBetBookingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_sportybet_guest_booking_returns_a_verified_code(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        $this->fakeSportyBet();
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('TESTSPORTY', $result->code);
+
+        $slip->refresh();
+        $this->assertSame('TESTSPORTY', $slip->code);
+        $this->assertSame('confirmed', $slip->code_status->value);
+        $this->assertNotNull($slip->expires_at);
+    }
+
+    public function test_no_code_is_stored_when_sportybet_does_not_list_the_match(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        $this->fakeSportyBet(['home' => 'Somebody Else']);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($result->code);
+        $this->assertNull($slip->fresh()->code);
+    }
+
+    public function test_code_is_discarded_when_verification_fails(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        $this->fakeSportyBet(['verify' => false]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($slip->fresh()->code);
+    }
+
+    /**
+     * @return array{0: BettingSlip}
+     */
+    private function slipWithSelection(): array
+    {
+        $this->seed();
+
+        $user = User::factory()->create();
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay()->setTime(20, 0),
+        ]);
+
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 55,
+        ]);
+
+        $slip = app(BettingSlipService::class)->create($user, 'sportybet', [$prediction->id]);
+
+        return [$slip->load('selections.prediction.market')];
+    }
+
+    /**
+     * @param  array{home?: string, verify?: bool}  $options
+     */
+    private function fakeSportyBet(array $options = []): void
+    {
+        $selection = BettingSlipSelection::query()->firstOrFail();
+        $home = $options['home'] ?? $selection->home_team_name;
+        $verify = $options['verify'] ?? true;
+        $deadline = now()->addDays(5)->getTimestampMs();
+
+        Http::fake([
+            '*/api/ng/factsCenter/pcUpcomingEvents*' => Http::response([
+                'bizCode' => 10000,
+                'data' => [
+                    'totalNum' => 1,
+                    'tournaments' => [[
+                        'id' => 'sr:tournament:17',
+                        'name' => 'Premier League',
+                        'events' => [[
+                            'eventId' => 'sr:match:75661408',
+                            'homeTeamName' => $home,
+                            'awayTeamName' => $selection->away_team_name,
+                            'estimateStartTime' => $selection->kickoff_at->getTimestampMs(),
+                            'markets' => [[
+                                'id' => '1',
+                                'desc' => '1X2',
+                                'specifier' => null,
+                                'outcomes' => [
+                                    ['id' => '1', 'desc' => 'Home', 'odds' => '2.10', 'isActive' => 1],
+                                ],
+                            ]],
+                        ]],
+                    ]],
+                ],
+            ]),
+            '*/api/ng/factsCenter/event*' => Http::response([
+                'bizCode' => 10000,
+                'data' => [
+                    'eventId' => 'sr:match:75661408',
+                    'homeTeamName' => $home,
+                    'awayTeamName' => $selection->away_team_name,
+                    'estimateStartTime' => $selection->kickoff_at->getTimestampMs(),
+                    'markets' => [[
+                        'id' => '1',
+                        'desc' => '1X2',
+                        'specifier' => null,
+                        'outcomes' => [
+                            ['id' => '1', 'desc' => 'Home', 'odds' => '2.10', 'isActive' => 1],
+                            ['id' => '2', 'desc' => 'Draw', 'odds' => '3.40', 'isActive' => 1],
+                            ['id' => '3', 'desc' => 'Away', 'odds' => '3.60', 'isActive' => 1],
+                        ],
+                    ]],
+                ],
+            ]),
+            '*/api/ng/orders/share' => Http::response([
+                'bizCode' => 10000,
+                'isAvailable' => true,
+                'message' => 'Success',
+                'data' => [
+                    'shareCode' => 'TESTSPORTY',
+                    'deadline' => $deadline,
+                    'ticket' => ['selections' => [[
+                        'eventId' => 'sr:match:75661408',
+                        'marketId' => '1',
+                        'outcomeId' => '1',
+                    ]]],
+                ],
+            ]),
+            '*/api/ng/orders/share/*' => Http::response([
+                'bizCode' => 10000,
+                'data' => [
+                    'shareCode' => $verify ? 'TESTSPORTY' : 'SOMETHINGELSE',
+                    'deadline' => $deadline,
+                    'ticket' => ['selections' => [[
+                        'eventId' => $verify ? 'sr:match:75661408' : 'sr:match:999',
+                        'marketId' => '1',
+                        'outcomeId' => '1',
+                    ]]],
+                ],
+            ]),
+        ]);
+    }
+}

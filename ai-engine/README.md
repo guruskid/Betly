@@ -1,0 +1,144 @@
+# Betly AI Engine
+
+A small, versioned FastAPI service that turns leakage-safe football features into a consistent probability distribution across fourteen markets.
+
+## Model
+
+```
+team form + goals + home/away splits + xG + standings + H2H + availability
+        │
+        ▼
+league-baseline shrinkage ──▶ attack & defence multipliers
+        │
+        ▼
+Dixon–Coles adjusted bivariate Poisson score matrix
+        │
+        ├── 1X2, double chance, draw no bet
+        ├── over/under 0.5–3.5, BTTS
+        ├── half-time result, half-time goals, HT/FT
+        ├── correct score (top six cells)
+        └── corners/cards (only with reliable samples)
+        │
+        ▼
+XGBoost regressors (goals) + classifier (1X2)
+        │
+        ▼
+validation gate: blend only when log loss / MAE improves
+```
+
+- `app/mathmodel.py` — probability maths and market derivation.
+- `app/model_store.py` — feature vector, XGBoost training, artifact persistence and blending.
+- `app/predictor.py` — final matrix adjustment and response assembly.
+- `app/main.py` — FastAPI endpoints.
+- `app/schemas.py` — Pydantic request/response contracts.
+
+The model remains **experimental** until the calibration sample reaches `AI_MIN_TRAINING_SAMPLES` and the dataset is not marked as demo data. This is explicit in both the API response and the Laravel UI.
+
+## Run
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --host 127.0.0.1 --port 8100
+```
+
+Health check: `GET /health`
+
+Interactive docs: `http://127.0.0.1:8100/docs`
+
+## Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | Service/model health |
+| GET | `/model` | Version, samples, validation metrics, experimental flag |
+| POST | `/predict` | Batch prediction for up to 50 fixtures |
+| POST | `/train` | Train/calibrate on historical matches |
+
+### `POST /predict`
+
+```json
+{
+  "fixtures": [
+    {
+      "fixture": {
+        "fixture_id": 101,
+        "home_team": "Arsenal",
+        "away_team": "Chelsea",
+        "league": "Premier League",
+        "kickoff_at": "2026-12-10T18:00:00Z",
+        "data_source": "provider"
+      },
+      "home": {
+        "matches": 10, "wins": 6, "draws": 2, "losses": 2,
+        "goals_for": 18, "goals_against": 9,
+        "home_matches": 5, "home_goals_for": 11, "home_goals_against": 3,
+        "away_matches": 5, "away_goals_for": 7, "away_goals_against": 6,
+        "xg_for": 19.4, "xg_against": 10.1,
+        "corners_for": 6.2, "corners_against": 4.4,
+        "cards_for": 1.9, "cards_against": 2.1,
+        "possession": 57.2, "rest_days": 4, "injuries": 1,
+        "standing_position": 2, "points_per_game": 2.1
+      },
+      "away": { "...": "same shape" },
+      "h2h": {
+        "matches": 6, "home_wins": 3, "draws": 2, "away_wins": 1,
+        "avg_total_goals": 2.7
+      },
+      "league": {
+        "avg_home_goals": 1.52, "avg_away_goals": 1.18, "sample_size": 120
+      }
+    }
+  ]
+}
+```
+
+The response contains one `FixturePrediction` per fixture, with `expected_goals`, `data_quality`, `experimental`, `model_version` and a `markets` array. Each market contains outcomes with probability, confidence and a short explanation. Probabilities within a market are normalised; correct score returns the top six cells only.
+
+### `POST /train`
+
+```json
+{
+  "notes": "provider dataset",
+  "matches": [
+    {
+      "fixture_id": 5001,
+      "kickoff_at": "2025-08-10T14:00:00Z",
+      "features": { "...": "same FixtureFeatures shape" },
+      "home_goals": 2,
+      "away_goals": 1,
+      "ht_home_goals": 1,
+      "ht_away_goals": 0
+    }
+  ]
+}
+```
+
+At least 20 matches are required. `betly:train-ai` builds a far larger, leakage-safe dataset from finished fixtures, passing positions calculated progressively before each kick-off.
+
+## Artifact
+
+The trained model is stored at `artifacts/model.joblib` (configurable with `AI_MODEL_DIR`). The engine works without an artifact by using the statistical model, but predictions remain experimental. Artifact metadata includes:
+
+- version and training timestamp,
+- sample count,
+- validation log loss and goal MAE for both ML and Poisson baselines,
+- blend weights,
+- demo-data flag.
+
+## Tests
+
+```bash
+pip install -r requirements.txt
+pytest -q
+```
+
+Tests cover score-matrix normalisation, Dixon–Coles adjustment, market consistency, corner/card omission, API health/prediction, and artifact training in a temporary directory.
+
+## Notes and limits
+
+- Football is noisy; a probability is not a guarantee.
+- Late team news, referee effects and weather are not modelled.
+- Corners and cards are only returned when both teams have recent statistics.
+- Do not send bookmaker credentials to this service.

@@ -1,0 +1,110 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Fixture;
+use App\Models\Prediction;
+use App\Models\PredictionMarket;
+use App\Services\Prediction\PredictionService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class PredictionGenerationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_engine_response_is_persisted_with_recommended_outcomes(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => true,
+                    'data_quality' => 0.75,
+                    'expected_goals' => ['home' => 1.62, 'away' => 1.08, 'total' => 2.7],
+                    'markets' => [
+                        [
+                            'code' => 'match_result',
+                            'name' => 'Match Result',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 49.2, 'confidence' => 'medium', 'explanation' => 'Home edge.'],
+                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 27.1, 'confidence' => 'low', 'explanation' => 'Draw.'],
+                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 23.7, 'confidence' => 'low', 'explanation' => 'Away.'],
+                            ],
+                        ],
+                        [
+                            'code' => 'btts',
+                            'name' => 'Both Teams To Score',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'yes', 'label' => 'Both Teams To Score — Yes', 'probability' => 54.0, 'confidence' => 'medium', 'explanation' => 'Both score.'],
+                                ['code' => 'no', 'label' => 'Both Teams To Score — No', 'probability' => 46.0, 'confidence' => 'low', 'explanation' => 'One blank.'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => true],
+            ]),
+        ]);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame(5, $result['predictions']);
+        $this->assertSame(5, Prediction::where('fixture_id', $fixture->id)->count());
+        $this->assertSame(2, Prediction::where('fixture_id', $fixture->id)->where('is_recommended', true)->count());
+        $this->assertDatabaseHas('predictions', [
+            'fixture_id' => $fixture->id,
+            'outcome_code' => 'home',
+            'is_recommended' => true,
+            'model_version' => 'betly-test-1.0',
+        ]);
+        $this->assertDatabaseHas('predictions', [
+            'fixture_id' => $fixture->id,
+            'outcome_code' => 'draw',
+            'is_recommended' => false,
+        ]);
+    }
+
+    public function test_markets_without_a_configured_market_row_are_skipped(): void
+    {
+        $this->seed();
+        PredictionMarket::where('code', 'match_result')->update(['is_active' => false]);
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => true,
+                    'data_quality' => 0.8,
+                    'expected_goals' => ['home' => 1.4, 'away' => 1.1, 'total' => 2.5],
+                    'markets' => [[
+                        'code' => 'match_result',
+                        'name' => 'Match Result',
+                        'category' => 'result',
+                        'outcomes' => [
+                            ['code' => 'home', 'label' => 'Home Win', 'probability' => 50.0, 'confidence' => 'medium', 'explanation' => 'x'],
+                            ['code' => 'draw', 'label' => 'Draw', 'probability' => 30.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ['code' => 'away', 'label' => 'Away Win', 'probability' => 20.0, 'confidence' => 'low', 'explanation' => 'x'],
+                        ],
+                    ]],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => true],
+            ]),
+        ]);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame(0, Prediction::count());
+    }
+}

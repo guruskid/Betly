@@ -1,0 +1,36 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('users', function (Blueprint $table): void {
+            $table->text('two_factor_secret')->nullable()->after('remember_token');
+            $table->text('two_factor_recovery_codes')->nullable()->after('two_factor_secret');
+            $table->timestamp('two_factor_confirmed_at')->nullable()->after('two_factor_recovery_codes');
+            $table->timestamp('self_excluded_until')->nullable()->after('last_login_at');
+            $table->string('jurisdiction', 5)->nullable()->after('self_excluded_until');
+            $table->unsignedSmallInteger('play_reminder_minutes')->default(60)->after('jurisdiction');
+            $table->timestamp('risk_acknowledged_at')->nullable()->after('play_reminder_minutes');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('users', function (Blueprint $table): void {
+            $table->dropColumn([
+                'two_factor_secret',
+                'two_factor_recovery_codes',
+                'two_factor_confirmed_at',
+                'self_excluded_until',
+                'jurisdiction',
+                'play_reminder_minutes',
+                'risk_acknowledged_at',
+            ]);
+        });
+    }
+};

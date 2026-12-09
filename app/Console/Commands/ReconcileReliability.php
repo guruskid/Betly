@@ -17,12 +17,13 @@ class ReconcileReliability extends Command
         $result = $reconciliation->reconcile($apply);
 
         $this->table(
-            ['Issue', 'Found', $apply ? 'Corrected' : 'Would correct'],
+            ['Issue', 'Found', $apply ? 'Corrected' : 'Would correct', 'Errors'],
             collect($result)
                 ->map(fn (array $counts, string $issue): array => [
                     str_replace('_', ' ', ucfirst($issue)),
                     $counts['found'],
                     $apply ? $counts['corrected'] : $counts['found'],
+                    $counts['errors'] ?? 0,
                 ])
                 ->values()
                 ->all(),
@@ -30,6 +31,8 @@ class ReconcileReliability extends Command
 
         $this->info($apply ? 'Reliability reconciliation applied.' : 'Dry run complete. Re-run with --apply to make changes.');
 
-        return self::SUCCESS;
+        return collect($result)->sum(fn (array $counts): int => $counts['errors'] ?? 0) > 0
+            ? self::FAILURE
+            : self::SUCCESS;
     }
 }

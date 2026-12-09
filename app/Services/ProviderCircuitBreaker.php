@@ -50,8 +50,17 @@ class ProviderCircuitBreaker
 
     public function recordFailure(string $provider): void
     {
-        $failures = (int) Cache::increment($this->failureKey($provider));
-        Cache::put($this->failureKey($provider), $failures, max($this->cooldownSeconds, 60));
+        $ttl = max($this->cooldownSeconds, 60);
+
+        if (Cache::add($this->failureKey($provider), 1, $ttl)) {
+            $failures = 1;
+        } else {
+            $incremented = Cache::increment($this->failureKey($provider));
+            $failures = $incremented === false
+                ? (int) Cache::get($this->failureKey($provider), 0) + 1
+                : (int) $incremented;
+            Cache::put($this->failureKey($provider), $failures, $ttl);
+        }
 
         if ($failures >= $this->failureThreshold) {
             Cache::put($this->openKey($provider), now()->addSeconds($this->cooldownSeconds)->timestamp, $this->cooldownSeconds);

@@ -31,7 +31,7 @@ class PredictionSettledNotification extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        $this->prediction->loadMissing(['fixture.league', 'fixture.homeTeam', 'fixture.awayTeam', 'market', 'result']);
+        $this->prediction->load(['fixture.league', 'fixture.homeTeam', 'fixture.awayTeam', 'market', 'result']);
         $fixture = $this->prediction->fixture;
         $status = $this->prediction->result?->status->label() ?? 'Settled';
 
@@ -48,7 +48,7 @@ class PredictionSettledNotification extends Notification implements ShouldQueue
      */
     public function toDatabase(object $notifiable): array
     {
-        $this->prediction->loadMissing(['fixture.league', 'fixture.homeTeam', 'fixture.awayTeam', 'market', 'result']);
+        $this->prediction->load(['fixture.league', 'fixture.homeTeam', 'fixture.awayTeam', 'market', 'result']);
         $fixture = $this->prediction->fixture;
 
         return [

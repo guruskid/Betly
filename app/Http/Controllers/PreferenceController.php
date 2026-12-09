@@ -11,7 +11,15 @@ class PreferenceController extends Controller
     public function edit(Request $request): View
     {
         return view('dashboard.preferences.edit', [
-            'preferences' => $request->user()->notificationPreferences()->firstOrCreate(),
+            'preferences' => $request->user()->notificationPreferences()->firstOrNew([], [
+                'email_predictions' => true,
+                'email_results' => true,
+                'email_digest' => true,
+                'push_predictions' => false,
+                'push_results' => false,
+                'responsible_play_reminders' => true,
+                'digest_hour' => 8,
+            ]),
         ]);
     }
 

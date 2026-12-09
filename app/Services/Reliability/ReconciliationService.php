@@ -57,7 +57,7 @@ class ReconciliationService
 
         $result = [
             'finished_pending' => ['found' => $finishedPending->count(), 'corrected' => 0],
-            'upcoming_without_predictions' => ['found' => $upcomingMissing->count(), 'corrected' => 0],
+            'upcoming_without_predictions' => ['found' => $upcomingMissing->count(), 'corrected' => 0, 'errors' => 0],
             'history_mismatch' => ['found' => $historyMismatches->count(), 'corrected' => 0],
             'expired_subscriptions' => ['found' => $expiredSubscriptions->count(), 'corrected' => 0],
             'stale_notifications' => ['found' => (int) (clone $oldNotifications)->count(), 'corrected' => 0],
@@ -74,6 +74,7 @@ class ReconciliationService
         if ($upcomingMissing->isNotEmpty()) {
             $generation = $this->predictions->generateForFixtures($upcomingMissing);
             $result['upcoming_without_predictions']['corrected'] = $generation['predictions'];
+            $result['upcoming_without_predictions']['errors'] = count($generation['errors']);
         }
 
         foreach ($historyMismatches as $prediction) {

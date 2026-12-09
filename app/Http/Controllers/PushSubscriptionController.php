@@ -14,8 +14,8 @@ class PushSubscriptionController extends Controller
         $validated = $request->validate([
             'endpoint' => ['required', 'url:http,https', 'max:2048'],
             'keys' => ['required', 'array:p256dh,auth'],
-            'keys.p256dh' => ['required', 'string', 'max:512'],
-            'keys.auth' => ['required', 'string', 'max:512'],
+            'keys.p256dh' => ['required', 'string', 'min:16', 'max:512', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'keys.auth' => ['required', 'string', 'min:16', 'max:512', 'regex:/^[A-Za-z0-9_-]+$/'],
         ]);
 
         $subscription = $request->user()->pushSubscriptions()->updateOrCreate(

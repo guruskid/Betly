@@ -156,6 +156,7 @@
                     type="button"
                     class="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-[10px] font-semibold text-[#f7f5ee] transition hover:bg-white/10"
                     data-share-title="{{ $fixture->fixtureLabel() }} prediction"
+                    data-share-prediction
                     data-share-text="@if($bestPrediction && ! $bestLocked){{ $bestPrediction->outcome_label }} · {{ number_format((float) $bestPrediction->probability, 1) }}% model probability on Betly.@else Prediction analysis for {{ $fixture->fixtureLabel() }} on Betly.@endif"
                     data-share-url="{{ route('predictions.show', $fixture) }}"
                     aria-label="Share prediction analysis"
@@ -380,3 +381,33 @@
         </div>
     </div>
 @endsection
+
+@push('scripts')
+    <script>
+        document.addEventListener('click', async (event) => {
+            const button = event.target.closest('[data-share-prediction]');
+            if (!button) return;
+
+            const payload = {
+                title: button.dataset.shareTitle,
+                text: button.dataset.shareText,
+                url: button.dataset.shareUrl,
+            };
+
+            try {
+                if (navigator.share) {
+                    await navigator.share(payload);
+                } else if (navigator.clipboard) {
+                    await navigator.clipboard.writeText(`${payload.title}\n${payload.text}\n${payload.url}`);
+                    const original = button.innerHTML;
+                    button.textContent = 'Copied';
+                    window.setTimeout(() => { button.innerHTML = original; }, 1800);
+                }
+            } catch (error) {
+                if (error.name !== 'AbortError') {
+                    button.title = payload.url;
+                }
+            }
+        });
+    </script>
+@endpush

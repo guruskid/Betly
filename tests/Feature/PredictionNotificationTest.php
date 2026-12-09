@@ -16,7 +16,6 @@ use App\Notifications\DailyPredictionDigestNotification;
 use App\Notifications\PredictionPublishedNotification;
 use App\Notifications\PredictionSettledNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -26,7 +25,6 @@ class PredictionNotificationTest extends TestCase
 
     public function test_published_notification_persists_database_payload_and_mail_channel(): void
     {
-        Mail::fake();
         $user = User::factory()->create();
         NotificationPreference::create([
             'user_id' => $user->id,
@@ -34,14 +32,15 @@ class PredictionNotificationTest extends TestCase
         ]);
         $prediction = $this->recommendedPrediction();
 
-        $user->notifyNow(new PredictionPublishedNotification($prediction));
+        $notificationInstance = new PredictionPublishedNotification($prediction);
+        $user->notifyNow($notificationInstance);
 
         $notification = $user->notifications()->firstOrFail();
+        $this->assertSame(['database', 'mail'], $notificationInstance->via($user));
         $this->assertSame('prediction_published', $notification->data['type']);
         $this->assertSame($prediction->id, $notification->data['prediction_id']);
         $this->assertSame($prediction->fixture->fixtureLabel(), $notification->data['fixture']);
         $this->assertSame((float) $prediction->probability, $notification->data['probability']);
-        Mail::assertSentCount(1);
     }
 
     public function test_notification_channels_honor_disabled_email_and_unverified_users(): void

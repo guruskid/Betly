@@ -45,7 +45,7 @@ Schedule::command('notifications:send-daily-prediction-digest')
     ->onOneServer()
     ->name('daily-prediction-digest');
 
-Schedule::command('reliability:reconcile --apply')
+Schedule::command('betly:reconcile-reliability --apply')
     ->dailyAt('03:00')
     ->withoutOverlapping()
     ->onOneServer()

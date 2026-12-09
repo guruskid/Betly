@@ -11,7 +11,10 @@ class PushSubscription extends Model
 {
     protected function casts(): array
     {
-        return ['last_used_at' => 'datetime'];
+        return [
+            'auth_token' => 'encrypted',
+            'last_used_at' => 'datetime',
+        ];
     }
 
     public function user(): BelongsTo

@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\FixtureController as AdminFixtureController;
 use App\Http\Controllers\Admin\FootballIntegrationController;
 use App\Http\Controllers\Admin\LeagueController as AdminLeagueController;
 use App\Http\Controllers\Admin\MarketController as AdminMarketController;
+use App\Http\Controllers\Admin\OperationalHealthController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\PredictionController as AdminPredictionController;
 use App\Http\Controllers\Admin\ResultController as AdminResultController;
@@ -200,4 +201,3 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::post('/settings', [AdminSettingController::class, 'store'])->name('settings.store');
     Route::delete('/settings/{setting}', [AdminSettingController::class, 'destroy'])->name('settings.destroy');
 });
-use App\Http\Controllers\Admin\OperationalHealthController;

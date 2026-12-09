@@ -30,7 +30,7 @@ class PredictionSettlementService
         $settled = 0;
         $settledPredictions = collect();
 
-        DB::transaction(function () use ($fixture, &$settled): void {
+        DB::transaction(function () use ($fixture, &$settled, $settledPredictions): void {
             $predictions = Prediction::query()
                 ->with(['market', 'result'])
                 ->where('fixture_id', $fixture->id)

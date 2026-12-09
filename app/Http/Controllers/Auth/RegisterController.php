@@ -42,6 +42,7 @@ class RegisterController extends Controller
             'timezone' => $validated['timezone'] ?? 'Africa/Lagos',
             'status' => 'active',
         ]);
+        $user->notificationPreferences()->create();
 
         event(new Registered($user));
         Auth::login($user);

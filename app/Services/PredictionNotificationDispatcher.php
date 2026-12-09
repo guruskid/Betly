@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Jobs\SendPushNotificationJob;
+use App\Models\League;
 use App\Models\Prediction;
+use App\Models\Team;
 use App\Models\User;
 use App\Notifications\PredictionPublishedNotification;
 use App\Notifications\PredictionSettledNotification;
@@ -70,10 +72,10 @@ class PredictionNotificationDispatcher
                     ->orWhereHas('follows', function (Builder $follow) use ($leagueId, $teamIds): void {
                         $follow->where(function (Builder $inner) use ($leagueId, $teamIds): void {
                             $inner->where(function (Builder $league) use ($leagueId): void {
-                                $league->where('followable_type', \App\Models\League::class)
+                                $league->where('followable_type', League::class)
                                     ->where('followable_id', $leagueId);
                             })->orWhere(function (Builder $team) use ($teamIds): void {
-                                $team->where('followable_type', \App\Models\Team::class)
+                                $team->where('followable_type', Team::class)
                                     ->whereIn('followable_id', $teamIds);
                             });
                         });

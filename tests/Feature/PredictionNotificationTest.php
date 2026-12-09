@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\PredictionConfidence;
 use App\Enums\PredictionStatus;
+use App\Jobs\SendPushNotificationJob;
 use App\Models\Fixture;
 use App\Models\NotificationPreference;
 use App\Models\Prediction;
@@ -15,8 +16,10 @@ use App\Models\UserFollow;
 use App\Notifications\DailyPredictionDigestNotification;
 use App\Notifications\PredictionPublishedNotification;
 use App\Notifications\PredictionSettledNotification;
+use App\Services\PredictionNotificationDispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class PredictionNotificationTest extends TestCase
@@ -106,6 +109,31 @@ class PredictionNotificationTest extends TestCase
             DailyPredictionDigestNotification::class,
             fn (DailyPredictionDigestNotification $notification): bool => $notification->predictions->modelKeys() === [$matching->id]
                 && ! $notification->predictions->contains($other),
+        );
+    }
+
+    public function test_publishing_dispatches_only_to_interested_users(): void
+    {
+        Notification::fake();
+        Queue::fake();
+
+        $prediction = $this->recommendedPrediction();
+        $interested = User::factory()->create();
+        $unrelated = User::factory()->create();
+        UserFollow::create([
+            'user_id' => $interested->id,
+            'followable_type' => Team::class,
+            'followable_id' => $prediction->fixture->home_team_id,
+        ]);
+
+        app(PredictionNotificationDispatcher::class)->published($prediction);
+
+        Notification::assertSentTo($interested, PredictionPublishedNotification::class);
+        Notification::assertNotSentTo($unrelated, PredictionPublishedNotification::class);
+        Queue::assertPushed(
+            SendPushNotificationJob::class,
+            fn (SendPushNotificationJob $job): bool => $job->userId === $interested->id
+                && $job->preference === 'push_predictions',
         );
     }
 

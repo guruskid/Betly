@@ -75,15 +75,24 @@ class FixtureFeatureBuilder
         $cards = [];
         $cardsAgainst = [];
         $possession = [];
+        $recentWeight = 0.0;
+        $recentPoints = 0.0;
+        $recentGoalsFor = 0.0;
+        $recentGoalsAgainst = 0.0;
         $lastPlayed = null;
 
-        foreach ($matches as $match) {
+        foreach ($matches->values() as $index => $match) {
             $isHome = $match->home_team_id === $team->id;
             $teamGoals = $isHome ? (int) $match->home_score : (int) $match->away_score;
             $opponentGoals = $isHome ? (int) $match->away_score : (int) $match->home_score;
 
             $goalsFor += $teamGoals;
             $goalsAgainst += $opponentGoals;
+            $weight = 0.82 ** $index;
+            $recentWeight += $weight;
+            $recentGoalsFor += $teamGoals * $weight;
+            $recentGoalsAgainst += $opponentGoals * $weight;
+            $recentPoints += ($teamGoals > $opponentGoals ? 3 : ($teamGoals === $opponentGoals ? 1 : 0)) * $weight;
 
             if ($teamGoals > $opponentGoals) {
                 $wins++;
@@ -211,6 +220,9 @@ class FixtureFeatureBuilder
             'injuries' => $this->injuryCount($team, $before),
             'standing_position' => $position !== null ? (int) $position : null,
             'points_per_game' => $matchCount > 0 ? round((($wins * 3) + $draws) / $matchCount, 2) : null,
+            'recent_points_per_game' => $recentWeight > 0 ? round($recentPoints / $recentWeight, 3) : null,
+            'recent_goals_for' => $recentWeight > 0 ? round($recentGoalsFor / $recentWeight, 3) : null,
+            'recent_goals_against' => $recentWeight > 0 ? round($recentGoalsAgainst / $recentWeight, 3) : null,
             'home_points_per_game' => $homeMatches > 0 ? round((($homeWins * 3) + $homeDraws) / $homeMatches, 2) : null,
             'away_points_per_game' => $awayMatches > 0 ? round((($awayWins * 3) + $awayDraws) / $awayMatches, 2) : null,
             'home_win_rate' => $homeMatches > 0 ? round($homeWins / $homeMatches, 3) : null,

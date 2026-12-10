@@ -154,6 +154,7 @@ def train(request: TrainRequest, x_train_token: str | None = Header(default=None
 
     metrics = bundle.get("metrics", {})
     experimental = int(bundle.get("samples", 0)) < settings.minimum_training_samples
+    ml_active = float(bundle.get("outcome_weight", 0.0)) > 0 or float(bundle.get("goals_weight", 0.0)) > 0
 
     return TrainResponse(
         trained=True,
@@ -163,6 +164,10 @@ def train(request: TrainRequest, x_train_token: str | None = Header(default=None
         message=(
             "Model trained. Experimental flag remains on because the calibration sample is below the required threshold."
             if experimental
-            else "Model trained and calibrated on sufficient historical data."
+            else (
+                "Model trained and the XGBoost layer is active."
+                if ml_active
+                else "Model evaluated. Walk-forward validation selected the statistical baseline; the artifact is retained for future retraining."
+            )
         ),
     )

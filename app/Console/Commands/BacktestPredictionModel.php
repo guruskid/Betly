@@ -53,11 +53,13 @@ class BacktestPredictionModel extends Command
                 $fold['poisson_log_loss'] ?? '—',
                 $fold['goals_mae'] ?? '—',
                 $fold['poisson_goals_mae'] ?? '—',
+                $fold['brier_score'] ?? '—',
+                $fold['poisson_brier_score'] ?? '—',
             ];
         }
 
         $this->table(
-            ['Fold', 'Train', 'Test', 'Accuracy', 'ML log loss', 'Poisson log loss', 'Goal MAE', 'Poisson MAE'],
+            ['Fold', 'Train', 'Test', 'Accuracy', 'ML log loss', 'Poisson log loss', 'Goal MAE', 'Poisson MAE', 'ML Brier', 'Poisson Brier'],
             $rows,
         );
 
@@ -71,6 +73,8 @@ class BacktestPredictionModel extends Command
                 ['Poisson log loss', $aggregate['poisson_log_loss'] ?? '—'],
                 ['ML goal MAE', $aggregate['goals_mae'] ?? '—'],
                 ['Poisson goal MAE', $aggregate['poisson_goals_mae'] ?? '—'],
+                ['ML Brier score', $aggregate['brier_score'] ?? '—'],
+                ['Poisson Brier score', $aggregate['poisson_brier_score'] ?? '—'],
             ],
         );
 

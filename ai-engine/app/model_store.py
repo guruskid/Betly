@@ -68,7 +68,20 @@ def model_info(bundle: dict[str, object] | None = None) -> dict[str, object]:
             "experimental": True,
         }
 
+    if bundle.get("feature_names") != FEATURE_NAMES:
+        return {
+            "version": f"betly-poisson-{settings.version}",
+            "trained": False,
+            "trained_at": bundle.get("trained_at"),
+            "samples": int(bundle.get("samples", 0)),
+            "minimum_samples": settings.minimum_training_samples,
+            "metrics": bundle.get("metrics", {}),
+            "experimental": True,
+            "fallback_reason": "model_feature_schema_mismatch",
+        }
+
     samples = int(bundle.get("samples", 0))
+    ml_active = float(bundle.get("outcome_weight", 0.0)) > 0 or float(bundle.get("goals_weight", 0.0)) > 0
     return {
         "version": str(bundle.get("version", _version(settings))),
         "trained": True,
@@ -76,7 +89,9 @@ def model_info(bundle: dict[str, object] | None = None) -> dict[str, object]:
         "samples": samples,
         "minimum_samples": settings.minimum_training_samples,
         "metrics": bundle.get("metrics", {}),
-        "experimental": samples < settings.minimum_training_samples or bool(bundle.get("demo_data")),
+        "experimental": samples < settings.minimum_training_samples
+        or bool(bundle.get("demo_data"))
+        or not ml_active,
     }
 
 
@@ -318,6 +333,7 @@ def train_model(request: TrainRequest) -> dict[str, object]:
         "poisson_brier_score": round(baseline_brier, 4),
         "outcome_blend_weight": round(outcome_weight, 4),
         "goals_blend_weight": round(goals_weight, 4),
+        "ml_active": 1 if outcome_weight > 0 or goals_weight > 0 else 0,
         **{key: round(value, 4) for key, value in walk_forward_metrics.items()},
     }
 
@@ -456,10 +472,12 @@ def predict_with_bundle(
     blended_outcomes = np.clip(blended_outcomes, 1e-6, 1)
     blended_outcomes = blended_outcomes / blended_outcomes.sum()
 
+    ml_active = outcome_weight > 0 or goals_weight > 0
+
     return (
         expected_home,
         expected_away,
         blended_outcomes,
-        str(bundle.get("version", "betly-poisson")),
-        outcome_weight > 0 or goals_weight > 0,
+        str(bundle.get("version", "betly-poisson")) if ml_active else f"betly-poisson-{get_settings().version}",
+        ml_active,
     )

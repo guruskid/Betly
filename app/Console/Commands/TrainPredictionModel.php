@@ -41,13 +41,14 @@ class TrainPredictionModel extends Command
         }
 
         $this->table(
-            ['Samples', 'Version', 'Outcome accuracy', 'ML log loss', 'Poisson log loss', 'Goal MAE'],
+            ['Samples', 'Version', 'Outcome accuracy', 'ML log loss', 'Poisson log loss', 'ML Brier', 'Goal MAE'],
             [[
                 $result['samples'] ?? $count,
                 $result['version'] ?? 'unknown',
                 $result['metrics']['outcome_accuracy'] ?? 'n/a',
                 $result['metrics']['outcome_log_loss'] ?? 'n/a',
                 $result['metrics']['poisson_log_loss'] ?? 'n/a',
+                $result['metrics']['brier_score'] ?? 'n/a',
                 $result['metrics']['goals_mae'] ?? 'n/a',
             ]],
         );

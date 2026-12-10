@@ -493,7 +493,7 @@ class FootballDataService
         }
 
         $bookmakers = $rows[0]['bookmakers'] ?? [];
-        $home = $draw = $away = [];
+        $home = $draw = $away = $over25 = [];
         $count = 0;
 
         foreach ($bookmakers as $bookmaker) {
@@ -502,7 +502,21 @@ class FootballDataService
             }
 
             foreach ($bookmaker['bets'] ?? [] as $bet) {
-                if (($bet['name'] ?? '') !== 'Match Winner') {
+                $betName = (string) ($bet['name'] ?? '');
+
+                if ($betName === 'Goals Over/Under') {
+                    $overValue = collect($bet['values'] ?? [])->first(
+                        fn (array $value): bool => strtolower((string) ($value['value'] ?? '')) === 'over 2.5',
+                    );
+                    $odd = is_numeric($overValue['odd'] ?? null) ? (float) $overValue['odd'] : null;
+                    if ($odd !== null) {
+                        $over25[] = $odd;
+                    }
+
+                    continue;
+                }
+
+                if ($betName !== 'Match Winner') {
                     continue;
                 }
 
@@ -530,6 +544,7 @@ class FootballDataService
             'home' => round(array_sum($home) / count($home), 2),
             'draw' => round(array_sum($draw) / count($draw), 2),
             'away' => round(array_sum($away) / count($away), 2),
+            'over_2_5' => $over25 !== [] ? round(array_sum($over25) / count($over25), 2) : null,
         ];
     }
 

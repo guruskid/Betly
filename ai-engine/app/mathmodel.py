@@ -87,6 +87,11 @@ def expected_goals_for_side(attack: TeamFeatures, defence: TeamFeatures, league:
         conceded_rate = _side_rate(defence.home_goals_against, defence.home_matches, league["avg_home_goals"])
         league_defence = league["avg_home_goals"]
 
+    if team.recent_goals_for is not None and team.matches >= 4:
+        attack_rate = (attack_rate * 0.68) + (team.recent_goals_for * 0.32)
+    if defence.recent_goals_against is not None and defence.matches >= 4:
+        conceded_rate = (conceded_rate * 0.68) + (defence.recent_goals_against * 0.32)
+
     attack_multiplier = attack_rate / max(0.2, league_attack)
     defence_multiplier = conceded_rate / max(0.2, league_defence)
 
@@ -105,6 +110,7 @@ def data_quality(home: TeamFeatures, away: TeamFeatures, h2h: object, league_sam
     quality = min(1.0, sample / 6.0)
     quality *= 1.0 if min(home.matches, away.matches) >= 4 else 0.8
     quality *= 1.0 if (home.xg_for is not None and away.xg_for is not None) else 0.9
+    quality *= 1.0 if (home.lineup_available and away.lineup_available) else 0.94
     quality *= 1.0 if league_sample >= 30 else 0.85
     return round(max(0.15, quality), 3)
 

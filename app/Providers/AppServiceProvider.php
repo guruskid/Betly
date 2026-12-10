@@ -7,6 +7,7 @@ use App\Services\Billing\PaymentGatewayManager;
 use App\Services\Billing\PaystackService;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Football\ApiFootballProvider;
+use App\Services\Football\FootballDataOrgProvider;
 use App\Services\Football\FootballProvider;
 use App\Services\Football\TheSportsDbProvider;
 use App\Services\Prediction\PredictionEngineClient;
@@ -28,6 +29,16 @@ class AppServiceProvider extends ServiceProvider
                 return new ApiFootballProvider(
                     apiKey: config('football.api_key'),
                     baseUrl: (string) config('football.base_url'),
+                    timeout: (int) config('football.timeout'),
+                    retryTimes: (int) config('football.retry_times'),
+                    cacheTtl: (int) config('football.cache_ttl'),
+                );
+            }
+
+            if (config('football.provider') === 'football-data-org') {
+                return new FootballDataOrgProvider(
+                    apiKey: config('football.data_org_key'),
+                    baseUrl: (string) config('football.data_org_base_url'),
                     timeout: (int) config('football.timeout'),
                     retryTimes: (int) config('football.retry_times'),
                     cacheTtl: (int) config('football.cache_ttl'),

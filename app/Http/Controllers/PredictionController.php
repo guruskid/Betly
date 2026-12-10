@@ -31,6 +31,7 @@ class PredictionController extends Controller
 
         $query = Fixture::query()
             ->upcoming()
+            ->real()
             ->with([
                 'league',
                 'homeTeam',

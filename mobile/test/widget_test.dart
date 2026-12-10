@@ -220,6 +220,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('account cog opens appearance and preferences settings', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 450));
+
+    await tester.tap(find.text('You'));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.text('Kick-off time zone'), findsNothing);
+    expect(find.text('APPEARANCE'), findsNothing);
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+
+    expect(find.text('Your app'), findsOneWidget);
+    expect(find.text('APPEARANCE'), findsOneWidget);
+    expect(find.text('PREFERENCES'), findsOneWidget);
+    expect(find.text('Light'), findsOneWidget);
+    expect(find.text('Dark'), findsOneWidget);
+    expect(find.text('System'), findsOneWidget);
+    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.text('Kick-off time zone'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('account settings expose profile password and deactivation', (
     tester,
   ) async {

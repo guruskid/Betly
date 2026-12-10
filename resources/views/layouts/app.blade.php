@@ -82,6 +82,12 @@
                             <span class="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-electric-400 px-1 text-[8px] font-bold text-ink-950">{{ min(99, $accountUnreadNotifications) }}</span>
                         @endif
                     </a>
+                    <a href="{{ route('watchlist.index') }}" class="icon-btn h-9 w-9" title="Watchlist" aria-label="Watchlist">
+                        <i data-lucide="eye" class="h-4 w-4"></i>
+                    </a>
+                    <a href="{{ route('saved-filters.index') }}" class="icon-btn h-9 w-9" title="Saved filters" aria-label="Saved filters">
+                        <i data-lucide="list-filter" class="h-4 w-4"></i>
+                    </a>
                     <a href="{{ route('builder.index') }}" class="relative icon-btn h-9 w-9" title="Prediction builder" aria-label="Prediction builder">
                         <i data-lucide="layers" class="h-4 w-4"></i>
                         @if (count((array) session('builder.selections', [])) > 0)
@@ -167,6 +173,12 @@
                     <a href="{{ route('results.index') }}" class="admin-link {{ request()->routeIs('results.*') ? 'admin-link-active' : '' }}"><i data-lucide="bar-chart-3" class="h-4 w-4"></i> Results</a>
                     <a href="{{ route('bookmakers.index') }}" class="admin-link {{ request()->routeIs('bookmakers.*') ? 'admin-link-active' : '' }}"><i data-lucide="wallet" class="h-4 w-4"></i> Bookmakers</a>
                     <a href="{{ route('pricing') }}" class="admin-link {{ request()->routeIs('pricing') ? 'admin-link-active' : '' }}"><i data-lucide="credit-card" class="h-4 w-4"></i> Pricing</a>
+                    @auth
+                        <a href="{{ route('dashboard') }}" class="admin-link {{ request()->routeIs('dashboard') ? 'admin-link-active' : '' }}"><i data-lucide="layout-dashboard" class="h-4 w-4"></i> My dashboard</a>
+                        <a href="{{ route('notifications.index') }}" class="admin-link {{ request()->routeIs('notifications.*') ? 'admin-link-active' : '' }}"><i data-lucide="bell" class="h-4 w-4"></i> Notifications</a>
+                        <a href="{{ route('watchlist.index') }}" class="admin-link {{ request()->routeIs('watchlist.*') ? 'admin-link-active' : '' }}"><i data-lucide="eye" class="h-4 w-4"></i> Watchlist</a>
+                        <a href="{{ route('saved-filters.index') }}" class="admin-link {{ request()->routeIs('saved-filters.*') ? 'admin-link-active' : '' }}"><i data-lucide="list-filter" class="h-4 w-4"></i> Saved filters</a>
+                    @endauth
                     </nav>
                     <div class="grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-3">
                         @auth

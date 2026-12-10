@@ -15,6 +15,7 @@ class WatchlistController extends Controller
         $fixtures = $request->user()
             ->watchedFixtures()
             ->upcoming()
+            ->real()
             ->where('fixtures.kickoff_at', '>=', now())
             ->with(['league', 'homeTeam', 'awayTeam', 'recommendedPredictions.market'])
             ->orderBy('kickoff_at')

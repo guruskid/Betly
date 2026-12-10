@@ -2,11 +2,16 @@
 
 namespace App\Services\Bookmakers\Drivers;
 
+use App\Models\BettingSlip;
 use App\Models\BookmakerIntegration;
+use App\Services\Bookmakers\Bet9jaBooker;
+use App\Services\Bookmakers\BookingResult;
 use App\Services\Bookmakers\ConfigurableBookmakerDriver;
 
 class Bet9jaDriver extends ConfigurableBookmakerDriver
 {
+    public function __construct(private readonly Bet9jaBooker $booker = new Bet9jaBooker) {}
+
     public function slug(): string
     {
         return 'bet9ja';
@@ -15,6 +20,16 @@ class Bet9jaDriver extends ConfigurableBookmakerDriver
     public function name(): string
     {
         return 'Bet9ja';
+    }
+
+    public function supportsDirectBooking(BookmakerIntegration $integration): bool
+    {
+        return $integration->is_enabled && (bool) config('betly.bet9ja_guest_booking', true);
+    }
+
+    public function createBooking(BettingSlip $slip, BookmakerIntegration $integration): BookingResult
+    {
+        return $this->booker->book($slip);
     }
 
     protected function marketCodeMap(): array
@@ -40,8 +55,8 @@ class Bet9jaDriver extends ConfigurableBookmakerDriver
 
     protected function defaultInstructions(BookmakerIntegration $integration): string
     {
-        return 'Bet9ja booking codes can only be created inside Bet9ja or via authorised partner access. '
-            .'Copy each selection into Bet9ja and use the Share/Save slip option to receive a real code. '
-            .'Betly never displays a code that the bookmaker has not confirmed.';
+        return 'Betly creates a real Bet9ja booking code for 1X2, Double Chance, Draw No Bet, Both Teams To Score, '
+            .'goal lines, half-time result and half-time/full-time. If Bet9ja is not listing one of the selections, '
+            .'copy it in manually — Betly never invents a code.';
     }
 }

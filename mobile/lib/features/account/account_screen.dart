@@ -9,6 +9,7 @@ import '../../core/widgets/screen_header.dart';
 import '../../state/app_state.dart';
 import 'login_screen.dart';
 import 'pricing_screen.dart';
+import 'settings_screen.dart';
 import 'account_editor_screens.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -31,7 +32,7 @@ class _AccountScreenState extends State<AccountScreen> {
           child: ScreenHeader(
             eyebrow: 'Membership',
             title: 'Account',
-            subtitle: 'Your plan, preferences and safer-play controls.',
+            subtitle: 'Your plan, account and safer-play controls.',
           ),
         ),
         SliverToBoxAdapter(
@@ -93,16 +94,15 @@ class _AccountScreenState extends State<AccountScreen> {
                           ],
                         ),
                       ),
-                      if (state.isSignedIn)
-                        IconButton(
-                          tooltip: 'Edit profile',
-                          onPressed: () => _openProfileEditor(context),
-                          icon: Icon(
-                            Icons.edit_outlined,
-                            size: 18,
-                            color: colors.brand,
-                          ),
+                      IconButton(
+                        tooltip: 'Settings',
+                        onPressed: () => _openSettings(context),
+                        icon: Icon(
+                          Icons.settings_outlined,
+                          size: 20,
+                          color: colors.brand,
                         ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -321,109 +321,6 @@ class _AccountScreenState extends State<AccountScreen> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-            child: _GroupLabel(label: 'Appearance'),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-            child: AppCard(
-              padding: const EdgeInsets.all(6),
-              child: Row(
-                children: <Widget>[
-                  _ThemeOption(
-                    icon: Icons.light_mode_outlined,
-                    label: 'Light',
-                    selected: state.themeMode == ThemeMode.light,
-                    onTap: () => state.setThemeMode(ThemeMode.light),
-                  ),
-                  _ThemeOption(
-                    icon: Icons.dark_mode_outlined,
-                    label: 'Dark',
-                    selected: state.themeMode == ThemeMode.dark,
-                    onTap: () => state.setThemeMode(ThemeMode.dark),
-                  ),
-                  _ThemeOption(
-                    icon: Icons.brightness_auto_outlined,
-                    label: 'System',
-                    selected: state.themeMode == ThemeMode.system,
-                    onTap: () => state.setThemeMode(ThemeMode.system),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-            child: _GroupLabel(label: 'Preferences'),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-            child: AppCard(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              child: Column(
-                children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    child: Row(
-                      children: <Widget>[
-                        _MenuIcon(icon: Icons.notifications_none_rounded),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                'Notifications',
-                                style: text.titleSmall?.copyWith(fontSize: 13),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Recommended picks and settlements',
-                                style: text.bodySmall?.copyWith(
-                                  fontSize: 10.5,
-                                  color: colors.muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Switch(
-                          value: state.notificationsEnabled,
-                          onChanged: state.setNotificationsEnabled,
-                          activeThumbColor: Colors.white,
-                          activeTrackColor: colors.brand,
-                          inactiveTrackColor: colors.surfaceSunken,
-                          inactiveThumbColor: colors.faint,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(height: 1, color: colors.line),
-                  _MenuRow(
-                    icon: Icons.schedule_rounded,
-                    label: 'Kick-off time zone',
-                    hint: 'Africa/Lagos',
-                    onTap: () => _showInfoSheet(
-                      context,
-                      title: 'Time zone',
-                      body:
-                          'Kick-off times are displayed in this device’s time '
-                          'zone after conversion from the API timestamp.',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
             child: _GroupLabel(label: 'Support & safety'),
           ),
         ),
@@ -572,6 +469,12 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
+  void _openSettings(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+    );
+  }
+
   void _openLogin(BuildContext context) {
     Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const LoginScreen()));
@@ -690,63 +593,6 @@ class _GroupLabel extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(child: Container(height: 1, color: context.colors.line)),
       ],
-    );
-  }
-}
-
-class _ThemeOption extends StatelessWidget {
-  const _ThemeOption({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(11),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 11),
-          decoration: BoxDecoration(
-            color: selected ? colors.brandSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(
-              color: selected
-                  ? colors.brand.withValues(alpha: 0.28)
-                  : Colors.transparent,
-            ),
-          ),
-          child: Column(
-            children: <Widget>[
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? colors.brand : colors.muted,
-              ),
-              const SizedBox(height: 5),
-              Text(
-                label,
-                style: TextStyle(
-                  fontFamily: AppTheme.bodyFamily,
-                  fontSize: 11,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? colors.brand : colors.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

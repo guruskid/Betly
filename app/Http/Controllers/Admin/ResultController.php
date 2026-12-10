@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Fixture;
 use App\Models\League;
 use App\Models\PredictionHistory;
+use App\Services\AuditService;
 use App\Services\Prediction\PredictionAnalyticsService;
 use App\Services\Prediction\PredictionSettlementService;
 use Illuminate\Http\RedirectResponse;
@@ -47,7 +48,7 @@ class ResultController extends Controller
         ]);
     }
 
-    public function settle(Fixture $fixture, PredictionSettlementService $settlement, PredictionAnalyticsService $analytics): RedirectResponse
+    public function settle(Request $request, Fixture $fixture, PredictionSettlementService $settlement, PredictionAnalyticsService $analytics, AuditService $audit): RedirectResponse
     {
         if ($fixture->status !== FixtureStatus::Finished) {
             return back()->with('error', 'Only finished fixtures can be settled.');
@@ -55,6 +56,7 @@ class ResultController extends Controller
 
         $count = $settlement->settleFixture($fixture);
         $analytics->clearCache();
+        $audit->record('fixture.settled', $fixture, null, ['settled_predictions' => $count], $request);
 
         return back()->with('success', "{$count} prediction outcomes settled immutably.");
     }

@@ -165,6 +165,13 @@ class DemoAppRepository implements AppRepository {
   }
 
   @override
+  Future<RemoteSlip> retrySlipCode(String shareToken) {
+    throw const AppException(
+      'Connect the Betly API to request a bookmaker code.',
+    );
+  }
+
+  @override
   Future<CheckoutSession> startCheckout(String planSlug) {
     throw const AppException(
       'Connect the Betly API to start a secure checkout.',

@@ -104,6 +104,7 @@ class FootballDataOrgImporter
                 'round' => isset($match['matchday']) ? 'Matchday '.$match['matchday'] : null,
                 'season' => $season,
                 'is_featured' => $league->priority <= 4,
+                'is_demo' => false,
                 'last_synced_at' => now(),
                 'external_payload' => [
                     'source' => 'football-data.org',

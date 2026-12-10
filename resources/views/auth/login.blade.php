@@ -43,10 +43,10 @@
             </div>
         </div>
 
-        <label class="flex items-center gap-2.5 text-xs text-slate-400">
-            <input type="checkbox" name="remember" class="h-4 w-4 rounded border-white/20 bg-ink-900 text-electric-500 focus:ring-electric-400/40">
-            Keep me signed in
-        </label>
+        <div class="flex items-start gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-[10px] leading-relaxed text-slate-500">
+            <i data-lucide="shield-check" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-electric-300"></i>
+            <p><span class="font-semibold text-slate-300">One device at a time.</span> Signing in here signs out your other browser sessions and the mobile app.</p>
+        </div>
 
         <button type="submit" class="btn-primary w-full">Sign in <i data-lucide="arrow-right" class="h-4 w-4"></i></button>
 

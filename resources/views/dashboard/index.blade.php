@@ -109,6 +109,56 @@
             </div>
 
             <div class="surface p-5">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="eye" class="h-4 w-4 text-electric-300"></i>
+                        <h2 class="font-display text-[16px] font-bold text-white">Watchlist next</h2>
+                    </div>
+                    <a href="{{ route('watchlist.index') }}" class="text-[11px] font-semibold text-electric-300">All</a>
+                </div>
+                <div class="mt-3 space-y-2">
+                    @forelse ($watchlist as $fixture)
+                        <a href="{{ route('predictions.show', $fixture) }}" class="flex items-center gap-3 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3 transition hover:border-electric-400/25">
+                            <div class="flex -space-x-2">
+                                <x-team-crest :team="$fixture->homeTeam" size="sm" />
+                                <x-team-crest :team="$fixture->awayTeam" size="sm" />
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <p class="truncate text-xs font-semibold text-white">{{ $fixture->fixtureLabel() }}</p>
+                                <p class="text-[10px] text-slate-500">{{ $fixture->kickoff_at->format('D j M, H:i') }} · {{ $fixture->league->name }}</p>
+                            </div>
+                        </a>
+                    @empty
+                        <p class="py-2 text-center text-[11px] text-slate-500">No watched fixtures yet.</p>
+                        <a href="{{ route('predictions.index') }}" class="btn-secondary btn-sm w-full">Add to watchlist</a>
+                    @endforelse
+                </div>
+            </div>
+
+            <div class="surface p-5">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="bell" class="h-4 w-4 text-electric-300"></i>
+                        <h2 class="font-display text-[16px] font-bold text-white">Notifications</h2>
+                    </div>
+                    <a href="{{ route('notifications.index') }}" class="text-[11px] font-semibold text-electric-300">Inbox</a>
+                </div>
+                <p class="mt-2 text-[10px] text-slate-500">{{ $unreadNotificationsCount }} unread</p>
+                <div class="mt-3 space-y-2">
+                    @forelse ($unreadNotifications as $notification)
+                        @php $payload = $notification->data; @endphp
+                        <a href="{{ data_get($payload, 'url', route('notifications.index')) }}" class="block rounded-lg border border-white/[0.06] bg-white/[0.02] p-3 transition hover:border-electric-400/25">
+                            <p class="truncate text-xs font-semibold text-white">{{ data_get($payload, 'fixture', 'Prediction update') }}</p>
+                            <p class="mt-0.5 truncate text-[10px] text-slate-500">{{ data_get($payload, 'market', '') }}{{ data_get($payload, 'outcome') ? ': '.data_get($payload, 'outcome') : '' }}</p>
+                            <p class="mt-1 text-[9px] text-slate-600">{{ $notification->created_at->diffForHumans() }}</p>
+                        </a>
+                    @empty
+                        <p class="py-2 text-center text-[11px] text-slate-500">You are all caught up.</p>
+                    @endforelse
+                </div>
+            </div>
+
+            <div class="surface p-5">
                 <div class="flex items-center gap-2">
                     <i data-lucide="shield-check" class="h-4 w-4 text-electric-300"></i>
                     <p class="text-xs font-semibold text-white">Your responsible play</p>

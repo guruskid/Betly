@@ -29,6 +29,7 @@ class HomeController extends Controller
 
         $query = Fixture::query()
             ->upcoming()
+            ->real()
             ->with([
                 'league',
                 'homeTeam',

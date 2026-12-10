@@ -26,6 +26,7 @@ class SitemapController extends Controller
             ->merge(
                 Fixture::query()
                     ->upcoming()
+                    ->real()
                     ->whereHas('predictions', fn ($query) => $query->where('is_recommended', true)->whereHas('market', fn ($market) => $market->where('is_active', true)))
                     ->latest('kickoff_at')
                     ->get(['id'])

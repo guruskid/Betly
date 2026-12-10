@@ -19,6 +19,7 @@ class TeamController extends Controller
 
         $upcomingFixtures = Fixture::query()
             ->upcoming()
+            ->real()
             ->where($involvingTeam)
             ->with([
                 'league',
@@ -35,6 +36,7 @@ class TeamController extends Controller
 
         $recentFixtures = Fixture::query()
             ->finished()
+            ->real()
             ->where($involvingTeam)
             ->with(['league', 'homeTeam', 'awayTeam'])
             ->latest('kickoff_at')

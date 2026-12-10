@@ -11,7 +11,7 @@
                 <p class="kicker"><span class="h-px w-6 bg-electric-400/60"></span> Bookmaker integrations</p>
                 <h1 class="mt-3 font-display text-[30px] font-bold tracking-tight text-white sm:text-4xl">Real codes. Or an honest manual fallback.</h1>
                 <p class="mt-3 max-w-2xl text-sm leading-relaxed text-slate-400">
-                    Create a selection list, choose a bookmaker, and let Betly prepare the transfer. BetKing and SportyBet codes are created and verified automatically through their own guest booking flows. Bet9ja has no public code-creation endpoint, so it gets a clean manual list instead of an invented code.
+                    Create a selection list, choose a bookmaker, and let Betly request the code. Bet9ja, BetKing and SportyBet codes are created and verified automatically through their own guest booking flows. If a bookmaker is not listing a selection, Betly falls back to a clean manual list instead of inventing a code.
                 </p>
             </div>
             <div class="mt-6 flex flex-wrap gap-2">

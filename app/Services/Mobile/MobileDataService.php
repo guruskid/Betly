@@ -26,6 +26,7 @@ class MobileDataService
         $limit = $limit ?? (int) config('mobile.fixture_limit', 50);
 
         return Fixture::query()
+            ->real()
             ->with([
                 'league',
                 'homeTeam',

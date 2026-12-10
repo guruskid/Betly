@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Fixture;
 use App\Models\League;
 use App\Models\Team;
+use App\Services\AuditService;
 use App\Services\Football\FootballDataService;
 use App\Services\Prediction\PredictionService;
 use Illuminate\Http\RedirectResponse;
@@ -55,13 +56,15 @@ class FixtureController extends Controller
         ]);
     }
 
-    public function store(Request $request, FootballDataService $football): RedirectResponse
+    public function store(Request $request, FootballDataService $football, AuditService $audit): RedirectResponse
     {
         $fixture = Fixture::create($this->validated($request));
 
         if ($fixture->status === FixtureStatus::Finished && $fixture->home_score !== null) {
             $football->recordTeamForm($fixture);
         }
+
+        $audit->record('fixture.created', $fixture, null, $audit->snapshot($fixture), $request);
 
         return redirect()->route('admin.fixtures.index')->with('success', 'Fixture created.');
     }
@@ -76,35 +79,45 @@ class FixtureController extends Controller
         ]);
     }
 
-    public function update(Request $request, Fixture $fixture, FootballDataService $football): RedirectResponse
+    public function update(Request $request, Fixture $fixture, FootballDataService $football, AuditService $audit): RedirectResponse
     {
+        $before = $audit->snapshot($fixture);
         $fixture->update($this->validated($request, $fixture));
 
         if ($fixture->status === FixtureStatus::Finished && $fixture->home_score !== null) {
             $football->recordTeamForm($fixture);
         }
 
+        $audit->record('fixture.updated', $fixture, $before, $audit->snapshot($fixture), $request);
+
         return redirect()->route('admin.fixtures.index')->with('success', 'Fixture updated.');
     }
 
-    public function destroy(Fixture $fixture): RedirectResponse
+    public function destroy(Request $request, Fixture $fixture, AuditService $audit): RedirectResponse
     {
         if ($fixture->predictions()->whereNotNull('locked_at')->exists()) {
             return back()->with('error', 'This fixture has locked predictions and cannot be deleted.');
         }
 
+        $before = $audit->snapshot($fixture);
         $fixture->delete();
+        $audit->record('fixture.deleted', $fixture, $before, null, $request);
 
         return redirect()->route('admin.fixtures.index')->with('success', 'Fixture deleted.');
     }
 
-    public function generate(Fixture $fixture, PredictionService $predictions): RedirectResponse
+    public function generate(Request $request, Fixture $fixture, PredictionService $predictions, AuditService $audit): RedirectResponse
     {
         try {
             $result = $predictions->generateForFixtures(collect([$fixture]));
         } catch (\Throwable $exception) {
             return back()->with('error', 'Prediction generation failed: '.$exception->getMessage());
         }
+
+        $audit->record('fixture.predictions_generated', $fixture, null, [
+            'predictions' => $result['predictions'],
+            'errors' => count($result['errors']),
+        ], $request);
 
         return back()->with(
             $result['errors'] === [] ? 'success' : 'warning',

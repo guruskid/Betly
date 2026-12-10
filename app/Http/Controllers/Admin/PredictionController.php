@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
+use App\Services\AuditService;
 use App\Services\Prediction\PredictionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -42,24 +43,32 @@ class PredictionController extends Controller
         ]);
     }
 
-    public function destroy(Prediction $prediction): RedirectResponse
+    public function destroy(Request $request, Prediction $prediction, AuditService $audit): RedirectResponse
     {
         if ($prediction->isLocked()) {
             return back()->with('error', 'Locked predictions cannot be deleted.');
         }
 
+        $before = $audit->snapshot($prediction);
         $prediction->delete();
+        $audit->record('prediction.deleted', $prediction, $before, null, $request);
 
         return back()->with('success', 'Prediction removed.');
     }
 
-    public function generateAll(PredictionService $predictions): RedirectResponse
+    public function generateAll(Request $request, PredictionService $predictions, AuditService $audit): RedirectResponse
     {
         try {
             $result = $predictions->generateForUpcoming(96, false);
         } catch (\Throwable $exception) {
             return back()->with('error', 'Generation failed: '.$exception->getMessage());
         }
+
+        $audit->record('prediction.bulk_generated', null, null, [
+            'fixtures' => $result['fixtures'],
+            'predictions' => $result['predictions'],
+            'errors' => count($result['errors']),
+        ], $request);
 
         return back()->with(
             $result['errors'] === [] ? 'success' : 'warning',

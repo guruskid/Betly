@@ -72,6 +72,9 @@ The app icon is at [`design/app-icon.png`](design/app-icon.png).
   sign-in.
 - **Registration** (`POST /auth/register`) creates a free member and signs in.
 - **Login** supports email/password and the backend's two-factor challenge.
+- **One device at a time.** Signing in on mobile revokes the web session and
+  every other mobile token. Signing in on the website revokes the mobile token
+  and every other browser session. The older device is signed out immediately.
 - **Plans are enforced** by the API: free/guest members see the free markets and
   up to 3 slip selections; Pro members see all 14 markets and up to 20. The app
   shows the active plan, an upgrade banner, a plan-limit prompt and a full Plans
@@ -81,6 +84,8 @@ The app icon is at [`design/app-icon.png`](design/app-icon.png).
   the reference and refreshes the member's plan. The backend chooses Paystack or
   Bachs at random from the configured gateways, so the customer sees one neutral
   secure checkout.
+  Add `PAYSTACK_SECRET_KEY` and/or `BACHS_SECRET_KEY` to the Laravel `.env`.
+  For local tests, prefer Paystack; Bachs requires public success/cancel URLs.
 - **Demo accounts** for testing both sides:
   - Pro: `demo@betly.test` / `Demo@12345`
   - Free: `free@betly.test` / `Free@12345`
@@ -218,8 +223,8 @@ uses the endpoints above. The last successful public snapshot is persisted for
 offline startup. Access tokens live in secure storage; passwords are never
 persisted. The checkout API records the selections and requests a
 bookmaker code through the existing Bet9ja/BetKing/SportyBet integrations.
-Bet9ja returns manual-transfer instructions; BetKing and SportyBet can return a
-confirmed code when their public feeds list the fixture. Nothing is invented.
+Bet9ja, BetKing and SportyBet create and verify real codes through their own
+guest booking flows when their feeds list the fixture. Nothing is invented.
 
 When the API cannot be reached and no snapshot exists, the UI remains explicitly
 in demo mode. Pull-to-refresh, retry banners and account sync status expose

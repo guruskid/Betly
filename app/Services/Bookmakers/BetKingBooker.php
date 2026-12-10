@@ -5,7 +5,7 @@ namespace App\Services\Bookmakers;
 use App\Enums\BookingCodeStatus;
 use App\Models\BettingSlip;
 use App\Models\BettingSlipSelection;
-use App\Services\Football\TeamNameKey;
+use App\Services\Football\TeamNameMatcher;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -371,17 +371,7 @@ class BetKingBooker
 
     private function teamMatches(string $betKing, string $ours): bool
     {
-        $left = $this->normalise($betKing);
-        $right = $this->normalise($ours);
-
-        if ($left === '' || $right === '') {
-            return false;
-        }
-
-        return $left === $right
-            || str_contains($left, $right)
-            || str_contains($right, $left)
-            || TeamNameKey::matches($betKing, $ours);
+        return TeamNameMatcher::matches($betKing, $ours);
     }
 
     private function normalise(string $value): string

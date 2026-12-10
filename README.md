@@ -184,30 +184,51 @@ composer run dev
 
 ## 5. Football data provider
 
-Betly ships with a TheSportsDB driver (`app/Services/Football/TheSportsDbProvider.php`) as the default, plus a legacy API-Football-compatible driver (`app/Services/Football/ApiFootballProvider.php`) behind a provider-agnostic interface. Add credentials to `.env`:
+Betly uses **football-data.org v4** (`app/Services/Football/FootballDataOrgProvider.php`) as the default live provider. It returns complete, consistent fixtures and final results for the major leagues and the Champions League on the free tier, which gives the model cleaner labels than the public TheSportsDB feed. Historical training rows come from the richer Football-Data.co.uk CSV dataset, including closing odds.
+
+Add credentials to `.env`:
 
 ```dotenv
-FOOTBALL_PROVIDER=thesportsdb
-THESPORTSDB_API_KEY=123
-THESPORTSDB_BASE_URL=https://www.thesportsdb.com/api/v1/json
+FOOTBALL_PROVIDER=football-data-org
+FOOTBALL_DATA_ORG_KEY=your-token
+FOOTBALL_DATA_ORG_BASE_URL=https://api.football-data.org/v4
 FOOTBALL_SEASON=2026
 FOOTBALL_CACHE_TTL=900
 FOOTBALL_DEMO_SEED=true
 ```
 
-The public test key `123` is free but rate limited (30 requests/minute and a small number of events per schedule call). A premium key from [thesportsdb.com/pricing](https://www.thesportsdb.com/pricing) removes those limits and enables fuller live schedules.
+Get a free token at [football-data.org/client/register](https://www.football-data.org/client/register). The free tier allows 10 requests per minute, so cached syncs are used.
 
 Then sync from the admin **Football API** page or:
 
 ```bash
+php artisan football:import-football-data-org --season=2026
 php artisan betly:sync-football
 php artisan betly:sync-football --details
 php artisan betly:generate-predictions
 ```
 
-The service retrieves fixtures, live scores, completed matches, teams, leagues, standings and match statistics. Requests are cached and every call is written to `sports_api_logs` with status, duration and an excerpt. The scheduled job syncs fixtures/scores; its enrichment step fetches statistics for recently finished fixtures. TheSportsDB does not publish injuries or betting odds, so those fields stay empty and the prediction engine falls back to the data it has.
+For model training, import several seasons of results and closing odds:
 
-To keep using API-Football set `FOOTBALL_PROVIDER=api-football` and provide `API_FOOTBALL_KEY` instead.
+```bash
+php artisan football:import-training --from=2018 --to=2025 --train
+```
+
+Every provider request is written to `sports_api_logs` with status, duration and an excerpt. football-data.org does not publish injuries, detailed match statistics or betting odds, so those provider methods return empty values; the model uses the stored history, form and CSV training data instead.
+
+Other drivers remain available:
+
+```dotenv
+# Optional alternatives
+FOOTBALL_PROVIDER=api-football
+API_FOOTBALL_KEY=
+API_FOOTBALL_BASE_URL=https://v3.football.api-sports.io
+
+# or the public, rate-limited feed
+FOOTBALL_PROVIDER=thesportsdb
+THESPORTSDB_API_KEY=123
+THESPORTSDB_BASE_URL=https://www.thesportsdb.com/api/v1/json
+```
 
 If no key is configured, the application stays in demo mode. The homepage and result pages label this explicitly. Demo fixtures live only in the seeder and are never used as a runtime fallback for provider data.
 
@@ -227,7 +248,7 @@ Core rule: **Betly never fabricates a booking code.** A code appears only when a
 - If partner credentials and direct booking are configured, the driver posts to `api_base_url + booking_path`, reads the code at the configured response path, and only marks the slip confirmed when the response contains it.
 - API keys/secrets are encrypted at rest (`encrypted` cast). Configure them in **Admin → Operations → Bookmakers**.
 
-SportyBet, Bet9ja and BetKing do not expose public booking-code creation APIs. Enable direct booking only after obtaining partner access and confirming the payload/response contract.
+Bet9ja, BetKing and SportyBet create real guest booking codes through their public flows. Betly matches each selection to the bookmaker feed, verifies the returned code, and falls back to a manual transfer list when a selection is not listed.
 
 ---
 

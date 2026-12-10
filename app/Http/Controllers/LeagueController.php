@@ -17,6 +17,7 @@ class LeagueController extends Controller
         $marketCodes = $access->hasPremium($request->user()) ? null : config('plans.free_markets', []);
         $upcomingFixtures = Fixture::query()
             ->upcoming()
+            ->real()
             ->where('league_id', $league->id)
             ->with([
                 'league',
@@ -33,6 +34,7 @@ class LeagueController extends Controller
 
         $recentFixtures = Fixture::query()
             ->finished()
+            ->real()
             ->where('league_id', $league->id)
             ->with(['homeTeam', 'awayTeam'])
             ->latest('kickoff_at')

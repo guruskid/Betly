@@ -139,6 +139,7 @@ class FootballDataService
                 'round' => $leagueData['round'] ?? $fixture->round,
                 'season' => $leagueData['season'] ?? $fixture->season ?? config('football.season'),
                 'is_featured' => $league->priority <= 4,
+                'is_demo' => false,
                 'last_synced_at' => now(),
                 'external_payload' => $row['raw'] ?? null,
             ])->save();
@@ -178,7 +179,7 @@ class FootballDataService
     private function persistLeague(array $data): League
     {
         $usesNames = $this->provider->name() === 'thesportsdb';
-        $priority = $this->leaguePriority((int) ($data['provider_id'] ?? 0));
+        $priority = $this->leaguePriority((string) ($data['provider_id'] ?? ''));
 
         $league = $usesNames
             ? $this->findLeagueByName((string) $data['name'])
@@ -284,10 +285,13 @@ class FootballDataService
         return $team;
     }
 
-    private function leaguePriority(int $providerId): int
+    private function leaguePriority(string $providerId): int
     {
         $priorities = config('football.priority_leagues.'.config('football.provider'), []);
-        $priority = array_search($providerId, is_array($priorities) ? $priorities : [], true);
+        $priorities = is_array($priorities)
+            ? array_map(fn (mixed $value): string => (string) $value, $priorities)
+            : [];
+        $priority = array_search($providerId, $priorities, true);
 
         return $priority === false ? 10 : (int) $priority + 1;
     }

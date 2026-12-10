@@ -62,7 +62,7 @@
             <i data-lucide="triangle-alert" class="mt-0.5 h-4 w-4 shrink-0 text-amber-300"></i>
             <div>
                 <p class="text-xs font-semibold text-amber-200">Authorised access is required</p>
-                <p class="mt-1 text-[11px] leading-relaxed text-slate-400">SportyBet, Bet9ja and BetKing do not expose public booking-code creation APIs. Enable direct booking only after obtaining partner credentials. Until then, Betly returns a manual transfer list and never fabricates a code.</p>
+                <p class="mt-1 text-[11px] leading-relaxed text-slate-400">Bet9ja, BetKing and SportyBet create real guest booking codes through their public flows. Betly verifies every returned code before displaying it, and falls back to a manual transfer list when a selection is not listed. Nothing is fabricated.</p>
             </div>
         </div>
     </div>

@@ -33,11 +33,22 @@ class DashboardController extends Controller
             ->limit(5)
             ->get();
 
+        $watchlist = $user->watchedFixtures()
+            ->upcoming()
+            ->real()
+            ->with(['league', 'homeTeam', 'awayTeam'])
+            ->orderBy('kickoff_at')
+            ->limit(3)
+            ->get();
+
+        $unreadNotifications = $user->unreadNotifications()->latest()->limit(3)->get();
+
         $followedTeamIds = $user->followedTeams()->pluck('teams.id');
         $followedLeagueIds = $user->followedLeagues()->pluck('leagues.id');
 
         $recommendationsQuery = Fixture::query()
             ->upcoming()
+            ->real()
             ->with([
                 'league',
                 'homeTeam',
@@ -77,6 +88,9 @@ class DashboardController extends Controller
         return view('dashboard.index', [
             'saved' => $saved,
             'slips' => $slips,
+            'watchlist' => $watchlist,
+            'unreadNotifications' => $unreadNotifications,
+            'unreadNotificationsCount' => $user->unreadNotifications()->count(),
             'personal' => $personal,
             'recommendations' => $recommendations,
             'platform' => $analytics->platformStats(),

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\SystemSetting;
+use App\Services\AuditService;
 use App\Services\Prediction\PredictionService;
 use App\Services\Prediction\TrainingDatasetBuilder;
 use Illuminate\Http\RedirectResponse;
@@ -31,7 +32,7 @@ class AiSettingsController extends Controller
         ]);
     }
 
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request, AuditService $audit): RedirectResponse
     {
         $validated = $request->validate([
             'minimum_probability' => ['required', 'integer', 'min:1', 'max:99'],
@@ -44,14 +45,20 @@ class AiSettingsController extends Controller
             return back()->with('error', 'Medium confidence must be below high confidence.');
         }
 
+        $before = collect(array_keys($validated))
+            ->mapWithKeys(fn (string $key): array => [$key => SystemSetting::get('ai.'.$key)])
+            ->all();
+
         foreach ($validated as $key => $value) {
             SystemSetting::put('ai.'.$key, (string) $value, 'integer', 'ai');
         }
 
+        $audit->record('ai.settings_updated', null, $before, $validated, $request);
+
         return back()->with('success', 'AI settings updated.');
     }
 
-    public function train(TrainingDatasetBuilder $datasetBuilder, PredictionService $predictions): RedirectResponse
+    public function train(Request $request, TrainingDatasetBuilder $datasetBuilder, PredictionService $predictions, AuditService $audit): RedirectResponse
     {
         $dataset = $datasetBuilder->build();
 
@@ -65,16 +72,27 @@ class AiSettingsController extends Controller
             return back()->with('error', 'Training failed: '.$exception->getMessage());
         }
 
+        $audit->record('ai.model_trained', null, null, [
+            'samples' => $result['samples'],
+            'message' => $result['message'] ?? null,
+            'source' => $dataset['demo'] ? 'demo dataset' : 'provider dataset',
+        ], $request);
+
         return back()->with('success', "Model trained on {$result['samples']} matches. ".($result['message'] ?? ''));
     }
 
-    public function generate(PredictionService $predictions): RedirectResponse
+    public function generate(Request $request, PredictionService $predictions, AuditService $audit): RedirectResponse
     {
         try {
             $result = $predictions->generateForUpcoming(96);
         } catch (\Throwable $exception) {
             return back()->with('error', $exception->getMessage());
         }
+
+        $audit->record('ai.predictions_generated', null, null, [
+            'fixtures' => $result['fixtures'],
+            'predictions' => $result['predictions'],
+        ], $request);
 
         return back()->with('success', "Generated {$result['predictions']} prediction rows for {$result['fixtures']} fixtures.");
     }

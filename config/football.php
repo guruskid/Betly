@@ -6,14 +6,18 @@ return [
     | Football data provider
     |--------------------------------------------------------------------------
     |
-    | TheSportsDB is the default driver. The public test key "123" is free
-    | but heavily rate limited; a premium key unlocks higher limits and live
-    | scores. Set FOOTBALL_PROVIDER=api-football to use the legacy driver.
+    | football-data.org is the default driver: it gives complete, consistent
+    | fixture/result records for the major leagues and the Champions League on
+    | its free tier, which produces cleaner training labels than the public
+    | TheSportsDB feed. Historical model training also uses the richer
+    | Football-Data.co.uk CSV dataset, including closing odds.
+    |
+    | Set FOOTBALL_PROVIDER=thesportsdb or api-football to use another driver.
     | When no key is present the platform runs in demo mode using the bundled
     | sample dataset so every workflow remains testable.
     |
     */
-    'provider' => env('FOOTBALL_PROVIDER', 'thesportsdb'),
+    'provider' => env('FOOTBALL_PROVIDER', 'football-data-org'),
 
     // TheSportsDB driver
     'sportsdb_key' => env('THESPORTSDB_API_KEY'),
@@ -24,9 +28,11 @@ return [
     'base_url' => env('API_FOOTBALL_BASE_URL', 'https://v3.football.api-sports.io'),
 
     // Credential for the active provider, used by UI status badges.
-    'active_key' => env('FOOTBALL_PROVIDER', 'thesportsdb') === 'api-football'
-        ? env('API_FOOTBALL_KEY')
-        : env('THESPORTSDB_API_KEY'),
+    'active_key' => match (env('FOOTBALL_PROVIDER', 'football-data-org')) {
+        'api-football' => env('API_FOOTBALL_KEY'),
+        'thesportsdb' => env('THESPORTSDB_API_KEY'),
+        default => env('FOOTBALL_DATA_ORG_KEY'),
+    },
 
     'data_org_key' => env('FOOTBALL_DATA_ORG_KEY'),
     'data_org_base_url' => env('FOOTBALL_DATA_ORG_BASE_URL', 'https://api.football-data.org/v4'),
@@ -54,6 +60,9 @@ return [
         ],
         'api-football' => [
             39, 140, 135, 78, 61, 2, 3, 848,
+        ],
+        'football-data-org' => [
+            'PL', 'PD', 'SA', 'BL1', 'FL1', 'CL', 'ELC', 'DED', 'PPL',
         ],
     ],
 ];

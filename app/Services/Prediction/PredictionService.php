@@ -32,6 +32,7 @@ class PredictionService
     {
         $fixtures = Fixture::query()
             ->upcoming()
+            ->real()
             ->with(['league', 'homeTeam', 'awayTeam'])
             ->when(! $force, fn ($query) => $query->whereDoesntHave('predictions'))
             ->orderBy('kickoff_at')

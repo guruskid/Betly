@@ -145,24 +145,28 @@ odds(int $fixtureProviderId): ?array
 isConfigured(): bool
 ```
 
-`TheSportsDbProvider` implements the TheSportsDB v1 shape (`eventsday`, `livescore`, `lookuptable`, `lookupeventstats`). `ApiFootballProvider` remains available for API-Football v3. Requests are cached for `FOOTBALL_CACHE_TTL` seconds and logged to `sports_api_logs` with endpoint, HTTP status, duration, query and a redacted excerpt. The active provider is bound in `AppServiceProvider`; swap it for another implementation without touching controllers.
+`FootballDataOrgProvider` is the default and implements the football-data.org v4 shape (`matches`, `competitions`). `TheSportsDbProvider` and `ApiFootballProvider` remain selectable. Requests are cached for `FOOTBALL_CACHE_TTL` seconds and logged to `sports_api_logs` with endpoint, HTTP status, duration, query and a redacted excerpt. The active provider is bound in `AppServiceProvider`; swap it for another implementation without touching controllers.
 
-TheSportsDB does not publish injuries or betting odds, so those provider methods return empty values for that driver.
+football-data.org does not publish injuries, detailed match statistics or betting odds, so those provider methods return empty values for that driver. Historical training rows come from the Football-Data.co.uk CSV importer.
 
 Required credentials (`.env`):
 
 ```dotenv
-FOOTBALL_PROVIDER=thesportsdb
-THESPORTSDB_API_KEY=123
-THESPORTSDB_BASE_URL=https://www.thesportsdb.com/api/v1/json
+FOOTBALL_PROVIDER=football-data-org
+FOOTBALL_DATA_ORG_KEY=
+FOOTBALL_DATA_ORG_BASE_URL=https://api.football-data.org/v4
 ```
 
-For the legacy API-Football driver:
+For API-Football or TheSportsDB:
 
 ```dotenv
 FOOTBALL_PROVIDER=api-football
 API_FOOTBALL_KEY=
 API_FOOTBALL_BASE_URL=https://v3.football.api-sports.io
+
+FOOTBALL_PROVIDER=thesportsdb
+THESPORTSDB_API_KEY=123
+THESPORTSDB_BASE_URL=https://www.thesportsdb.com/api/v1/json
 ```
 
 ---

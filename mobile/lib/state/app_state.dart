@@ -942,6 +942,15 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  Future<RemoteSlip> retrySlipCode(RemoteSlip slip) async {
+    if (_usesDemoRepository) {
+      throw const AppException(
+        'Connect the Betly API to request a bookmaker code.',
+      );
+    }
+    return _repository.retrySlipCode(slip.shareToken);
+  }
+
   Future<SlipAnalysis> analyzeSlipForCurrentMode(
     Bookmaker bookmaker,
     String code,

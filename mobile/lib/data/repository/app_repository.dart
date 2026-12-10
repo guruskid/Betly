@@ -121,6 +121,7 @@ abstract interface class AppRepository {
     required String bookmaker,
     required List<int> predictionIds,
   });
+  Future<RemoteSlip> retrySlipCode(String shareToken);
   Future<List<Plan>> fetchPlans();
   Future<CheckoutSession> startCheckout(String planSlug);
   Future<CheckoutResult> verifyCheckout(String reference);

@@ -233,6 +233,16 @@ class ApiAppRepository implements AppRepository {
   }
 
   @override
+  Future<RemoteSlip> retrySlipCode(String shareToken) async {
+    final json = await _client.post(
+      'slips/${Uri.encodeComponent(shareToken)}/code',
+      const <String, dynamic>{},
+      requestTimeout: const Duration(seconds: 90),
+    );
+    return RemoteSlip.fromJson(_unwrap(json));
+  }
+
+  @override
   Future<SlipAnalysis> analyzeBookingCode(
     Bookmaker bookmaker,
     String code,

@@ -75,15 +75,19 @@ class FootballIntegrationController extends Controller
 
     private function baseUrl(): string
     {
-        return config('football.provider') === 'api-football'
-            ? (string) config('football.base_url')
-            : (string) config('football.sportsdb_base_url');
+        return match (config('football.provider')) {
+            'api-football' => (string) config('football.base_url'),
+            'thesportsdb' => (string) config('football.sportsdb_base_url'),
+            default => (string) config('football.data_org_base_url'),
+        };
     }
 
     private function credentialEnv(): string
     {
-        return config('football.provider') === 'api-football'
-            ? 'API_FOOTBALL_KEY'
-            : 'THESPORTSDB_API_KEY';
+        return match (config('football.provider')) {
+            'api-football' => 'API_FOOTBALL_KEY',
+            'thesportsdb' => 'THESPORTSDB_API_KEY',
+            default => 'FOOTBALL_DATA_ORG_KEY',
+        };
     }
 }

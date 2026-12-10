@@ -87,6 +87,44 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
     }
   }
 
+  Future<void> _retry() async {
+    final remote = _remote;
+
+    if (remote == null) {
+      return;
+    }
+
+    setState(() {
+      _requesting = true;
+      _requestError = null;
+    });
+
+    try {
+      final slip = await AppScope.read(context).retrySlipCode(remote);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _remote = slip;
+        _submitted = true;
+      });
+    } on AppException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _requestError = error.message);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _requestError = 'The code request could not be retried.');
+    } finally {
+      if (mounted) {
+        setState(() => _requesting = false);
+      }
+    }
+  }
+
   void _reset() {
     setState(() {
       _submitted = false;
@@ -604,9 +642,27 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                 const SizedBox(height: 6),
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: _reset,
-                    child: const Text('Change bookmaker'),
+                  child: Row(
+                    children: <Widget>[
+                      if (!confirmed && remote != null)
+                        TextButton.icon(
+                          onPressed: _requesting ? null : _retry,
+                          icon: _requesting
+                              ? const SizedBox(
+                                  height: 13,
+                                  width: 13,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                  ),
+                                )
+                              : const Icon(Icons.refresh_rounded, size: 15),
+                          label: const Text('Try again'),
+                        ),
+                      TextButton(
+                        onPressed: _reset,
+                        child: const Text('Change bookmaker'),
+                      ),
+                    ],
                   ),
                 ),
               ],

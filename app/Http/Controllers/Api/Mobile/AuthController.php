@@ -8,6 +8,7 @@ use App\Models\MobileAccessToken;
 use App\Models\MobileAuthChallenge;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\SessionSecurityService;
 use App\Services\TwoFactorAuthenticationService;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +21,8 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    public function __construct(private readonly SessionSecurityService $sessions) {}
+
     public function login(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -177,21 +180,15 @@ class AuthController extends Controller
         $plainToken = 'predit_'.bin2hex(random_bytes(32));
         $expiresAt = now()->addDays(max(1, (int) config('mobile.access_token_ttl_days', 30)));
 
-        MobileAccessToken::whereBelongsTo($user)->where('expires_at', '<=', now())->delete();
+        $this->sessions->claimMobileSession($request, $user);
+
         $user->mobileAccessTokens()->create([
             'token_hash' => hash('sha256', $plainToken),
             'name' => $deviceName === '' ? 'Mobile app' : $deviceName,
             'last_used_at' => now(),
             'expires_at' => $expiresAt,
         ]);
-        $tokenIdsToKeep = $user->mobileAccessTokens()
-            ->latest('created_at')
-            ->latest('id')
-            ->limit(max(1, (int) config('mobile.max_access_tokens', 10)))
-            ->pluck('id');
-        $user->mobileAccessTokens()->whereNotIn('id', $tokenIdsToKeep)->delete();
 
-        $user->forceFill(['last_login_at' => now()])->save();
         $this->recordLoginAttempt($request, $user->email, $user, true);
 
         return response()->json([

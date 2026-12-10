@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\LoginActivity;
 use App\Models\User;
+use App\Services\SessionSecurityService;
 use App\Services\TwoFactorAuthenticationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,6 +17,8 @@ use Illuminate\View\View;
 
 class TwoFactorChallengeController extends Controller
 {
+    public function __construct(private readonly SessionSecurityService $sessions) {}
+
     public function create(Request $request): View|RedirectResponse
     {
         if (! $request->session()->has('auth.two_factor')) {
@@ -74,10 +77,10 @@ class TwoFactorChallengeController extends Controller
         }
 
         RateLimiter::clear($key);
-        Auth::guard('web')->login($user, (bool) ($pending['remember'] ?? false));
+        Auth::guard('web')->login($user, false);
         $request->session()->forget('auth.two_factor');
         $request->session()->regenerate();
-        $user->forceFill(['last_login_at' => now()])->save();
+        $this->sessions->claimWebSession($request, $user);
         $this->recordLogin($request, $user, true);
 
         return redirect()->intended(route('dashboard'))->with('success', 'Welcome back, '.$user->name.'.');

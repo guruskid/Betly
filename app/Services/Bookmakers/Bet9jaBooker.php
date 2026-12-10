@@ -1,0 +1,588 @@
+<?php
+
+namespace App\Services\Bookmakers;
+
+use App\Enums\BookingCodeStatus;
+use App\Models\BettingSlip;
+use App\Models\BettingSlipSelection;
+use App\Services\Football\TeamNameMatcher;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Creates real Bet9ja booking codes.
+ *
+ * Bet9ja generates a code for a guest betslip through its own sportsbook API.
+ * We match each Betly selection to the live Bet9ja event and the correct odds
+ * key, post the same betslip shape the Bet9ja website posts, then verify the
+ * returned code through Bet9ja's public coupon endpoint. No code is invented
+ * and no code is shown unless Bet9ja can load it back.
+ */
+class Bet9jaBooker
+{
+    private const PALIMPSEST = 'https://sports.bet9ja.com/desktop/feapi/PalimpsestAjax';
+
+    private const COUPON = 'https://sports.bet9ja.com/desktop/feapi/CouponAjax';
+
+    private const PLACE_BET = 'https://apigw.bet9ja.com/sportsbook/placebet';
+
+    private const CACHE_VERSION = '1.333.2.253';
+
+    private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36';
+
+    /**
+     * Betly market/outcome → Bet9ja odds key, sign and handicap line.
+     *
+     * @var array<string, array<string, array{key: string, sign: string, line: ?float}>>
+     */
+    private const MARKETS = [
+        'match_result' => [
+            'home' => ['key' => 'S_1X2_1', 'sign' => '1', 'line' => null],
+            'draw' => ['key' => 'S_1X2_X', 'sign' => 'X', 'line' => null],
+            'away' => ['key' => 'S_1X2_2', 'sign' => '2', 'line' => null],
+        ],
+        'double_chance' => [
+            'home_or_draw' => ['key' => 'S_DC_1X', 'sign' => '1X', 'line' => null],
+            'home_or_away' => ['key' => 'S_DC_12', 'sign' => '12', 'line' => null],
+            'draw_or_away' => ['key' => 'S_DC_X2', 'sign' => 'X2', 'line' => null],
+        ],
+        'draw_no_bet' => [
+            'home' => ['key' => 'S_DNB_1', 'sign' => '1', 'line' => null],
+            'home_dnb' => ['key' => 'S_DNB_1', 'sign' => '1', 'line' => null],
+            'away' => ['key' => 'S_DNB_2', 'sign' => '2', 'line' => null],
+            'away_dnb' => ['key' => 'S_DNB_2', 'sign' => '2', 'line' => null],
+        ],
+        'btts' => [
+            'yes' => ['key' => 'S_GGNG_Y', 'sign' => 'Y', 'line' => null],
+            'no' => ['key' => 'S_GGNG_N', 'sign' => 'N', 'line' => null],
+        ],
+        'over_under_0_5' => [
+            'over_0_5' => ['key' => 'S_OU@0.5_O', 'sign' => 'O', 'line' => 0.5],
+            'under_0_5' => ['key' => 'S_OU@0.5_U', 'sign' => 'U', 'line' => 0.5],
+        ],
+        'over_under_1_5' => [
+            'over_1_5' => ['key' => 'S_OU@1.5_O', 'sign' => 'O', 'line' => 1.5],
+            'under_1_5' => ['key' => 'S_OU@1.5_U', 'sign' => 'U', 'line' => 1.5],
+        ],
+        'over_under_2_5' => [
+            'over_2_5' => ['key' => 'S_OU@2.5_O', 'sign' => 'O', 'line' => 2.5],
+            'under_2_5' => ['key' => 'S_OU@2.5_U', 'sign' => 'U', 'line' => 2.5],
+        ],
+        'over_under_3_5' => [
+            'over_3_5' => ['key' => 'S_OU@3.5_O', 'sign' => 'O', 'line' => 3.5],
+            'under_3_5' => ['key' => 'S_OU@3.5_U', 'sign' => 'U', 'line' => 3.5],
+        ],
+        'ht_result' => [
+            'home' => ['key' => 'S_1X21T_1', 'sign' => '1', 'line' => null],
+            'draw' => ['key' => 'S_1X21T_X', 'sign' => 'X', 'line' => null],
+            'away' => ['key' => 'S_1X21T_2', 'sign' => '2', 'line' => null],
+        ],
+        'ht_over_under_1_5' => [
+            'over_1_5' => ['key' => 'S_OU1T@1.5_O', 'sign' => 'O', 'line' => 1.5],
+            'under_1_5' => ['key' => 'S_OU1T@1.5_U', 'sign' => 'U', 'line' => 1.5],
+        ],
+        'htft' => [
+            'home_home' => ['key' => 'S_HTFT_1/1', 'sign' => '1/1', 'line' => null],
+            'home_draw' => ['key' => 'S_HTFT_1/X', 'sign' => '1/X', 'line' => null],
+            'home_away' => ['key' => 'S_HTFT_1/2', 'sign' => '1/2', 'line' => null],
+            'draw_home' => ['key' => 'S_HTFT_X/1', 'sign' => 'X/1', 'line' => null],
+            'draw_draw' => ['key' => 'S_HTFT_X/X', 'sign' => 'X/X', 'line' => null],
+            'draw_away' => ['key' => 'S_HTFT_X/2', 'sign' => 'X/2', 'line' => null],
+            'away_home' => ['key' => 'S_HTFT_2/1', 'sign' => '2/1', 'line' => null],
+            'away_draw' => ['key' => 'S_HTFT_2/X', 'sign' => '2/X', 'line' => null],
+            'away_away' => ['key' => 'S_HTFT_2/2', 'sign' => '2/2', 'line' => null],
+        ],
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    private const MARKET_NAMES = [
+        'Match Result' => 'match_result',
+        'Double Chance' => 'double_chance',
+        'Draw No Bet' => 'draw_no_bet',
+        'Both Teams To Score' => 'btts',
+        'Total Goals 0.5' => 'over_under_0_5',
+        'Total Goals 1.5' => 'over_under_1_5',
+        'Total Goals 2.5' => 'over_under_2_5',
+        'Total Goals 3.5' => 'over_under_3_5',
+        'Half-time Result' => 'ht_result',
+        'Half-time Goals 1.5' => 'ht_over_under_1_5',
+        'Half-time / Full-time' => 'htft',
+    ];
+
+    public function book(BettingSlip $slip): BookingResult
+    {
+        $slip->loadMissing([
+            'selections.prediction.market',
+            'selections.fixture.homeTeam',
+            'selections.fixture.awayTeam',
+            'selections.fixture.league',
+        ]);
+
+        if (! config('betly.bet9ja_guest_booking', true)) {
+            return BookingResult::failed('Bet9ja code generation is currently disabled. Use the manual transfer list.');
+        }
+
+        if ($slip->selections->isEmpty()) {
+            return BookingResult::failed('This slip has no selections.');
+        }
+
+        $unsupported = $slip->selections->first(
+            fn (BettingSlipSelection $selection): bool => $this->mapping($selection) === null,
+        );
+
+        if ($unsupported) {
+            return BookingResult::failed(
+                'Bet9ja codes are generated for 1X2, Double Chance, Draw No Bet, Both Teams To Score, '
+                .'goal lines, half-time result and half-time/full-time. This slip includes a market Bet9ja cannot book automatically.',
+            );
+        }
+
+        try {
+            $lines = [];
+
+            foreach ($slip->selections as $selection) {
+                $line = $this->findLine($selection);
+
+                if (! $line) {
+                    $days = $selection->kickoff_at ? (int) now()->diffInDays($selection->kickoff_at) : null;
+                    $window = $days !== null && $days > 14
+                        ? " This fixture is {$days} days away, and Bet9ja usually opens markets 7–14 days before kick-off."
+                        : '';
+
+                    return BookingResult::failed(
+                        'Bet9ja does not currently list '.$selection->home_team_name.' vs '.$selection->away_team_name
+                        .' ('.$selection->outcome_label.').'.$window.' Nothing was created.',
+                    );
+                }
+
+                $lines[] = $line;
+            }
+
+            $payload = $this->payload($lines);
+            $response = Http::withHeaders($this->headers())
+                ->connectTimeout(8)
+                ->timeout(30)
+                ->asForm()
+                ->post(self::PLACE_BET.'/BookABetV2?source=desktop&v_cache_version='.self::CACHE_VERSION, [
+                    'BETSLIP' => json_encode($payload, JSON_THROW_ON_ERROR),
+                    'IS_PASSBET' => 0,
+                ]);
+
+            $body = $response->json() ?? [];
+            $code = data_get($body, 'data.0.RIS');
+
+            if (! $response->successful() || ! is_string($code) || $code === '') {
+                Log::warning('Bet9ja booking was rejected', [
+                    'status' => $response->status(),
+                    'response' => Str::limit($response->body(), 500),
+                ]);
+
+                return BookingResult::failed(
+                    'Bet9ja rejected the coupon. No code was created.',
+                    [],
+                    ['status' => data_get($body, 'status')],
+                );
+            }
+
+            if (! $this->verifies($code)) {
+                return BookingResult::failed(
+                    'Bet9ja returned a code that could not be loaded back, so it was discarded. Use the manual transfer list instead.',
+                    [],
+                    ['code' => $code],
+                );
+            }
+
+            return new BookingResult(
+                BookingCodeStatus::Confirmed,
+                $code,
+                'Bet9ja confirmed the code. Open Bet9ja, load the booking code and enter your own stake.',
+                [],
+                ['status' => data_get($body, 'status')],
+            );
+        } catch (Throwable $exception) {
+            Log::warning('Bet9ja booking failed', ['error' => $exception->getMessage()]);
+
+            return BookingResult::failed('Bet9ja could not be reached. No code was created.');
+        }
+    }
+
+    public function supports(BettingSlip $slip): bool
+    {
+        $slip->loadMissing('selections.prediction.market');
+
+        return $slip->selections->isNotEmpty()
+            && $slip->selections->every(fn (BettingSlipSelection $selection): bool => $this->mapping($selection) !== null);
+    }
+
+    /**
+     * @return array{key: string, sign: string, line: ?float}|null
+     */
+    private function mapping(BettingSlipSelection $selection): ?array
+    {
+        $market = $selection->prediction?->market?->code ?? self::MARKET_NAMES[$selection->market_name] ?? null;
+        $outcome = $selection->prediction?->outcome_code;
+
+        if ($market === null || $outcome === null) {
+            return null;
+        }
+
+        return self::MARKETS[$market][$outcome] ?? null;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function findLine(BettingSlipSelection $selection): ?array
+    {
+        $mapping = $this->mapping($selection);
+        $fixture = $selection->fixture;
+
+        if ($mapping === null || ! $fixture) {
+            return null;
+        }
+
+        $event = $this->findEvent(
+            (string) $selection->home_team_name,
+            (string) $selection->away_team_name,
+            $selection->kickoff_at,
+            (string) ($fixture->league?->name ?? ''),
+            (string) ($fixture->league?->country ?? ''),
+        );
+
+        if (! $event) {
+            return null;
+        }
+
+        $odd = $event['O'][$mapping['key']] ?? null;
+
+        // List responses carry a reduced market set for some competitions.
+        // The event detail endpoint carries the full odds tree.
+        if (! is_numeric($odd)) {
+            $detail = $this->eventDetail((int) ($event['ID'] ?? 0));
+
+            if ($detail !== null) {
+                $event = $detail;
+                $odd = $event['O'][$mapping['key']] ?? null;
+            }
+        }
+
+        if (! is_numeric($odd)) {
+            return null;
+        }
+
+        $eventId = (int) ($event['ID'] ?? 0);
+        $eventKey = $eventId.'$'.$mapping['key'];
+        $league = 'Soccer '.($event['SG'] ?? '').' - '.($event['GN'] ?? '');
+        $startDate = str_replace('-', '/', (string) ($event['STARTDATE'] ?? ''));
+
+        return [
+            'key' => $eventKey,
+            'event_id' => $eventId,
+            'event_code' => (string) ($event['C'] ?? $eventId),
+            'event_name' => str_replace(' - ', ' v ', (string) ($event['DS'] ?? '')),
+            'market' => (string) ($selection->market_name ?: $selection->prediction?->market?->name),
+            'sid' => $mapping['key'],
+            'sign' => $mapping['sign'],
+            'league' => $league,
+            'sg' => 'Soccer '.($event['SG'] ?? ''),
+            'start_date' => $startDate,
+            'odd' => (float) $odd,
+            'handicap' => $mapping['line'] !== null ? (string) $mapping['line'] : '',
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return array<string, mixed>
+     */
+    private function payload(array $lines): array
+    {
+        $odds = [];
+
+        foreach ($lines as $line) {
+            $odds[$line['key']] = $line['odd'];
+        }
+
+        $total = array_reduce($lines, fn (float $carry, array $line): float => $carry * $line['odd'], 1.0);
+
+        return [
+            'BETS' => [[
+                'BSTYPE' => 3,
+                'TAB' => 3,
+                'NUMLINES' => count($lines),
+                'COMB' => 1,
+                'TYPE' => count($lines),
+                'STAKE' => 0,
+                'POTWINMIN' => 0,
+                'POTWINMAX' => 0,
+                'BONUSMIN' => '0',
+                'BONUSMAX' => '0',
+                'ODDMIN' => round($total, 3),
+                'ODDMAX' => round($total, 3),
+                'ODDS' => $odds,
+                'FIXED' => (object) [],
+            ]],
+            'EVS' => collect($lines)->mapWithKeys(fn (array $line): array => [
+                $line['key'] => [
+                    'id' => $line['key'],
+                    'eventId' => $line['event_id'],
+                    'eventCode' => $line['event_code'],
+                    'eventName' => $line['event_name'],
+                    'market' => $line['market'],
+                    'sid' => $line['sid'],
+                    'sign' => $line['sign'],
+                    'GN' => $line['league'],
+                    'leagueName' => $line['league'],
+                    'SG' => $line['sg'],
+                    'startdate' => $line['start_date'],
+                    'oddValue' => $line['odd'],
+                    'hnd' => $line['handicap'],
+                    'sportName' => '',
+                ],
+            ])->all(),
+            'IMPERSONIZE' => 0,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function findEvent(string $home, string $away, ?Carbon $kickoff, string $leagueName, string $leagueCountry = ''): ?array
+    {
+        if (! $kickoff) {
+            return null;
+        }
+
+        $kickoff = $kickoff->copy()->setTimezone('Africa/Lagos');
+        $date = $kickoff->toDateString();
+
+        foreach ($this->groupsFor($date, $leagueName, $leagueCountry) as $group) {
+            foreach ($this->eventsFor((string) $group['gid'], (string) $group['sgid']) as $event) {
+                $name = (string) ($event['DS'] ?? '');
+
+                if (! str_contains($name, ' - ')) {
+                    continue;
+                }
+
+                [$eventHome, $eventAway] = array_map('trim', explode(' - ', $name, 2));
+
+                if (! $this->teamMatches($eventHome, $home) || ! $this->teamMatches($eventAway, $away)) {
+                    continue;
+                }
+
+                $eventKickoff = Carbon::parse((string) ($event['STARTDATE'] ?? ''), 'Africa/Lagos');
+
+                if ($eventKickoff->diffInHours($kickoff) <= 6) {
+                    return $event;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<int, array{gid: int|string, sgid: int|string, name: string}>
+     */
+    private function groupsFor(string $date, string $leagueName, string $leagueCountry = ''): array
+    {
+        $groups = $this->sportsGroups();
+        $wanted = $this->normalise($leagueName);
+        $target = Carbon::parse($date);
+        $matches = [];
+
+        foreach ($groups as $group) {
+            $name = (string) ($group['name'] ?? '');
+            $groupDate = (string) ($group['date'] ?? '');
+            $country = (string) ($group['country'] ?? '');
+
+            if ($name === '' || $groupDate === '') {
+                continue;
+            }
+
+            $nameKey = str_replace(' ', '', $this->normalise($name));
+            $wantedKey = str_replace(' ', '', $wanted);
+
+            $sameName = $wanted !== '' && (
+                $this->normalise($name) === $wanted
+                || $nameKey === $wantedKey
+                || str_contains($nameKey, $wantedKey)
+                || str_contains($wantedKey, $nameKey)
+            );
+
+            if (! $sameName) {
+                continue;
+            }
+
+            if ($leagueCountry !== '' && $country !== '' && $this->normalise($country) !== $this->normalise($leagueCountry)) {
+                continue;
+            }
+
+            $distance = abs(Carbon::parse($groupDate)->startOfDay()->diffInDays($target->copy()->startOfDay()));
+
+            if ($distance <= 21) {
+                $matches[] = $group + ['distance' => $distance];
+            }
+        }
+
+        usort($matches, fn (array $a, array $b): int => $a['distance'] <=> $b['distance']);
+
+        return $matches;
+    }
+
+    /**
+     * @return array<int, array{gid: int|string, sgid: int|string, name: string, date: string}>
+     */
+    private function sportsGroups(): array
+    {
+        return Cache::remember('bet9ja:groups', now()->addMinutes(15), function (): array {
+            $response = Http::withHeaders($this->headers())
+                ->connectTimeout(8)
+                ->timeout(25)
+                ->get(self::PALIMPSEST.'/GetSports', [
+                    'DISP' => 0,
+                    'v_cache_version' => self::CACHE_VERSION,
+                ]);
+
+            $payload = $response->json() ?? [];
+            $sports = data_get($payload, 'D.PAL', []);
+            $groups = [];
+
+            if (! is_array($sports)) {
+                return [];
+            }
+
+            foreach ($sports as $sport) {
+                foreach ((array) data_get($sport, 'SG', []) as $sgid => $sg) {
+                    foreach ((array) data_get($sg, 'G', []) as $gid => $group) {
+                        $name = data_get($group, 'G_DESC');
+                        $date = data_get($group, 'D');
+
+                        if (blank($name) || blank($date)) {
+                            continue;
+                        }
+
+                        $groups[] = [
+                            'gid' => $gid,
+                            'sgid' => $sgid,
+                            'name' => (string) $name,
+                            'date' => (string) $date,
+                            'country' => (string) data_get($sg, 'SG_DESC', ''),
+                        ];
+                    }
+                }
+            }
+
+            return $groups;
+        });
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function eventsFor(string $groupId, string $sgid): array
+    {
+        $cacheKey = 'bet9ja:group:'.$groupId;
+
+        $cached = Cache::get($cacheKey);
+
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $response = Http::withHeaders($this->headers())
+            ->connectTimeout(8)
+            ->timeout(25)
+            ->get(self::PALIMPSEST.'/GetEventsInGroup', [
+                'GROUPID' => $groupId,
+                'SGID' => $sgid,
+                'SID' => 1,
+                'MKEY' => 1,
+                'v_cache_version' => self::CACHE_VERSION,
+            ]);
+
+        $events = data_get($response->json() ?? [], 'D.E', []);
+        $events = is_array($events) ? array_values(array_filter($events, 'is_array')) : [];
+
+        Cache::put($cacheKey, $events, now()->addMinutes(10));
+
+        return $events;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function eventDetail(int $eventId): ?array
+    {
+        if ($eventId <= 0) {
+            return null;
+        }
+
+        return Cache::remember('bet9ja:event:'.$eventId, now()->addMinutes(10), function () use ($eventId): ?array {
+            $response = Http::withHeaders($this->headers())
+                ->connectTimeout(8)
+                ->timeout(25)
+                ->get(self::PALIMPSEST.'/GetEvent', [
+                    'EVENTID' => $eventId,
+                    'v_cache_version' => self::CACHE_VERSION,
+                ]);
+
+            $event = data_get($response->json() ?? [], 'D');
+
+            return is_array($event) && isset($event['O']) ? $event : null;
+        });
+    }
+
+    private function verifies(string $code): bool
+    {
+        try {
+            $response = Http::withHeaders($this->headers())
+                ->connectTimeout(8)
+                ->timeout(20)
+                ->get(self::COUPON.'/GetBookABetCouponV2', [
+                    'couponCode' => $code,
+                    'v_cache_version' => self::CACHE_VERSION,
+                ]);
+
+            return $response->successful() && data_get($response->json() ?? [], 'R') === 'OK';
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return false;
+        }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function headers(): array
+    {
+        return [
+            'Accept' => 'application/json, text/plain, */*',
+            'User-Agent' => self::USER_AGENT,
+            'Origin' => 'https://sports.bet9ja.com',
+            'Referer' => 'https://sports.bet9ja.com/',
+        ];
+    }
+
+    private function teamMatches(string $feed, string $ours): bool
+    {
+        return TeamNameMatcher::matches($feed, $ours);
+    }
+
+    private function normalise(string $value): string
+    {
+        $value = Str::ascii($value);
+        $value = strtolower($value);
+        $value = preg_replace('/[^a-z0-9 ]+/', ' ', $value) ?? '';
+        $value = preg_replace('/\s+/', ' ', $value) ?? '';
+
+        return trim($value);
+    }
+}

@@ -48,7 +48,6 @@ class BettingSlipWorkflowTest extends TestCase
 
         $this->get(route('slips.show', $slip->share_token))
             ->assertOk()
-            ->assertSee('No booking code has been generated')
             ->assertSee('Bookmaker codes are a Pro feature')
             ->assertSee('How to transfer manually');
 
@@ -61,7 +60,7 @@ class BettingSlipWorkflowTest extends TestCase
 
         $this->get(route('slips.show', $slip->share_token))
             ->assertOk()
-            ->assertSee('No booking code has been generated')
+            ->assertSee('Bookmaker codes are a Pro feature')
             ->assertSee('How to transfer manually');
 
         $this->get(route('slips.selections', $slip->share_token))
@@ -73,22 +72,6 @@ class BettingSlipWorkflowTest extends TestCase
     {
         $this->seed();
 
-        $bookmaker = BookmakerIntegration::where('slug', 'bet9ja')->firstOrFail();
-        $bookmaker->update([
-            'api_base_url' => 'https://partner.example.test',
-            'api_key' => 'test-key',
-            'api_secret' => 'test-secret',
-            'supports_direct_booking' => true,
-            'configuration' => ['booking_path' => '/booking-codes', 'code_path' => 'data.booking_code'],
-        ]);
-
-        Http::fake([
-            '*/booking-codes' => Http::response([
-                'status' => 'confirmed',
-                'data' => ['booking_code' => 'SPORTY-REAL-CODE'],
-            ]),
-        ]);
-
         $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
         $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
         $prediction = Prediction::factory()->create([
@@ -97,6 +80,48 @@ class BettingSlipWorkflowTest extends TestCase
             'outcome_code' => 'home',
             'outcome_label' => 'Home Win',
             'is_recommended' => true,
+        ]);
+
+        Http::fake([
+            '*/PalimpsestAjax/GetSports*' => Http::response([
+                'R' => 'OK',
+                'D' => [
+                    'PAL' => [
+                        '1' => [
+                            'SG' => [
+                                '11058' => [
+                                    'SG_DESC' => $fixture->league->country,
+                                    'G' => [
+                                        '170880' => [
+                                            'G_DESC' => $fixture->league->name,
+                                            'D' => $fixture->kickoff_at->copy()->addDays(5)->toDateTimeString(),
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ]),
+            '*/PalimpsestAjax/GetEventsInGroup*' => Http::response([
+                'R' => 'OK',
+                'D' => [
+                    'E' => [[
+                        'ID' => 875883144,
+                        'C' => '5725',
+                        'DS' => $fixture->homeTeam->name.' - '.$fixture->awayTeam->name,
+                        'STARTDATE' => $fixture->kickoff_at->toDateTimeString(),
+                        'SG' => $fixture->league->country,
+                        'GN' => $fixture->league->name,
+                        'O' => ['S_1X2_1' => '1.7'],
+                    ]],
+                ],
+            ]),
+            '*/placebet/BookABetV2*' => Http::response([
+                'status' => 1,
+                'data' => [['RIS' => 'REAL9JA']],
+            ]),
+            '*/CouponAjax/GetBookABetCouponV2*' => Http::response(['R' => 'OK', 'D' => []]),
         ]);
 
         $user = $this->proUser();
@@ -108,16 +133,15 @@ class BettingSlipWorkflowTest extends TestCase
         $this->actingAs($user)->post(route('slips.generate', $slip->share_token))->assertRedirect();
 
         $slip->refresh();
-        $this->assertSame('SPORTY-REAL-CODE', $slip->code);
+        $this->assertSame('REAL9JA', $slip->code);
         $this->assertSame(BookingCodeStatus::Confirmed, $slip->code_status);
         $this->assertDatabaseHas('bookmaker_booking_codes', [
             'betting_slip_id' => $slip->id,
-            'code' => 'SPORTY-REAL-CODE',
+            'code' => 'REAL9JA',
             'status' => 'confirmed',
         ]);
 
-        Http::assertSent(fn ($request): bool => str_ends_with($request->url(), '/booking-codes')
-            && $request->hasHeader('X-API-Key', 'test-key'));
+        Http::assertSent(fn ($request): bool => str_contains($request->url(), 'BookABetV2'));
     }
 
     public function test_betking_creates_a_real_code_through_the_public_booking_flow(): void

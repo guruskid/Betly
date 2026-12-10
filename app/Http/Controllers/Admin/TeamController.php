@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Team;
+use App\Services\AuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -32,11 +33,12 @@ class TeamController extends Controller
         return view('admin.teams.form', ['team' => new Team]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, AuditService $audit): RedirectResponse
     {
         $data = $this->validated($request);
         $data['slug'] = Str::slug($data['name']).'-'.Str::lower(Str::random(4));
-        Team::create($data);
+        $team = Team::create($data);
+        $audit->record('team.created', $team, null, $audit->snapshot($team), $request);
 
         return redirect()->route('admin.teams.index')->with('success', 'Team created.');
     }
@@ -46,20 +48,24 @@ class TeamController extends Controller
         return view('admin.teams.form', ['team' => $team]);
     }
 
-    public function update(Request $request, Team $team): RedirectResponse
+    public function update(Request $request, Team $team, AuditService $audit): RedirectResponse
     {
+        $before = $audit->snapshot($team);
         $team->update($this->validated($request, $team));
+        $audit->record('team.updated', $team, $before, $audit->snapshot($team), $request);
 
         return redirect()->route('admin.teams.index')->with('success', 'Team updated.');
     }
 
-    public function destroy(Team $team): RedirectResponse
+    public function destroy(Request $request, Team $team, AuditService $audit): RedirectResponse
     {
         if ($team->homeFixtures()->exists() || $team->awayFixtures()->exists()) {
             return back()->with('error', 'This team has fixtures and cannot be deleted.');
         }
 
+        $before = $audit->snapshot($team);
         $team->delete();
+        $audit->record('team.deleted', $team, $before, null, $request);
 
         return redirect()->route('admin.teams.index')->with('success', 'Team deleted.');
     }

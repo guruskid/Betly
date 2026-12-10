@@ -37,6 +37,7 @@ class BuilderController extends Controller
 
         $fixtures = Fixture::query()
             ->upcoming()
+            ->real()
             ->with([
                 'league',
                 'homeTeam',

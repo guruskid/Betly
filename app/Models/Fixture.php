@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'provider_id', 'league_id', 'home_team_id', 'away_team_id', 'kickoff_at',
     'status', 'minute', 'home_score', 'away_score', 'ht_home_score', 'ht_away_score',
-    'venue', 'round', 'season', 'is_featured', 'last_synced_at', 'external_payload',
+    'venue', 'round', 'season', 'is_featured', 'is_demo', 'last_synced_at', 'external_payload',
 ])]
 class Fixture extends Model
 {
@@ -31,6 +31,7 @@ class Fixture extends Model
             'last_synced_at' => 'datetime',
             'status' => FixtureStatus::class,
             'is_featured' => 'boolean',
+            'is_demo' => 'boolean',
             'external_payload' => 'array',
         ];
     }
@@ -76,6 +77,21 @@ class Fixture extends Model
         return $query->where('status', FixtureStatus::Finished->value);
     }
 
+    /**
+     * Real provider fixtures only. The bundled sample dataset uses fictional
+     * clubs and can never be booked, so public feeds hide it when real data is
+     * available.
+     */
+    public function scopeReal(Builder $query): Builder
+    {
+        return $query->where('is_demo', false);
+    }
+
+    public function scopeDemo(Builder $query): Builder
+    {
+        return $query->where('is_demo', true);
+    }
+
     public function scopeBetween(Builder $query, mixed $from, mixed $to): Builder
     {
         return $query->whereBetween('kickoff_at', [$from, $to]);
@@ -101,7 +117,7 @@ class Fixture extends Model
      */
     public function isSample(): bool
     {
-        return (bool) ($this->external_payload['demo'] ?? false);
+        return (bool) ($this->is_demo || ($this->external_payload['demo'] ?? false));
     }
 
     public function isPredictionOpen(): bool

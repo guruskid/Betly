@@ -29,6 +29,12 @@ return [
     'batch_size' => (int) env('AI_BATCH_SIZE', 12),
 
     /*
+    | Bet9ja creates guest booking codes through its public sportsbook
+    | endpoints. Disable to fall back to the manual transfer sheet.
+    */
+    'bet9ja_guest_booking' => (bool) env('BET9JA_GUEST_BOOKING', true),
+
+    /*
     | BetKing lets guests book a coupon on its public endpoint, so Betly can
     | create a real code without credentials. Disable to fall back to the
     | manual transfer sheet if BetKing tightens access.

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\SessionSecurityService;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,8 @@ use Illuminate\View\View;
 
 class RegisterController extends Controller
 {
+    public function __construct(private readonly SessionSecurityService $sessions) {}
+
     public function create(): View
     {
         return view('auth.register');
@@ -47,6 +50,7 @@ class RegisterController extends Controller
         event(new Registered($user));
         Auth::login($user);
         $request->session()->regenerate();
+        $this->sessions->claimWebSession($request, $user);
 
         return redirect()->route('dashboard')->with('success', 'Account created. Check your email to verify your address.');
     }

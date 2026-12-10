@@ -132,6 +132,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('/dashboard/notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::patch('/dashboard/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
     Route::patch('/dashboard/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
+    Route::delete('/dashboard/notifications/read', [NotificationController::class, 'destroyRead'])->name('notifications.destroy-read');
     Route::delete('/dashboard/notifications/{notification}', [NotificationController::class, 'destroy'])->name('notifications.destroy');
 });
 
@@ -200,6 +201,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::get('/logs', [SystemLogController::class, 'index'])->name('logs.index');
     Route::get('/health', OperationalHealthController::class)->name('health');
     Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
+    Route::get('/audit-logs/export', [AuditLogController::class, 'export'])->name('audit-logs.export');
 
     Route::get('/settings', [AdminSettingController::class, 'index'])->name('settings.index');
     Route::patch('/settings', [AdminSettingController::class, 'update'])->name('settings.update');

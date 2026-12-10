@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\League;
+use App\Services\AuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -23,9 +24,10 @@ class LeagueController extends Controller
         return view('admin.leagues.form', ['league' => new League]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, AuditService $audit): RedirectResponse
     {
-        League::create($this->validated($request));
+        $league = League::create($this->validated($request));
+        $audit->record('league.created', $league, null, $audit->snapshot($league), $request);
 
         return redirect()->route('admin.leagues.index')->with('success', 'League created.');
     }
@@ -35,20 +37,24 @@ class LeagueController extends Controller
         return view('admin.leagues.form', ['league' => $league]);
     }
 
-    public function update(Request $request, League $league): RedirectResponse
+    public function update(Request $request, League $league, AuditService $audit): RedirectResponse
     {
+        $before = $audit->snapshot($league);
         $league->update($this->validated($request, $league));
+        $audit->record('league.updated', $league, $before, $audit->snapshot($league), $request);
 
         return redirect()->route('admin.leagues.index')->with('success', 'League updated.');
     }
 
-    public function destroy(League $league): RedirectResponse
+    public function destroy(Request $request, League $league, AuditService $audit): RedirectResponse
     {
         if ($league->fixtures()->exists()) {
             return back()->with('error', 'This league has fixtures and cannot be deleted.');
         }
 
+        $before = $audit->snapshot($league);
         $league->delete();
+        $audit->record('league.deleted', $league, $before, null, $request);
 
         return redirect()->route('admin.leagues.index')->with('success', 'League deleted.');
     }

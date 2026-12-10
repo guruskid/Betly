@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\League;
+use App\Models\PredictionMarket;
 use App\Models\SavedFilter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,6 +16,9 @@ class SavedFilterController extends Controller
     {
         return view('dashboard.saved-filters.index', [
             'savedFilters' => $request->user()->savedFilters()->latest()->paginate(20),
+            'leagues' => League::active()->orderBy('name')->get(['id', 'name', 'country']),
+            'markets' => PredictionMarket::active()->orderBy('sort_order')->get(['id', 'code', 'name']),
+            'currentFilters' => $request->only(['q', 'league', 'date', 'market', 'confidence', 'custom_date']),
         ]);
     }
 

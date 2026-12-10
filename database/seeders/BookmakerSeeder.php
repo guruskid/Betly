@@ -41,9 +41,9 @@ class BookmakerSeeder extends Seeder
                 'api_key' => env('BET9JA_API_KEY'),
                 'api_secret' => env('BET9JA_API_SECRET'),
                 'is_enabled' => true,
-                'supports_direct_booking' => false,
+                'supports_direct_booking' => true,
                 'configuration' => [
-                    'manual_instructions' => 'Open Bet9ja, add each selection to your betslip, then use their Share/Save slip option to create a booking code.',
+                    'manual_instructions' => 'Betly creates a real Bet9ja booking code when Bet9ja lists every selection. If a match is missing, copy the remaining selections into Bet9ja manually.',
                 ],
             ],
         );

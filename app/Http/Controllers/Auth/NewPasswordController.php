@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\SessionSecurityService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,6 +17,8 @@ use Illuminate\View\View;
 
 class NewPasswordController extends Controller
 {
+    public function __construct(private readonly SessionSecurityService $sessions) {}
+
     public function create(Request $request): View
     {
         return view('auth.reset-password', [
@@ -50,6 +53,7 @@ class NewPasswordController extends Controller
         $user = User::where('email', $request->email)->first();
         if ($user) {
             Auth::login($user);
+            $this->sessions->claimWebSession($request, $user);
         }
 
         return redirect()->route('dashboard')->with('success', 'Your password has been reset.');

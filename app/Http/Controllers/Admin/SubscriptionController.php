@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\AuditService;
 use App\Services\Billing\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,7 +36,7 @@ class SubscriptionController extends Controller
         ]);
     }
 
-    public function grant(Request $request, SubscriptionService $subscriptions): RedirectResponse
+    public function grant(Request $request, SubscriptionService $subscriptions, AuditService $audit): RedirectResponse
     {
         $validated = $request->validate([
             'email' => ['required', 'email', 'exists:users,email'],
@@ -45,14 +46,17 @@ class SubscriptionController extends Controller
         $user = User::where('email', $validated['email'])->firstOrFail();
         $plan = Plan::findOrFail($validated['plan_id']);
 
-        $subscriptions->activate($user, $plan, 'manual', null, ['granted_by' => $request->user()->id]);
+        $subscription = $subscriptions->activate($user, $plan, 'manual', null, ['granted_by' => $request->user()->id]);
+        $audit->record('subscription.granted', $subscription, null, $audit->snapshot($subscription), $request);
 
         return back()->with('success', $plan->name.' activated for '.$user->email.'.');
     }
 
-    public function cancel(Subscription $subscription, SubscriptionService $subscriptions): RedirectResponse
+    public function cancel(Request $request, Subscription $subscription, SubscriptionService $subscriptions, AuditService $audit): RedirectResponse
     {
+        $before = $audit->snapshot($subscription);
         $subscriptions->cancel($subscription);
+        $audit->record('subscription.cancelled', $subscription, $before, $audit->snapshot($subscription), $request);
 
         return back()->with('success', 'Subscription cancelled.');
     }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\LoginActivity;
 use App\Models\User;
+use App\Services\SessionSecurityService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,6 +16,8 @@ use Illuminate\View\View;
 
 class LoginController extends Controller
 {
+    public function __construct(private readonly SessionSecurityService $sessions) {}
+
     public function create(): View
     {
         return view('auth.login');
@@ -38,7 +41,7 @@ class LoginController extends Controller
             ]);
         }
 
-        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+        if (! Auth::attempt($credentials, false)) {
             RateLimiter::hit($key, 60);
             $this->recordLoginAttempt($request, $credentials['email'], false);
 
@@ -66,7 +69,7 @@ class LoginController extends Controller
             $request->session()->regenerate();
             $request->session()->put('auth.two_factor', [
                 'user_id' => $pendingUser->id,
-                'remember' => $request->boolean('remember'),
+                'remember' => false,
                 'requested_at' => now()->timestamp,
             ]);
 
@@ -74,7 +77,7 @@ class LoginController extends Controller
         }
 
         $request->session()->regenerate();
-        $request->user()->forceFill(['last_login_at' => now()])->save();
+        $this->sessions->claimWebSession($request, $request->user());
         $this->recordLoginAttempt($request, $credentials['email'], true);
 
         return redirect()->intended(route('dashboard'))->with('success', 'Welcome back, '.$request->user()->name.'.');

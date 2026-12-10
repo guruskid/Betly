@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +13,7 @@ from xgboost import XGBClassifier, XGBRegressor
 from app.config import Settings, get_settings
 from app.features import FEATURE_NAMES, feature_matrix, ordered_matches
 from app.mathmodel import build_goal_model
-from app.schemas import FixtureFeatures, TrainRequest, TrainingMatch
+from app.schemas import BacktestFold, BacktestRequest, FixtureFeatures, TrainRequest, TrainingMatch
 
 
 LOCK = threading.RLock()
@@ -36,10 +37,17 @@ def load_bundle(force: bool = False) -> dict[str, object] | None:
         if not force and _CACHE.get("path") == str(path) and _CACHE.get("mtime") == mtime:
             return _CACHE.get("bundle")  # type: ignore[return-value]
 
+        backup = path.with_suffix(".backup")
         try:
             bundle = joblib.load(path)
         except Exception:
-            return None
+            if not backup.exists():
+                return None
+            try:
+                bundle = joblib.load(backup)
+                mtime = backup.stat().st_mtime
+            except Exception:
+                return None
 
         _CACHE.update({"path": str(path), "mtime": mtime, "bundle": bundle})
         return bundle
@@ -89,6 +97,117 @@ def _poisson_baseline_probabilities(matches: list[TrainingMatch]) -> np.ndarray:
     return np.asarray(probabilities, dtype=float)
 
 
+def backtest_model(request: BacktestRequest) -> dict[str, object]:
+    """Walk-forward evaluation: train on the past, test on the next block.
+
+    This is deliberately separate from training. It never writes an artifact and
+    reports per-fold metrics so a good average cannot hide one bad season.
+    """
+    settings = get_settings()
+    matches = ordered_matches(request.matches)
+
+    if len(matches) < 30:
+        raise ValueError("At least 30 historical matches are required for a backtest.")
+
+    initial = max(20, int(round(len(matches) * 0.5)))
+    remaining = len(matches) - initial
+    fold_count = max(1, min(request.folds, remaining // 5))
+    step = max(1, remaining // fold_count)
+
+    folds: list[BacktestFold] = []
+    weighted: dict[str, float] = {
+        "outcome_accuracy": 0.0,
+        "outcome_log_loss": 0.0,
+        "poisson_log_loss": 0.0,
+        "goals_mae": 0.0,
+        "poisson_goals_mae": 0.0,
+    }
+    total_test = 0
+
+    for index in range(fold_count):
+        train_end = initial + index * step
+        test_end = len(matches) if index == fold_count - 1 else min(len(matches), train_end + step)
+        train = matches[:train_end]
+        test = matches[train_end:test_end]
+
+        if len(train) < 10 or len(test) < 1:
+            continue
+
+        x_train = feature_matrix(train)
+        x_test = feature_matrix(test)
+        y_out_train = np.asarray([_outcome_label(m.home_goals, m.away_goals) for m in train], dtype=int)
+        y_out_test = np.asarray([_outcome_label(m.home_goals, m.away_goals) for m in test], dtype=int)
+        y_home_train = np.asarray([m.home_goals for m in train], dtype=float)
+        y_away_train = np.asarray([m.away_goals for m in train], dtype=float)
+        y_home_test = np.asarray([m.home_goals for m in test], dtype=float)
+        y_away_test = np.asarray([m.away_goals for m in test], dtype=float)
+
+        if len(np.unique(y_out_train)) < 2:
+            continue
+
+        classifier = _make_classifier(settings)
+        classifier.fit(x_train, y_out_train)
+        home_regressor = _make_regressor(settings)
+        home_regressor.fit(x_train, y_home_train)
+        away_regressor = _make_regressor(settings)
+        away_regressor.fit(x_train, y_away_train)
+
+        ml_probabilities = _class_probabilities(classifier, x_test)
+        baseline_probabilities = _poisson_baseline_probabilities(test)
+        ml_log_loss = float(log_loss(y_out_test, ml_probabilities, labels=[0, 1, 2]))
+        baseline_log_loss = float(log_loss(y_out_test, baseline_probabilities, labels=[0, 1, 2]))
+        accuracy = float(accuracy_score(y_out_test, ml_probabilities.argmax(axis=1)))
+        ml_mae = float(
+            (
+                mean_absolute_error(y_home_test, home_regressor.predict(x_test))
+                + mean_absolute_error(y_away_test, away_regressor.predict(x_test))
+            )
+            / 2
+        )
+        baseline_goals = np.asarray(
+            [[model.expected_home, model.expected_away] for model in (build_goal_model(m.features) for m in test)]
+        )
+        baseline_mae = float(
+            (
+                mean_absolute_error(y_home_test, baseline_goals[:, 0])
+                + mean_absolute_error(y_away_test, baseline_goals[:, 1])
+            )
+            / 2
+        )
+
+        folds.append(
+            BacktestFold(
+                fold=index + 1,
+                train_samples=len(train),
+                test_samples=len(test),
+                outcome_accuracy=round(accuracy, 4),
+                outcome_log_loss=round(ml_log_loss, 4),
+                poisson_log_loss=round(baseline_log_loss, 4),
+                goals_mae=round(ml_mae, 4),
+                poisson_goals_mae=round(baseline_mae, 4),
+            )
+        )
+        weighted["outcome_accuracy"] += accuracy * len(test)
+        weighted["outcome_log_loss"] += ml_log_loss * len(test)
+        weighted["poisson_log_loss"] += baseline_log_loss * len(test)
+        weighted["goals_mae"] += ml_mae * len(test)
+        weighted["poisson_goals_mae"] += baseline_mae * len(test)
+        total_test += len(test)
+
+    if not folds or total_test == 0:
+        raise ValueError("Not enough data to build a valid walk-forward backtest.")
+
+    aggregate = {key: round(value / total_test, 4) for key, value in weighted.items()}
+    aggregate["test_samples"] = total_test
+
+    return {
+        "samples": len(matches),
+        "folds": folds,
+        "aggregate": aggregate,
+        "message": f"Walk-forward backtest complete across {len(folds)} fold(s).",
+    }
+
+
 def train_model(request: TrainRequest) -> dict[str, object]:
     settings = get_settings()
     matches = ordered_matches(request.matches)
@@ -100,14 +219,23 @@ def train_model(request: TrainRequest) -> dict[str, object]:
     y_home = np.asarray([match.home_goals for match in matches], dtype=float)
     y_away = np.asarray([match.away_goals for match in matches], dtype=float)
 
-    validation_size = max(10, int(round(len(matches) * 0.2)))
-    validation_size = min(validation_size, len(matches) - 20)
-    split = len(matches) - validation_size
+    # Keep a meaningful chronological validation window even for the smallest
+    # allowed dataset (20 matches). Also guarantee at least 10 training rows.
+    validation_size = max(5, int(round(len(matches) * 0.2)))
+    validation_size = min(validation_size, max(5, len(matches) - 10))
+    split = max(10, len(matches) - validation_size)
+    validation_size = len(matches) - split
+
+    if validation_size < 1:
+        raise ValueError("At least 21 historical matches are required for a validation sample.")
 
     x_train, x_valid = x[:split], x[split:]
     y_out_train, y_out_valid = y_outcome[:split], y_outcome[split:]
     y_home_train, y_home_valid = y_home[:split], y_home[split:]
     y_away_train, y_away_valid = y_away[:split], y_away[split:]
+
+    if len(np.unique(y_out_train)) < 2:
+        raise ValueError("Training data needs at least two full-time outcome classes.")
 
     classifier = _make_classifier(settings)
     classifier.fit(x_train, y_out_train)
@@ -157,6 +285,8 @@ def train_model(request: TrainRequest) -> dict[str, object]:
         "trained_at": datetime.now(UTC).isoformat(),
         "samples": len(matches),
         "feature_names": FEATURE_NAMES,
+        "feature_count": len(FEATURE_NAMES),
+        "schema_version": 1,
         "classifier": classifier,
         "home_regressor": home_regressor,
         "away_regressor": away_regressor,
@@ -168,8 +298,15 @@ def train_model(request: TrainRequest) -> dict[str, object]:
     }
 
     path = settings.model_path
+    backup = path.with_suffix(".backup")
     temporary = path.with_suffix(".tmp")
     joblib.dump(bundle, temporary)
+
+    # Keep the last working artifact. If a write is interrupted, the engine can
+    # still load the previous model instead of dropping to statistical-only mode.
+    if path.exists():
+        shutil.copy2(path, backup)
+
     temporary.replace(path)
 
     with LOCK:
@@ -180,12 +317,14 @@ def train_model(request: TrainRequest) -> dict[str, object]:
 
 def _make_classifier(settings: Settings) -> XGBClassifier:
     return XGBClassifier(
-        n_estimators=260,
-        max_depth=3,
-        learning_rate=0.05,
-        subsample=0.9,
-        colsample_bytree=0.9,
-        reg_lambda=1.2,
+        n_estimators=180,
+        max_depth=2,
+        learning_rate=0.03,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        min_child_weight=5,
+        reg_lambda=3.0,
+        reg_alpha=0.5,
         objective="multi:softprob",
         num_class=3,
         eval_metric="mlogloss",
@@ -197,12 +336,14 @@ def _make_classifier(settings: Settings) -> XGBClassifier:
 
 def _make_regressor(settings: Settings) -> XGBRegressor:
     return XGBRegressor(
-        n_estimators=220,
-        max_depth=3,
-        learning_rate=0.05,
-        subsample=0.9,
-        colsample_bytree=0.9,
-        reg_lambda=1.2,
+        n_estimators=160,
+        max_depth=2,
+        learning_rate=0.03,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        min_child_weight=5,
+        reg_lambda=2.5,
+        reg_alpha=0.3,
         objective="count:poisson",
         eval_metric="mae",
         random_state=settings.random_seed,
@@ -240,6 +381,10 @@ def predict_with_bundle(features: FixtureFeatures, bundle: dict[str, object] | N
         )
 
     try:
+        expected_features = bundle.get("feature_names")
+        if isinstance(expected_features, list) and len(expected_features) != len(FEATURE_NAMES):
+            raise ValueError("Model feature schema does not match this engine version.")
+
         vector = feature_vector(features).reshape(1, -1)
         classifier: XGBClassifier = bundle["classifier"]  # type: ignore[assignment]
         home_regressor: XGBRegressor = bundle["home_regressor"]  # type: ignore[assignment]

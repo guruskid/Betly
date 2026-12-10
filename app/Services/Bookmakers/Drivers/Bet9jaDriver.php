@@ -24,7 +24,7 @@ class Bet9jaDriver extends ConfigurableBookmakerDriver
 
     public function supportsDirectBooking(BookmakerIntegration $integration): bool
     {
-        return $integration->is_enabled && (bool) config('betly.bet9ja_guest_booking', true);
+        return $integration->is_enabled;
     }
 
     public function createBooking(BettingSlip $slip, BookmakerIntegration $integration): BookingResult

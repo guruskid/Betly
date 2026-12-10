@@ -301,6 +301,15 @@ class PredictionService
     /**
      * @param  array<int, array<string, mixed>>  $matches
      */
+    /**
+     * @param  array<int, array<string, mixed>>  $matches
+     * @return array<string, mixed>
+     */
+    public function backtest(array $matches, int $folds = 4): array
+    {
+        return $this->client->backtest($matches, $folds);
+    }
+
     public function train(array $matches, string $notes = 'demo'): array
     {
         $result = $this->client->train($matches, $notes);

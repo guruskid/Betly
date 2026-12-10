@@ -27,7 +27,7 @@ class SportyBetDriver extends ConfigurableBookmakerDriver
      */
     public function supportsDirectBooking(BookmakerIntegration $integration): bool
     {
-        return $integration->is_enabled && (bool) config('betly.sportybet_guest_booking', true);
+        return $integration->is_enabled;
     }
 
     public function createBooking(BettingSlip $slip, BookmakerIntegration $integration): BookingResult

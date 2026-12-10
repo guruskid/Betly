@@ -20,12 +20,23 @@ class TeamFeatures(BaseModel):
     losses: int = Field(default=0, ge=0)
     goals_for: int = Field(default=0, ge=0)
     goals_against: int = Field(default=0, ge=0)
+    goal_difference: int = Field(default=0)
+    clean_sheets: int = Field(default=0, ge=0)
+    failed_to_score: int = Field(default=0, ge=0)
+    over_2_5: int = Field(default=0, ge=0)
+    btts: int = Field(default=0, ge=0)
     home_matches: int = Field(default=0, ge=0)
     home_goals_for: int = Field(default=0, ge=0)
     home_goals_against: int = Field(default=0, ge=0)
     away_matches: int = Field(default=0, ge=0)
     away_goals_for: int = Field(default=0, ge=0)
     away_goals_against: int = Field(default=0, ge=0)
+    home_wins: int = Field(default=0, ge=0)
+    home_draws: int = Field(default=0, ge=0)
+    home_losses: int = Field(default=0, ge=0)
+    away_wins: int = Field(default=0, ge=0)
+    away_draws: int = Field(default=0, ge=0)
+    away_losses: int = Field(default=0, ge=0)
     xg_for: float | None = Field(default=None, ge=0)
     xg_against: float | None = Field(default=None, ge=0)
     shots: float | None = Field(default=None, ge=0)
@@ -39,6 +50,10 @@ class TeamFeatures(BaseModel):
     injuries: int | None = Field(default=None, ge=0)
     standing_position: int | None = Field(default=None, ge=1)
     points_per_game: float | None = Field(default=None, ge=0)
+    home_points_per_game: float | None = Field(default=None, ge=0)
+    away_points_per_game: float | None = Field(default=None, ge=0)
+    home_win_rate: float | None = Field(default=None, ge=0, le=1)
+    away_win_rate: float | None = Field(default=None, ge=0, le=1)
 
 
 class HeadToHead(BaseModel):
@@ -54,6 +69,11 @@ class HeadToHead(BaseModel):
 class LeagueContext(BaseModel):
     avg_home_goals: float = Field(default=1.45, gt=0, le=5)
     avg_away_goals: float = Field(default=1.15, gt=0, le=5)
+    avg_total_goals: float = Field(default=2.6, gt=0, le=10)
+    home_win_rate: float | None = Field(default=None, ge=0, le=1)
+    draw_rate: float | None = Field(default=None, ge=0, le=1)
+    over_2_5_rate: float | None = Field(default=None, ge=0, le=1)
+    btts_rate: float | None = Field(default=None, ge=0, le=1)
     sample_size: int = Field(default=0, ge=0)
 
 
@@ -129,6 +149,29 @@ class TrainResponse(BaseModel):
     samples: int
     version: str
     metrics: dict[str, float | int | str | None]
+    message: str
+
+
+class BacktestRequest(BaseModel):
+    matches: list[TrainingMatch] = Field(min_length=30)
+    folds: int = Field(default=4, ge=2, le=8)
+
+
+class BacktestFold(BaseModel):
+    fold: int
+    train_samples: int
+    test_samples: int
+    outcome_accuracy: float
+    outcome_log_loss: float
+    poisson_log_loss: float
+    goals_mae: float
+    poisson_goals_mae: float
+
+
+class BacktestResponse(BaseModel):
+    samples: int
+    folds: list[BacktestFold]
+    aggregate: dict[str, float | int]
     message: str
 
 

@@ -64,6 +64,23 @@ class PredictionEngineClient
     }
 
     /**
+     * @param  array<int, array<string, mixed>>  $matches
+     * @return array<string, mixed>
+     */
+    public function backtest(array $matches, int $folds = 4): array
+    {
+        $token = config('services.betly_ai.train_token');
+
+        return $this->post(
+            '/backtest',
+            ['matches' => $matches, 'folds' => $folds],
+            $token ? ['X-Train-Token' => $token] : [],
+            timeout: 900,
+            retries: 0,
+        );
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @param  array<string, string>  $headers
      * @return array<string, mixed>

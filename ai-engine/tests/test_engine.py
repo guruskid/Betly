@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+
+import numpy as np
 from pathlib import Path
 
 import pytest
@@ -225,3 +227,53 @@ def test_training_persists_a_versioned_model(tmp_path: Path, monkeypatch: pytest
     finally:
         monkeypatch.delenv("AI_MODEL_DIR", raising=False)
         reload_settings()
+
+
+def test_training_accepts_the_minimum_dataset_size(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_MODEL_DIR", str(tmp_path))
+    reload_settings()
+
+    with TestClient(app) as client:
+        response = client.post("/train", json={"matches": build_training_matches(20), "notes": "minimum sample"})
+
+    assert response.status_code == 200
+    assert response.json()["samples"] == 20
+
+
+def test_feature_matrix_stays_finite_for_extreme_values() -> None:
+    from app.features import FEATURE_NAMES, feature_matrix
+
+    features = make_features()
+    features.home.xg_for = float("inf")
+    features.away.xg_against = float("-inf")
+
+    matrix = feature_matrix(
+        [
+            type(
+                "Match",
+                (),
+                {
+                    "fixture_id": 1,
+                    "kickoff_at": None,
+                    "features": features,
+                    "home_goals": 1,
+                    "away_goals": 0,
+                },
+            )()
+        ]
+    )
+
+    assert matrix.shape == (1, len(FEATURE_NAMES))
+    assert np.isfinite(matrix).all()
+
+
+def test_walk_forward_backtest_returns_per_fold_metrics() -> None:
+    with TestClient(app) as client:
+        response = client.post("/backtest", json={"matches": build_training_matches(60), "folds": 3})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["samples"] == 60
+    assert len(body["folds"]) >= 1
+    assert body["aggregate"]["test_samples"] > 0
+    assert all("poisson_log_loss" in fold for fold in body["folds"])

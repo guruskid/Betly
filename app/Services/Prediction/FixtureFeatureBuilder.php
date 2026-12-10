@@ -62,6 +62,9 @@ class FixtureFeatureBuilder
         $wins = $draws = $losses = $goalsFor = $goalsAgainst = 0;
         $homeMatches = $homeGoalsFor = $homeGoalsAgainst = 0;
         $awayMatches = $awayGoalsFor = $awayGoalsAgainst = 0;
+        $homeWins = $homeDraws = $homeLosses = 0;
+        $awayWins = $awayDraws = $awayLosses = 0;
+        $cleanSheets = $failedToScore = $over25 = $btts = 0;
         $xGForSum = $xGForCount = 0;
         $xGAgainstSum = $xGAgainstCount = 0;
         $corners = [];
@@ -89,11 +92,30 @@ class FixtureFeatureBuilder
                 $homeMatches++;
                 $homeGoalsFor += $teamGoals;
                 $homeGoalsAgainst += $opponentGoals;
+                if ($teamGoals > $opponentGoals) {
+                    $homeWins++;
+                } elseif ($teamGoals === $opponentGoals) {
+                    $homeDraws++;
+                } else {
+                    $homeLosses++;
+                }
             } else {
                 $awayMatches++;
                 $awayGoalsFor += $teamGoals;
                 $awayGoalsAgainst += $opponentGoals;
+                if ($teamGoals > $opponentGoals) {
+                    $awayWins++;
+                } elseif ($teamGoals === $opponentGoals) {
+                    $awayDraws++;
+                } else {
+                    $awayLosses++;
+                }
             }
+
+            $cleanSheets += $opponentGoals === 0 ? 1 : 0;
+            $failedToScore += $teamGoals === 0 ? 1 : 0;
+            $over25 += ($teamGoals + $opponentGoals) >= 3 ? 1 : 0;
+            $btts += ($teamGoals > 0 && $opponentGoals > 0) ? 1 : 0;
 
             $statistics = $match->statistics->firstWhere('team_id', $team->id);
             if ($statistics) {
@@ -140,12 +162,23 @@ class FixtureFeatureBuilder
             'losses' => $losses,
             'goals_for' => $goalsFor,
             'goals_against' => $goalsAgainst,
+            'goal_difference' => $goalsFor - $goalsAgainst,
+            'clean_sheets' => $cleanSheets,
+            'failed_to_score' => $failedToScore,
+            'over_2_5' => $over25,
+            'btts' => $btts,
             'home_matches' => $homeMatches,
             'home_goals_for' => $homeGoalsFor,
             'home_goals_against' => $homeGoalsAgainst,
             'away_matches' => $awayMatches,
             'away_goals_for' => $awayGoalsFor,
             'away_goals_against' => $awayGoalsAgainst,
+            'home_wins' => $homeWins,
+            'home_draws' => $homeDraws,
+            'home_losses' => $homeLosses,
+            'away_wins' => $awayWins,
+            'away_draws' => $awayDraws,
+            'away_losses' => $awayLosses,
             // Per-match xG over the matches that actually carry xG data. Sending a
             // raw total made the engine divide by every match, which deflated the
             // attack rating of any team whose xG coverage is partial. Even as an
@@ -164,6 +197,10 @@ class FixtureFeatureBuilder
             'injuries' => $this->injuryCount($team, $before),
             'standing_position' => $position !== null ? (int) $position : null,
             'points_per_game' => $matchCount > 0 ? round((($wins * 3) + $draws) / $matchCount, 2) : null,
+            'home_points_per_game' => $homeMatches > 0 ? round((($homeWins * 3) + $homeDraws) / $homeMatches, 2) : null,
+            'away_points_per_game' => $awayMatches > 0 ? round((($awayWins * 3) + $awayDraws) / $awayMatches, 2) : null,
+            'home_win_rate' => $homeMatches > 0 ? round($homeWins / $homeMatches, 3) : null,
+            'away_win_rate' => $awayMatches > 0 ? round($awayWins / $awayMatches, 3) : null,
         ];
     }
 
@@ -256,6 +293,10 @@ class FixtureFeatureBuilder
     {
         $rows = Fixture::query()
             ->selectRaw('COUNT(*) as sample_size, AVG(home_score) as avg_home_goals, AVG(away_score) as avg_away_goals')
+            ->selectRaw('SUM(CASE WHEN home_score > away_score THEN 1 ELSE 0 END) as home_wins')
+            ->selectRaw('SUM(CASE WHEN home_score = away_score THEN 1 ELSE 0 END) as draws')
+            ->selectRaw('SUM(CASE WHEN home_score + away_score >= 3 THEN 1 ELSE 0 END) as over_2_5')
+            ->selectRaw('SUM(CASE WHEN home_score > 0 AND away_score > 0 THEN 1 ELSE 0 END) as btts')
             ->where('league_id', $league->id)
             ->where('status', 'finished')
             ->whereNotNull('home_score')
@@ -267,6 +308,10 @@ class FixtureFeatureBuilder
 
         $averageHome = $sample > 0 ? (float) $rows->avg_home_goals : 0.0;
         $averageAway = $sample > 0 ? (float) $rows->avg_away_goals : 0.0;
+        $homeWins = (int) ($rows->home_wins ?? 0);
+        $draws = (int) ($rows->draws ?? 0);
+        $over25 = (int) ($rows->over_2_5 ?? 0);
+        $btts = (int) ($rows->btts ?? 0);
 
         // A tiny sample can be dominated by a single high-scoring fixture (e.g.
         // one 8-0 result) and produce a league average the model rejects or
@@ -280,6 +325,11 @@ class FixtureFeatureBuilder
         return [
             'avg_home_goals' => $this->clampLeagueAverage($averageHome, 1.45),
             'avg_away_goals' => $this->clampLeagueAverage($averageAway, 1.15),
+            'avg_total_goals' => round($this->clampLeagueAverage($averageHome, 1.45) + $this->clampLeagueAverage($averageAway, 1.15), 3),
+            'home_win_rate' => $sample > 0 ? round($homeWins / $sample, 3) : null,
+            'draw_rate' => $sample > 0 ? round($draws / $sample, 3) : null,
+            'over_2_5_rate' => $sample > 0 ? round($over25 / $sample, 3) : null,
+            'btts_rate' => $sample > 0 ? round($btts / $sample, 3) : null,
             'sample_size' => $sample,
         ];
     }

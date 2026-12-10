@@ -13,6 +13,13 @@ FEATURE_NAMES = [
     "home_win_rate",
     "home_goals_for_pm",
     "home_goals_against_pm",
+    "home_goal_difference",
+    "home_clean_sheets_pm",
+    "home_failed_to_score_pm",
+    "home_over_2_5_rate",
+    "home_btts_rate",
+    "home_points_per_game",
+    "home_home_win_rate",
     "home_home_goals_for_pm",
     "home_home_goals_against_pm",
     "home_xg_for_pm",
@@ -25,6 +32,13 @@ FEATURE_NAMES = [
     "away_win_rate",
     "away_goals_for_pm",
     "away_goals_against_pm",
+    "away_goal_difference",
+    "away_clean_sheets_pm",
+    "away_failed_to_score_pm",
+    "away_over_2_5_rate",
+    "away_btts_rate",
+    "away_points_per_game",
+    "away_away_win_rate",
     "away_away_goals_for_pm",
     "away_away_goals_against_pm",
     "away_xg_for_pm",
@@ -39,7 +53,17 @@ FEATURE_NAMES = [
     "h2h_avg_total_goals",
     "league_avg_home_goals",
     "league_avg_away_goals",
+    "league_avg_total_goals",
+    "league_home_win_rate",
+    "league_draw_rate",
+    "league_over_2_5_rate",
+    "league_btts_rate",
     "league_sample_size",
+    "position_gap",
+    "ppg_gap",
+    "rest_gap",
+    "injury_gap",
+    "goal_difference_gap",
 ]
 
 
@@ -78,6 +102,13 @@ def feature_vector(features: FixtureFeatures) -> np.ndarray:
         home.wins / home_matches,
         _per_match(home.goals_for, home.matches, 1.35),
         _per_match(home.goals_against, home.matches, 1.15),
+        float(home.goal_difference) / home_matches,
+        home.clean_sheets / home_matches,
+        home.failed_to_score / home_matches,
+        home.over_2_5 / home_matches,
+        home.btts / home_matches,
+        float(home.home_points_per_game if home.home_points_per_game is not None else _points_per_game(home)),
+        home.home_wins / max(1, home.home_matches),
         _per_match(home.home_goals_for, home.home_matches, 1.5),
         _per_match(home.home_goals_against, home.home_matches, 1.0),
         home_xg_for,
@@ -90,6 +121,13 @@ def feature_vector(features: FixtureFeatures) -> np.ndarray:
         away.wins / away_matches,
         _per_match(away.goals_for, away.matches, 1.15),
         _per_match(away.goals_against, away.matches, 1.35),
+        float(away.goal_difference) / away_matches,
+        away.clean_sheets / away_matches,
+        away.failed_to_score / away_matches,
+        away.over_2_5 / away_matches,
+        away.btts / away_matches,
+        float(away.away_points_per_game if away.away_points_per_game is not None else _points_per_game(away)),
+        away.away_wins / max(1, away.away_matches),
         _per_match(away.away_goals_for, away.away_matches, 1.15),
         _per_match(away.away_goals_against, away.away_matches, 1.5),
         away_xg_for,
@@ -104,10 +142,23 @@ def feature_vector(features: FixtureFeatures) -> np.ndarray:
         h2h.avg_total_goals or (features.league.avg_home_goals + features.league.avg_away_goals),
         features.league.avg_home_goals,
         features.league.avg_away_goals,
+        features.league.avg_total_goals,
+        features.league.home_win_rate or 0.45,
+        features.league.draw_rate or 0.26,
+        features.league.over_2_5_rate or 0.5,
+        features.league.btts_rate or 0.52,
         float(features.league.sample_size),
+        _position(home) - _position(away),
+        _points_per_game(home) - _points_per_game(away),
+        float((home.rest_days if home.rest_days is not None else 4) - (away.rest_days if away.rest_days is not None else 4)),
+        float((home.injuries or 0) - (away.injuries or 0)),
+        (float(home.goal_difference) / home_matches) - (float(away.goal_difference) / away_matches),
     ]
 
-    return np.asarray(values, dtype=np.float32)
+    vector = np.asarray(values, dtype=np.float32)
+    # A missing or upstream-invalid value must never reach XGBoost as NaN/inf.
+    vector = np.nan_to_num(vector, nan=0.0, posinf=1_000_000.0, neginf=-1_000_000.0)
+    return np.clip(vector, -1_000_000.0, 1_000_000.0)
 
 
 def feature_matrix(matches: list[TrainingMatch]) -> np.ndarray:

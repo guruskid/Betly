@@ -9,9 +9,13 @@ from fastapi import FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.model_store import load_bundle, model_info, train_model
+from app.model_store import backtest_model, load_bundle, model_info, train_model
+from app.mathmodel import build_goal_model, build_markets, data_quality
 from app.predictor import predict_fixture
 from app.schemas import (
+    FixturePrediction,
+    BacktestRequest,
+    BacktestResponse,
     HealthResponse,
     ModelInfo,
     PredictRequest,
@@ -84,13 +88,54 @@ def model() -> ModelInfo:
 def predict(request: PredictRequest) -> PredictResponse:
     bundle = load_bundle()
 
-    try:
-        predictions = [predict_fixture(fixture, bundle) for fixture in request.fixtures]
-    except Exception as exc:  # pragma: no cover - defensive path
-        logger.exception("Prediction failed")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Prediction failed: {exc}") from exc
+    predictions = []
+    for fixture in request.fixtures:
+        try:
+            predictions.append(predict_fixture(fixture, bundle))
+        except Exception:  # keep one malformed fixture from failing the whole batch
+            logger.exception("Prediction failed for fixture %s; using statistical fallback", fixture.fixture.fixture_id)
+            try:
+                model = build_goal_model(fixture)
+                quality = data_quality(fixture.home, fixture.away, fixture.h2h, fixture.league.sample_size)
+                predictions.append(
+                    FixturePrediction(
+                        fixture_id=fixture.fixture.fixture_id,
+                        model_version=model_info(None)["version"],
+                        experimental=True,
+                        data_quality=quality,
+                        expected_goals={
+                            "home": round(model.expected_home, 2),
+                            "away": round(model.expected_away, 2),
+                            "total": round(model.expected_home + model.expected_away, 2),
+                        },
+                        markets=build_markets(fixture, model, quality),
+                    )
+                )
+            except Exception:
+                logger.exception("Statistical fallback also failed for fixture %s", fixture.fixture.fixture_id)
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Prediction failed for fixture {fixture.fixture.fixture_id}.",
+                )
 
     return PredictResponse(predictions=predictions, model=model_info(bundle))
+
+
+@app.post("/backtest", response_model=BacktestResponse)
+def backtest(request: BacktestRequest, x_train_token: str | None = Header(default=None)) -> BacktestResponse:
+    expected_token = os.getenv("AI_ENGINE_TRAIN_TOKEN", "")
+    if expected_token and x_train_token != expected_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid training token.")
+
+    try:
+        result = backtest_model(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    except Exception as exc:  # pragma: no cover - defensive path
+        logger.exception("Backtest failed")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Backtest failed: {exc}") from exc
+
+    return BacktestResponse(**result)
 
 
 @app.post("/train", response_model=TrainResponse)

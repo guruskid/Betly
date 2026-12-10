@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\SystemSetting;
+use App\Services\Prediction\PredictionService;
+use App\Services\Prediction\TrainingDatasetBuilder;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+use Throwable;
+
+#[Signature('betly:backtest-ai {--real-only : Exclude the bundled demo fixtures} {--since= : Only use matches since YYYY-MM-DD} {--folds=4 : Walk-forward folds}')]
+#[Description('Run a leakage-safe walk-forward backtest without changing the production model.')]
+class BacktestPredictionModel extends Command
+{
+    public function handle(TrainingDatasetBuilder $datasetBuilder, PredictionService $predictions): int
+    {
+        @set_time_limit(0);
+
+        $this->info('Building historical dataset for walk-forward backtest...');
+        $dataset = $datasetBuilder->build(
+            ! $this->option('real-only'),
+            $this->option('since') ? (string) $this->option('since') : null,
+        );
+        $count = count($dataset['matches']);
+
+        if ($count < 30) {
+            $this->error("Only {$count} historical matches are available. At least 30 are required.");
+
+            return self::FAILURE;
+        }
+
+        $this->info("Sending {$count} matches to the backtest engine...");
+
+        try {
+            $result = $predictions->backtest($dataset['matches'], max(2, min(8, (int) $this->option('folds'))));
+        } catch (Throwable $exception) {
+            $this->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
+
+        $rows = [];
+
+        foreach ($result['folds'] ?? [] as $fold) {
+            $rows[] = [
+                $fold['fold'] ?? '—',
+                $fold['train_samples'] ?? '—',
+                $fold['test_samples'] ?? '—',
+                $fold['outcome_accuracy'] ?? '—',
+                $fold['outcome_log_loss'] ?? '—',
+                $fold['poisson_log_loss'] ?? '—',
+                $fold['goals_mae'] ?? '—',
+                $fold['poisson_goals_mae'] ?? '—',
+            ];
+        }
+
+        $this->table(
+            ['Fold', 'Train', 'Test', 'Accuracy', 'ML log loss', 'Poisson log loss', 'Goal MAE', 'Poisson MAE'],
+            $rows,
+        );
+
+        $aggregate = $result['aggregate'] ?? [];
+        $this->table(
+            ['Metric', 'Value'],
+            [
+                ['Test samples', $aggregate['test_samples'] ?? '—'],
+                ['Outcome accuracy', $aggregate['outcome_accuracy'] ?? '—'],
+                ['ML log loss', $aggregate['outcome_log_loss'] ?? '—'],
+                ['Poisson log loss', $aggregate['poisson_log_loss'] ?? '—'],
+                ['ML goal MAE', $aggregate['goals_mae'] ?? '—'],
+                ['Poisson goal MAE', $aggregate['poisson_goals_mae'] ?? '—'],
+            ],
+        );
+
+        SystemSetting::put('ai.last_backtest_at', now()->toIso8601String(), 'datetime', 'ai');
+        SystemSetting::put('ai.last_backtest_result', json_encode($aggregate), 'json', 'ai');
+
+        $this->info($result['message'] ?? 'Backtest completed.');
+
+        return self::SUCCESS;
+    }
+}

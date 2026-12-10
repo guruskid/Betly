@@ -74,10 +74,6 @@ class SportyBetBooker
     {
         $slip->loadMissing(['selections.prediction.market', 'selections.fixture']);
 
-        if (! config('betly.sportybet_guest_booking', true)) {
-            return BookingResult::failed('SportyBet code generation is currently disabled. Use the manual transfer list.');
-        }
-
         if ($slip->selections->isEmpty()) {
             return BookingResult::failed('This slip has no selections.');
         }

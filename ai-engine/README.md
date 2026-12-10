@@ -55,6 +55,7 @@ Interactive docs: `http://127.0.0.1:8100/docs`
 | GET | `/model` | Version, samples, validation metrics, experimental flag |
 | POST | `/predict` | Batch prediction for up to 50 fixtures |
 | POST | `/train` | Train/calibrate on historical matches |
+| POST | `/backtest` | Leakage-safe walk-forward backtest; never writes an artifact |
 
 ### `POST /predict`
 
@@ -116,6 +117,31 @@ The response contains one `FixturePrediction` per fixture, with `expected_goals`
 ```
 
 At least 20 matches are required. `betly:train-ai` builds a far larger, leakage-safe dataset from finished fixtures, passing positions calculated progressively before each kick-off.
+
+## Walk-forward backtest
+
+Run the same historical dataset through rolling-origin validation:
+
+```bash
+php artisan betly:backtest-ai --real-only --folds=4
+```
+
+The engine trains on past matches and tests each following block. It reports:
+
+- per-fold outcome accuracy
+- ML vs Poisson log loss
+- ML vs Poisson goal MAE
+- aggregate metrics over all test samples
+
+The backtest is read-only and never replaces the production model.
+
+## Resilience
+
+- Feature vectors are sanitised for NaN/inf and clipped before XGBoost.
+- Corrupt model artifacts fall back to the previous `.backup` artifact.
+- Failed or one-class training runs return a clear validation error instead of a 500.
+- A single bad fixture no longer fails the whole prediction batch; the engine retries that fixture with the statistical model.
+- The model schema version and feature count are checked before inference.
 
 ## Artifact
 

@@ -25,6 +25,8 @@ use Throwable;
  */
 class BetKingBooker
 {
+    private const BOOKING_STAKE = 150;
+
     private const API = 'https://www.betking.com/api/sports/v1/bet';
 
     private const FEED = 'https://sportsapicdn-desktop.betking.com/api/feeds/prematch/GetPagedEvents';
@@ -74,10 +76,6 @@ class BetKingBooker
             'selections.fixture.league',
         ]);
 
-        if (! config('betly.betking_guest_booking', true)) {
-            return BookingResult::failed('BetKing code generation is currently disabled. Use the manual transfer list.');
-        }
-
         if ($slip->selections->isEmpty()) {
             return BookingResult::failed('This slip has no selections.');
         }
@@ -115,7 +113,7 @@ class BetKingBooker
                 $odds[] = $odd;
             }
 
-            $payload = $this->payload($odds, (int) config('betly.betking_stake', 150));
+            $payload = $this->payload($odds, self::BOOKING_STAKE);
 
             $response = Http::withHeaders($this->headers())
                 ->connectTimeout(8)

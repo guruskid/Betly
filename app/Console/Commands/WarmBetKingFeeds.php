@@ -7,6 +7,8 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 #[Signature('betking:warm-feeds {--days=4 : Number of days ahead to pre-fetch}')]
 #[Description('Pre-fetch BetKing match feeds so booking codes are created quickly.')]
@@ -20,7 +22,16 @@ class WarmBetKingFeeds extends Command
             ->map(fn (int $offset): string => Carbon::now('Africa/Lagos')->addDays($offset)->toDateString())
             ->all();
 
-        $count = $booker->warm($dates);
+        try {
+            $count = $booker->warm($dates);
+        } catch (Throwable $exception) {
+            Log::warning('BetKing feed warm failed; the next scheduler run will retry', [
+                'error' => $exception->getMessage(),
+            ]);
+            $this->warn('BetKing feed warming is temporarily unavailable. The next scheduled run will retry.');
+
+            return self::SUCCESS;
+        }
 
         $this->info("BetKing feeds warm for {$count}/".count($dates).' days.');
 

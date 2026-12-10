@@ -93,6 +93,20 @@ Schedule::command('notifications:send-daily-prediction-digest')
     ->onOneServer()
     ->name('daily-prediction-digest');
 
+Schedule::command('betly:train-ai --real-only')
+    ->dailyAt('04:30')
+    ->withoutOverlapping(120)
+    ->onOneServer()
+    ->runInBackground()
+    ->name('ai-model-training');
+
+Schedule::command('betly:backtest-ai --real-only --folds=4')
+    ->weeklyOn(1, '05:00')
+    ->withoutOverlapping(120)
+    ->onOneServer()
+    ->runInBackground()
+    ->name('ai-model-backtest');
+
 Schedule::command('betly:prune-sports-logs --days=30')
     ->dailyAt('03:30')
     ->withoutOverlapping()

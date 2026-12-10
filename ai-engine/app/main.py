@@ -123,7 +123,7 @@ def predict(request: PredictRequest) -> PredictResponse:
 
 @app.post("/backtest", response_model=BacktestResponse)
 def backtest(request: BacktestRequest, x_train_token: str | None = Header(default=None)) -> BacktestResponse:
-    expected_token = os.getenv("AI_ENGINE_TRAIN_TOKEN", "")
+    expected_token = settings.train_token
     if expected_token and x_train_token != expected_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid training token.")
 
@@ -140,7 +140,7 @@ def backtest(request: BacktestRequest, x_train_token: str | None = Header(defaul
 
 @app.post("/train", response_model=TrainResponse)
 def train(request: TrainRequest, x_train_token: str | None = Header(default=None)) -> TrainResponse:
-    expected_token = os.getenv("AI_ENGINE_TRAIN_TOKEN", "")
+    expected_token = settings.train_token
     if expected_token and x_train_token != expected_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid training token.")
 

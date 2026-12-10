@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import numpy as np
 
@@ -211,7 +211,17 @@ def feature_matrix(matches: list[TrainingMatch]) -> np.ndarray:
 
 def ordered_matches(matches: list[TrainingMatch]) -> list[TrainingMatch]:
     def key(match: TrainingMatch):  # type: ignore[no-untyped-def]
-        kickoff = match.kickoff_at or match.features.fixture.kickoff_at or datetime.min
-        return (kickoff, match.fixture_id or 0)
+        kickoff = match.kickoff_at or match.features.fixture.kickoff_at
+        if kickoff is None:
+            return (float("-inf"), match.fixture_id or 0)
+
+        try:
+            if kickoff.tzinfo is None:
+                kickoff = kickoff.replace(tzinfo=UTC)
+            timestamp = kickoff.timestamp()
+        except (OverflowError, OSError, ValueError):
+            timestamp = float("-inf")
+
+        return (timestamp, match.fixture_id or 0)
 
     return sorted(matches, key=key)

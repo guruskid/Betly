@@ -26,16 +26,20 @@ class AdminUserSeeder extends Seeder
             ],
         );
 
-        User::firstOrCreate(
-            ['email' => 'demo@betly.test'],
-            [
-                'name' => 'Demo Analyst',
-                'username' => 'demo',
-                'password' => Hash::make('Demo@12345'),
-                'role_id' => $memberRole->id,
-                'email_verified_at' => now(),
-                'status' => 'active',
-            ],
-        );
+        // Never create the well-known demo account on a production database.
+        // FOOTBALL_DEMO_SEED is true only for local/test environments.
+        if (config('football.demo_seed')) {
+            User::firstOrCreate(
+                ['email' => 'demo@betly.test'],
+                [
+                    'name' => 'Demo Analyst',
+                    'username' => 'demo',
+                    'password' => Hash::make('Demo@12345'),
+                    'role_id' => $memberRole->id,
+                    'email_verified_at' => now(),
+                    'status' => 'active',
+                ],
+            );
+        }
     }
 }

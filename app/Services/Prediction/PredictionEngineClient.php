@@ -27,7 +27,7 @@ class PredictionEngineClient
      */
     public function predict(array $fixtures): array
     {
-        return $this->post('/predict', ['fixtures' => $fixtures]);
+        return $this->post('/predict', ['fixtures' => $fixtures], retries: 1);
     }
 
     /**

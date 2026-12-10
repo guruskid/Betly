@@ -311,3 +311,25 @@ def test_walk_forward_backtest_returns_per_fold_metrics() -> None:
     assert body["aggregate"]["test_samples"] > 0
     assert all("poisson_log_loss" in fold for fold in body["folds"])
     assert all("brier_score" in fold and "poisson_brier_score" in fold for fold in body["folds"])
+
+
+def test_training_order_handles_mixed_timezone_awareness() -> None:
+    from app.features import ordered_matches
+
+    aware = FixtureFeatures.model_validate(make_features().model_dump(mode="python"))
+    naive = FixtureFeatures.model_validate(make_features().model_dump(mode="python"))
+    aware.fixture.kickoff_at = datetime(2026, 1, 2, tzinfo=UTC)
+    naive.fixture.kickoff_at = datetime(2026, 1, 1)
+
+    class Match:
+        def __init__(self, fixture_id: int, kickoff_at: datetime | None, features: FixtureFeatures) -> None:
+            self.fixture_id = fixture_id
+            self.kickoff_at = kickoff_at
+            self.features = features
+
+    ordered = ordered_matches([
+        Match(2, aware.fixture.kickoff_at, aware),
+        Match(1, naive.fixture.kickoff_at, naive),
+    ])
+
+    assert [match.fixture_id for match in ordered] == [1, 2]

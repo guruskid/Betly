@@ -8,6 +8,7 @@ use App\Services\Prediction\TrainingDatasetBuilder;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 #[Signature('betly:backtest-ai {--real-only : Exclude the bundled demo fixtures} {--since= : Only use matches since YYYY-MM-DD} {--folds=4 : Walk-forward folds}')]
@@ -26,6 +27,7 @@ class BacktestPredictionModel extends Command
         $count = count($dataset['matches']);
 
         if ($count < 30) {
+            Log::warning('AI model backtest skipped: not enough historical matches', ['samples' => $count]);
             $this->error("Only {$count} historical matches are available. At least 30 are required.");
 
             return self::FAILURE;
@@ -36,6 +38,7 @@ class BacktestPredictionModel extends Command
         try {
             $result = $predictions->backtest($dataset['matches'], max(2, min(8, (int) $this->option('folds'))));
         } catch (Throwable $exception) {
+            Log::error('AI model backtest failed', ['error' => $exception->getMessage()]);
             $this->error($exception->getMessage());
 
             return self::FAILURE;
@@ -80,6 +83,12 @@ class BacktestPredictionModel extends Command
 
         SystemSetting::put('ai.last_backtest_at', now()->toIso8601String(), 'datetime', 'ai');
         SystemSetting::put('ai.last_backtest_result', json_encode($aggregate), 'json', 'ai');
+
+        Log::info('AI model backtest completed', [
+            'samples' => $result['samples'] ?? $count,
+            'folds' => count($result['folds'] ?? []),
+            'aggregate' => $aggregate,
+        ]);
 
         $this->info($result['message'] ?? 'Backtest completed.');
 

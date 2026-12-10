@@ -7,6 +7,7 @@ use App\Services\Prediction\TrainingDatasetBuilder;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 #[Signature('betly:train-ai {--real-only : Exclude the bundled demo fixtures} {--since= : Only use matches since YYYY-MM-DD}')]
@@ -25,6 +26,7 @@ class TrainPredictionModel extends Command
         $count = count($dataset['matches']);
 
         if ($count < 20) {
+            Log::warning('AI model training skipped: not enough historical matches', ['samples' => $count]);
             $this->error("Only {$count} historical matches are available. At least 20 are required.");
 
             return self::FAILURE;
@@ -35,6 +37,7 @@ class TrainPredictionModel extends Command
         try {
             $result = $predictions->train($dataset['matches'], $dataset['demo'] ? 'demo dataset' : 'provider dataset');
         } catch (Throwable $exception) {
+            Log::error('AI model training failed', ['error' => $exception->getMessage()]);
             $this->error($exception->getMessage());
 
             return self::FAILURE;
@@ -52,6 +55,12 @@ class TrainPredictionModel extends Command
                 $result['metrics']['goals_mae'] ?? 'n/a',
             ]],
         );
+
+        Log::info('AI model trained', [
+            'samples' => $result['samples'] ?? $count,
+            'version' => $result['version'] ?? null,
+            'metrics' => $result['metrics'] ?? [],
+        ]);
 
         $this->info($result['message'] ?? 'Model training completed.');
 

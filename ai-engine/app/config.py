@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     dixon_coles_rho: float = -0.10
 
     allowed_origins: str = "http://localhost:8000,http://127.0.0.1:8000"
+
+    # Shared secret used by Laravel for /train and /backtest. Empty means the
+    # endpoints are unauthenticated, which is only acceptable on localhost.
+    train_token: str = Field(default="", validation_alias="AI_ENGINE_TRAIN_TOKEN")
 
     @property
     def model_path(self) -> Path:

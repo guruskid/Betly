@@ -243,6 +243,14 @@ class ApiAppRepository implements AppRepository {
   }
 
   @override
+  Future<List<RemoteSlip>> fetchSlips() async {
+    final json = await _client.get('slips');
+    return _list(json, 'slips')
+        .map((value) => RemoteSlip.fromJson(_map(value)))
+        .toList();
+  }
+
+  @override
   Future<SlipAnalysis> analyzeBookingCode(
     Bookmaker bookmaker,
     String code,

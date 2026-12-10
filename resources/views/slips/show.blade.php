@@ -125,6 +125,18 @@
                                 </div>
                             </div>
 
+                            @if (! empty($slip->meta['code_deleted_at']))
+                                <div class="mt-4 rounded-xl border border-white/[0.08] bg-white/[0.025] p-4">
+                                    <div class="flex items-center gap-2">
+                                        <i data-lucide="clock-3" class="h-4 w-4 text-slate-400"></i>
+                                        <p class="text-[11px] font-semibold text-slate-300">Booking code removed</p>
+                                    </div>
+                                    <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
+                                        The first match on this slip has kicked off, so the booking code is no longer valid and has been deleted.
+                                    </p>
+                                </div>
+                            @endif
+
                             @if ($hasSampleLegs)
                                 <div class="mt-4 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4">
                                     <p class="text-[11px] font-semibold text-amber-200">This slip uses sample fixtures</p>
@@ -225,8 +237,8 @@
 
             <aside class="space-y-4">
                 <div class="surface p-5">
-                    <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Share this slip</p>
-                    <p class="mt-2 text-[10px] leading-relaxed text-slate-500">Anyone with the private link can view the selections. It contains no personal information.</p>
+                    <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Private slip</p>
+                    <p class="mt-2 text-[10px] leading-relaxed text-slate-500">Only the account that created this slip can open it. It is not visible to other users.</p>
                     <div class="mt-3 flex items-center gap-2 rounded-lg border border-[#e8ece7] bg-[#fbfcfa] px-3 py-2">
                         <div class="min-w-0 flex-1">
                             <p class="text-[8px] font-bold uppercase tracking-[0.08em] text-slate-500">Betly code</p>
@@ -235,10 +247,6 @@
                         <button type="button" x-data="copyButton(@js('BETLY-'.$slip->id))" @click="copy()" class="btn-secondary btn-sm shrink-0"><i data-lucide="copy" class="h-3.5 w-3.5"></i> <span x-text="copied ? 'Copied' : 'Copy'">Copy</span></button>
                     </div>
                     <p class="mt-1.5 text-[9px] leading-relaxed text-slate-500">Use this code in the analyzer to score every leg automatically.</p>
-                    <div class="mt-3 flex gap-2">
-                        <input type="text" readonly value="{{ route('slips.show', $slip->share_token) }}" class="input text-[10px]">
-                        <button type="button" x-data="copyButton(@js(route('slips.show', $slip->share_token)))" @click="copy()" class="icon-btn h-[42px] w-10 shrink-0" title="Copy share link"><i data-lucide="link-2" class="h-4 w-4"></i></button>
-                    </div>
                     <div class="mt-3 grid grid-cols-2 gap-2">
                         <a href="{{ route('builder.index') }}" class="btn-secondary btn-sm">New slip</a>
                         <a href="{{ route('predictions.index') }}" class="btn-ghost btn-sm">Add picks</a>

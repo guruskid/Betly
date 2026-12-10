@@ -155,8 +155,28 @@ class BettingSlipService
             fn (): array => $this->generateCodeOnce($slip)->toArray(),
         );
 
+        // Older attempts stored their failed result. Do not let that stale
+        // result block a retry after the bookmaker opens the market.
+        if ($execution['replayed']
+            && (($execution['value']['status'] ?? null) !== BookingCodeStatus::Confirmed->value)) {
+            $this->idempotency->forget('bookmaker:generate-code', $slip->uuid);
+
+            $execution = $this->idempotency->execute(
+                'bookmaker:generate-code',
+                $slip->uuid,
+                ['slip_id' => $slip->id, 'bookmaker_id' => $slip->bookmaker->id],
+                fn (): array => $this->generateCodeOnce($slip)->toArray(),
+            );
+        }
+
         /** @var array<string, mixed> $data */
         $data = $execution['value'];
+
+        // A failed or manual attempt must not be replayed forever. The user can
+        // retry after the bookmaker opens the market or after odds refresh.
+        if (($data['status'] ?? null) !== BookingCodeStatus::Confirmed->value) {
+            $this->idempotency->forget('bookmaker:generate-code', $slip->uuid);
+        }
 
         return new BookingResult(
             BookingCodeStatus::from((string) $data['status']),

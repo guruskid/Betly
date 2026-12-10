@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/bookmaker_option.dart';
 import '../../core/widgets/fixture_crests.dart';
 import '../../core/widgets/brand_band.dart';
 import '../../core/widgets/pills.dart';
@@ -25,6 +27,17 @@ class BuilderScreen extends StatefulWidget {
 }
 
 class _BuilderScreenState extends State<BuilderScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      AppScope.read(context).loadSlips(force: true);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -70,8 +83,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
               ),
             ),
             if (selections.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
+              SliverToBoxAdapter(
                 child: _EmptySlip(onBrowse: widget.onBrowse),
               )
             else ...<Widget>[
@@ -262,12 +274,276 @@ class _BuilderScreenState extends State<BuilderScreen> {
                   ),
                 ),
               ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
+            if (state.isSignedIn) ...<Widget>[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+                  child: SectionHeader(
+                    title: 'Slip history',
+                    subtitle: state.slips.isEmpty
+                        ? 'Slips you create will appear here.'
+                        : 'Your last ${state.slips.length} saved ${state.slips.length == 1 ? 'slip' : 'slips'}',
+                  ),
+                ),
+              ),
+              if (state.slipsLoading && state.slips.isEmpty)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.all(22),
+                    child: Center(
+                      child: SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  ),
+                )
+              else if (state.slips.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                    child: AppCard(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'No saved slips yet. Create one and it will stay here with its code and status.',
+                        style: TextStyle(
+                          fontFamily: AppTheme.bodyFamily,
+                          fontSize: 10.5,
+                          height: 1.5,
+                          color: colors.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  sliver: SliverList.separated(
+                    itemCount: state.slips.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final slip = state.slips[index];
+                      return _SlipHistoryCard(
+                        slip: slip,
+                        onTap: () => _showSlipHistory(context, slip),
+                      );
+                    },
+                  ),
+                ),
               const SliverToBoxAdapter(child: SizedBox(height: 40)),
             ],
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _showSlipHistory(BuildContext context, RemoteSlip slip) async {
+    final colors = context.colors;
+    final bookmaker = _bookmakerFor(slip.bookmaker);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.75,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      if (bookmaker != null)
+                        BookmakerLogo(bookmaker: bookmaker, size: 36)
+                      else
+                        Icon(Icons.receipt_long_outlined, color: colors.brand),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              '${slip.bookmaker} slip',
+                              style: Theme.of(context).textTheme.headlineSmall,
+                            ),
+                            Text(
+                              '${slip.selectionsCount} selection${slip.selectionsCount == 1 ? '' : 's'}'
+                              '${slip.createdAt != null ? ' · ${Fmt.shortDate(slip.createdAt!)}' : ''}',
+                              style: TextStyle(
+                                fontFamily: AppTheme.bodyFamily,
+                                fontSize: 10.5,
+                                color: colors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Pill(
+                        label: slip.codeLabel,
+                        foreground: slip.hasConfirmedCode
+                            ? colors.brand
+                            : colors.amber,
+                        background: slip.hasConfirmedCode
+                            ? colors.brandSoft
+                            : colors.amberSoft,
+                        compact: true,
+                      ),
+                    ],
+                  ),
+                  if (slip.hasConfirmedCode) ...<Widget>[
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.brandSoft,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: colors.brand.withValues(alpha: 0.28),
+                        ),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              slip.code!,
+                              style: TextStyle(
+                                fontFamily: AppTheme.monoFamily,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 2,
+                                color: colors.ink,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Copy code',
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: slip.code!),
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Booking code copied.'),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: Icon(
+                              Icons.copy_rounded,
+                              size: 18,
+                              color: colors.brand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else if (slip.codeMessage != null) ...<Widget>[
+                    const SizedBox(height: 12),
+                    Text(
+                      slip.codeMessage!,
+                      style: TextStyle(
+                        fontFamily: AppTheme.bodyFamily,
+                        fontSize: 11,
+                        height: 1.5,
+                        color: colors.muted,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  Text(
+                    'SELECTIONS',
+                    style: TextStyle(
+                      fontFamily: AppTheme.monoFamily,
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1,
+                      color: colors.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (slip.selections.isEmpty)
+                    Text(
+                      'Selection details are not available for this older slip.',
+                      style: TextStyle(
+                        fontFamily: AppTheme.bodyFamily,
+                        fontSize: 10.5,
+                        color: colors.faint,
+                      ),
+                    )
+                  else
+                    for (final selection in slip.selections)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    selection.fixture,
+                                    style: TextStyle(
+                                      fontFamily: AppTheme.bodyFamily,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.ink,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${selection.market}: ${selection.outcome}',
+                                    style: TextStyle(
+                                      fontFamily: AppTheme.bodyFamily,
+                                      fontSize: 10,
+                                      color: colors.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              '${selection.probability.toStringAsFixed(1)}%',
+                              style: TextStyle(
+                                fontFamily: AppTheme.monoFamily,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: colors.brand,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Bookmaker? _bookmakerFor(String name) {
+    for (final bookmaker in Bookmaker.values) {
+      if (bookmaker.label.toLowerCase() == name.toLowerCase()) {
+        return bookmaker;
+      }
+    }
+    return null;
   }
 
   void _openCheckout(BuildContext context) {
@@ -310,6 +586,124 @@ class _BuilderScreenState extends State<BuilderScreen> {
       state.clearBuilder();
     }
   }
+}
+
+class _SlipHistoryCard extends StatelessWidget {
+  const _SlipHistoryCard({required this.slip, required this.onTap});
+
+  final RemoteSlip slip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final bookmaker = _bookmakerForLabel(slip.bookmaker);
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: AppCard(
+        padding: const EdgeInsets.all(13),
+        child: Row(
+          children: <Widget>[
+            if (bookmaker != null)
+              BookmakerLogo(bookmaker: bookmaker, size: 32)
+            else
+              Container(
+                height: 32,
+                width: 32,
+                decoration: BoxDecoration(
+                  color: colors.brandSoft,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(
+                  Icons.receipt_long_outlined,
+                  size: 16,
+                  color: colors.brand,
+                ),
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          slip.bookmaker,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.bodyFamily,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: colors.ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${slip.selectionsCount} pick${slip.selectionsCount == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          fontFamily: AppTheme.bodyFamily,
+                          fontSize: 9.5,
+                          color: colors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    slip.hasConfirmedCode
+                        ? 'Code ${slip.code}'
+                        : slip.codeLabel,
+                    style: TextStyle(
+                      fontFamily: slip.hasConfirmedCode
+                          ? AppTheme.monoFamily
+                          : AppTheme.bodyFamily,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: slip.hasConfirmedCode ? colors.brand : colors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                Text(
+                  slip.createdAt != null ? Fmt.shortDate(slip.createdAt!) : '',
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFamily,
+                    fontSize: 9,
+                    color: colors.faint,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 17,
+                  color: colors.faint,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Bookmaker? _bookmakerForLabel(String name) {
+  for (final bookmaker in Bookmaker.values) {
+    if (bookmaker.label.toLowerCase() == name.toLowerCase()) {
+      return bookmaker;
+    }
+  }
+  return null;
 }
 
 class _EmptySlip extends StatelessWidget {

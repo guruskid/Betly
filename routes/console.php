@@ -23,6 +23,18 @@ Schedule::job(new GeneratePredictionsJob)
     ->onOneServer()
     ->name('prediction-generation');
 
+Schedule::command('betly:expire-booking-codes')
+    ->everyTenMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('booking-code-expiry');
+
+Schedule::command('betly:delete-past-slips')
+    ->everyTenMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('past-slip-deletion');
+
 Schedule::command('betking:warm-feeds --days=5')
     ->everyFifteenMinutes()
     ->withoutOverlapping()

@@ -50,6 +50,14 @@ class IdempotencyService
         }
     }
 
+    public function forget(string $scope, string $key): void
+    {
+        IdempotencyKey::query()
+            ->where('scope', $scope)
+            ->where('key', hash('sha256', $key))
+            ->delete();
+    }
+
     /**
      * @return array{value: mixed, replayed: bool}
      */

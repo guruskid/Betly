@@ -15,8 +15,9 @@ class BettingSlipController extends Controller
 {
     public function __construct(private readonly BettingSlipService $slips) {}
 
-    public function show(BettingSlip $bettingSlip): View
+    public function show(Request $request, BettingSlip $bettingSlip): View
     {
+        $this->authorizeAccess($request, $bettingSlip);
         $bettingSlip->load(['selections.fixture', 'bookmaker', 'bookingCodes']);
 
         return view('slips.show', [
@@ -28,9 +29,7 @@ class BettingSlipController extends Controller
 
     public function generateCode(Request $request, BettingSlip $bettingSlip): RedirectResponse
     {
-        if ($bettingSlip->user_id !== null && $request->user()?->id !== $bettingSlip->user_id && ! $request->user()?->isAdmin()) {
-            abort(403);
-        }
+        $this->authorizeAccess($request, $bettingSlip);
 
         $result = $this->slips->generateCode($bettingSlip);
 
@@ -40,8 +39,9 @@ class BettingSlipController extends Controller
             ->with($level, $result->message);
     }
 
-    public function selections(BettingSlip $bettingSlip): Response
+    public function selections(Request $request, BettingSlip $bettingSlip): Response
     {
+        $this->authorizeAccess($request, $bettingSlip);
         $bettingSlip->loadMissing('selections');
         $text = $this->slips->selectionText($bettingSlip);
 
@@ -51,8 +51,9 @@ class BettingSlipController extends Controller
         ]);
     }
 
-    public function copyPayload(BettingSlip $bettingSlip): JsonResponse
+    public function copyPayload(Request $request, BettingSlip $bettingSlip): JsonResponse
     {
+        $this->authorizeAccess($request, $bettingSlip);
         $bettingSlip->loadMissing(['selections', 'bookmaker']);
 
         return response()->json([
@@ -60,5 +61,24 @@ class BettingSlipController extends Controller
             'selections' => $this->slips->selectionText($bettingSlip),
             'share_url' => route('slips.show', $bettingSlip->share_token),
         ]);
+    }
+
+    /**
+     * Slips are private. Owners and admins can open them; a guest slip is
+     * readable only in the browser session that created it.
+     */
+    private function authorizeAccess(Request $request, BettingSlip $bettingSlip): void
+    {
+        if ($bettingSlip->user_id !== null) {
+            abort_unless(
+                $request->user()?->id === $bettingSlip->user_id || $request->user()?->isAdmin(),
+                404,
+            );
+
+            return;
+        }
+
+        $guestSlips = (array) $request->session()->get('guest_slips', []);
+        abort_unless(in_array($bettingSlip->id, array_map('intval', $guestSlips), true), 404);
     }
 }

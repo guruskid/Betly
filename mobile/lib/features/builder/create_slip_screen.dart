@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/bookmaker_support.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/auth_prompt.dart';
 import '../../core/widgets/bookmaker_option.dart';
@@ -24,6 +25,25 @@ class CreateSlipScreen extends StatefulWidget {
 class _CreateSlipScreenState extends State<CreateSlipScreen> {
   Bookmaker _bookmaker = Bookmaker.bet9ja;
   bool _submitted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final selections = AppScope.read(context).selections;
+      final alternatives = bookmakersSupporting(selections);
+
+      if (alternatives.isNotEmpty &&
+          !selections.every(
+            (selection) => bookmakerSupportsSelection(_bookmaker, selection),
+          )) {
+        setState(() => _bookmaker = alternatives.first);
+      }
+    });
+  }
   bool _requesting = false;
   RemoteSlip? _remote;
   String? _requestError;
@@ -48,6 +68,11 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
             'The ${state.planName} plan allows up to ${state.maxSelections} '
             'selections. Remove some picks or upgrade to Pro for up to 20.',
       );
+      return;
+    }
+    final unsupported = unsupportedMarkets(_bookmaker, state.selections);
+    if (unsupported.isNotEmpty) {
+      await _showUnsupportedMarkets(context, unsupported, state.selections);
       return;
     }
     setState(() {
@@ -84,6 +109,75 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
       if (mounted) {
         setState(() => _requesting = false);
       }
+    }
+  }
+
+  Future<void> _showUnsupportedMarkets(
+    BuildContext context,
+    List<String> markets,
+    List<BuilderSelection> selections,
+  ) async {
+    final colors = context.colors;
+    final alternatives = bookmakersSupporting(
+      selections,
+    ).where((bookmaker) => bookmaker != _bookmaker).toList();
+
+    final selected = await showModalBottomSheet<Bookmaker>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Market not available',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${_bookmaker.label} cannot book ${markets.join(', ')} automatically. '
+                '${alternatives.isEmpty ? 'No supported bookmaker covers this full slip, so copy those picks into the bookmaker app manually.' : 'Switch bookmaker or copy those picks manually.'}',
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFamily,
+                  fontSize: 12.5,
+                  height: 1.55,
+                  color: colors.muted,
+                ),
+              ),
+              if (alternatives.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 14),
+                for (final alternative in alternatives)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () =>
+                            Navigator.of(context).pop(alternative),
+                        child: Text('Switch to ${alternative.label}'),
+                      ),
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Keep the manual transfer'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (selected != null && mounted) {
+      setState(() => _bookmaker = selected);
     }
   }
 
@@ -416,6 +510,17 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                     color: colors.faint,
                   ),
                 ),
+                if (unsupportedMarkets(_bookmaker, selections).isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 10),
+                  InfoBanner(
+                    tone: InfoTone.amber,
+                    icon: Icons.info_outline_rounded,
+                    message:
+                        '${_bookmaker.label} cannot book these markets automatically: '
+                        '${unsupportedMarkets(_bookmaker, selections).join(', ')}. '
+                        'Switch bookmaker above or use the manual transfer list.',
+                  ),
+                ],
               ],
             ),
           ),

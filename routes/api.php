@@ -23,7 +23,6 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
         Route::get('bookmakers', BookmakerController::class)->name('bookmakers');
         Route::get('plans', PlanController::class)->name('plans');
         Route::post('analyzer', AnalyzerController::class)->name('analyzer');
-        Route::get('slips/{bettingSlip:share_token}', [SlipController::class, 'show'])->name('slips.show');
     });
 
     Route::prefix('auth')->name('auth.')->group(function (): void {
@@ -54,6 +53,7 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
         Route::delete('saved-predictions/{prediction}', [SavedPredictionController::class, 'destroy'])->name('saved-predictions.destroy');
 
         Route::get('slips', [SlipController::class, 'index'])->name('slips.index');
+        Route::get('slips/{bettingSlip:share_token}', [SlipController::class, 'show'])->name('slips.show');
         Route::post('slips', [SlipController::class, 'store'])->name('slips.store');
         Route::post('slips/{bettingSlip:share_token}/code', [SlipController::class, 'generateCode'])->name('slips.code');
 

@@ -143,6 +143,13 @@ class BuilderController extends Controller
         }
 
         $slip = $slips->create($request->user(), $validated['bookmaker'], $ids);
+
+        if ($request->user() === null) {
+            $guestSlips = (array) Session::get('guest_slips', []);
+            $guestSlips[] = $slip->id;
+            Session::put('guest_slips', array_values(array_unique(array_map('intval', $guestSlips))));
+        }
+
         Session::forget(self::SESSION_KEY);
 
         return redirect()->route('slips.show', $slip->share_token)

@@ -232,6 +232,25 @@ class Bet9jaBooker
             return null;
         }
 
+        if ($market === 'correct_score' && preg_match('/^(\d+)_(\d+)$/', $outcome, $score)) {
+            return [
+                'key' => 'S_CSFT_'.$score[1].':'.$score[2],
+                'sign' => $score[1].':'.$score[2],
+                'line' => null,
+            ];
+        }
+
+        if ($market === 'corners_over_under' && preg_match('/^(over|under)_(\d+)_(\d+)$/', $outcome, $line)) {
+            $goals = $line[2].'.'.$line[3];
+            $side = $line[1] === 'over' ? 'O' : 'U';
+
+            return [
+                'key' => 'S_OUCORNERS@'.$goals.'_'.$side,
+                'sign' => $side,
+                'line' => (float) $goals,
+            ];
+        }
+
         return self::MARKETS[$market][$outcome] ?? null;
     }
 
@@ -311,13 +330,17 @@ class Bet9jaBooker
 
         $total = array_reduce($lines, fn (float $carry, array $line): float => $carry * $line['odd'], 1.0);
 
+        // Bet9ja's single-line and accumulator tabs use different bet-type
+        // markers. An accumulator is BSTYPE/TAB 1; a one-line slip is 3.
+        $multiple = count($lines) > 1;
+
         return [
             'BETS' => [[
-                'BSTYPE' => 3,
-                'TAB' => 3,
+                'BSTYPE' => $multiple ? 1 : 3,
+                'TAB' => $multiple ? 1 : 3,
                 'NUMLINES' => count($lines),
                 'COMB' => 1,
-                'TYPE' => count($lines),
+                'TYPE' => 1,
                 'STAKE' => 0,
                 'POTWINMIN' => 0,
                 'POTWINMAX' => 0,
@@ -426,7 +449,7 @@ class Bet9jaBooker
 
             $distance = abs(Carbon::parse($groupDate)->startOfDay()->diffInDays($target->copy()->startOfDay()));
 
-            if ($distance <= 21) {
+            if ($distance <= 120) {
                 $matches[] = $group + ['distance' => $distance];
             }
         }

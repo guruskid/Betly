@@ -1,5 +1,12 @@
 import 'package:flutter/foundation.dart';
 
+List<Map<String, dynamic>> _listOf(Object? value) {
+  if (value is! List) {
+    return const <Map<String, dynamic>>[];
+  }
+  return value.map(_jsonMap).toList();
+}
+
 Map<String, dynamic> _jsonMap(Object? value) {
   if (value is Map<String, dynamic>) {
     return value;
@@ -1108,6 +1115,36 @@ class Plan {
 }
 
 @immutable
+class RemoteSlipSelection {
+  const RemoteSlipSelection({
+    required this.fixture,
+    required this.league,
+    required this.market,
+    required this.outcome,
+    required this.probability,
+    required this.kickoffAt,
+  });
+
+  final String fixture;
+  final String league;
+  final String market;
+  final String outcome;
+  final double probability;
+  final DateTime? kickoffAt;
+
+  factory RemoteSlipSelection.fromJson(Map<String, dynamic> json) {
+    return RemoteSlipSelection(
+      fixture: _text(json['fixture'], fallback: 'Fixture'),
+      league: _text(json['league']),
+      market: _text(json['market']),
+      outcome: _text(json['outcome']),
+      probability: _number(json['probability']),
+      kickoffAt: _date(json['kickoff_at']),
+    );
+  }
+}
+
+@immutable
 class RemoteSlip {
   const RemoteSlip({
     required this.id,
@@ -1124,6 +1161,8 @@ class RemoteSlip {
     required this.codeLabel,
     required this.codeMessage,
     required this.manualInstructions,
+    required this.createdAt,
+    required this.selections,
   });
 
   final int id;
@@ -1140,6 +1179,8 @@ class RemoteSlip {
   final String codeLabel;
   final String? codeMessage;
   final String? manualInstructions;
+  final DateTime? createdAt;
+  final List<RemoteSlipSelection> selections;
 
   factory RemoteSlip.fromJson(Map<String, dynamic> json) {
     final bookmaker = _jsonMap(json['bookmaker']);
@@ -1166,6 +1207,10 @@ class RemoteSlip {
       manualInstructions: manualInstructions.isEmpty
           ? null
           : manualInstructions,
+      createdAt: _date(json['created_at']),
+      selections: _listOf(json['selections'])
+          .map(RemoteSlipSelection.fromJson)
+          .toList(),
     );
   }
 

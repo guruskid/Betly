@@ -53,6 +53,8 @@ class AppState extends ChangeNotifier {
   final List<BuilderSelection> _selections = <BuilderSelection>[];
   final Set<String> _savedPredictionIds = <String>{};
   final Set<String> _readNotificationIds = <String>{};
+  List<RemoteSlip> _slips = const <RemoteSlip>[];
+  bool _slipsLoading = false;
 
   ThemeMode _themeMode = ThemeMode.light;
   String? _userName;
@@ -97,6 +99,8 @@ class AppState extends ChangeNotifier {
   bool get isSignedIn =>
       _userEmail != null && (_usesDemoRepository || _token != null);
   bool get isPro => _isPro;
+  List<RemoteSlip> get slips => List<RemoteSlip>.unmodifiable(_slips);
+  bool get slipsLoading => _slipsLoading;
   String get planName => isSignedIn ? _planName : 'Guest';
   int get maxSelections => isPro ? 20 : 3;
   bool get notificationsEnabled => _notificationsEnabled;
@@ -378,6 +382,7 @@ class AppState extends ChangeNotifier {
       _userEmail = null;
       _isPro = false;
       _planName = 'Free';
+      _slips = const <RemoteSlip>[];
       try {
         await _storage.writeToken(null);
         await _storage.setUserJson(null);
@@ -936,10 +941,13 @@ class AppState extends ChangeNotifier {
         'This slip contains demo selections. Reload live predictions and try again.',
       );
     }
-    return _repository.createSlip(
+    final slip = await _repository.createSlip(
       bookmaker: bookmaker.slug,
       predictionIds: ids,
     );
+    _rememberSlip(slip);
+    _notify();
+    return slip;
   }
 
   Future<RemoteSlip> retrySlipCode(RemoteSlip slip) async {
@@ -948,7 +956,37 @@ class AppState extends ChangeNotifier {
         'Connect the Betly API to request a bookmaker code.',
       );
     }
-    return _repository.retrySlipCode(slip.shareToken);
+    final result = await _repository.retrySlipCode(slip.shareToken);
+    _rememberSlip(result);
+    _notify();
+    return result;
+  }
+
+  Future<void> loadSlips({bool force = false}) async {
+    if (_usesDemoRepository || !isSignedIn) {
+      _slips = const <RemoteSlip>[];
+      return;
+    }
+    if (_slipsLoading || (_slips.isNotEmpty && !force)) {
+      return;
+    }
+    _slipsLoading = true;
+    _notify();
+    try {
+      _slips = await _repository.fetchSlips();
+    } on AppException catch (error) {
+      _errorMessage = error.message;
+    } finally {
+      _slipsLoading = false;
+      _notify();
+    }
+  }
+
+  void _rememberSlip(RemoteSlip slip) {
+    _slips = <RemoteSlip>[
+      slip,
+      ..._slips.where((item) => item.id != slip.id),
+    ].take(30).toList();
   }
 
   Future<SlipAnalysis> analyzeSlipForCurrentMode(

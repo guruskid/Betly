@@ -65,8 +65,10 @@ class SlipController extends Controller
         return response()->json(['data' => $this->payload($slip)], 201);
     }
 
-    public function show(BettingSlip $bettingSlip): JsonResponse
+    public function show(Request $request, BettingSlip $bettingSlip): JsonResponse
     {
+        abort_unless($bettingSlip->user_id === $request->user()->id, 404);
+
         return response()->json([
             'data' => $this->payload($bettingSlip->load(['bookmaker', 'selections', 'bookingCodes'])),
         ]);

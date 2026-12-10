@@ -172,6 +172,9 @@ class DemoAppRepository implements AppRepository {
   }
 
   @override
+  Future<List<RemoteSlip>> fetchSlips() async => const <RemoteSlip>[];
+
+  @override
   Future<CheckoutSession> startCheckout(String planSlug) {
     throw const AppException(
       'Connect the Betly API to start a secure checkout.',

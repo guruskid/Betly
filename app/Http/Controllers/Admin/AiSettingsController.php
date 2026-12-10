@@ -9,27 +9,49 @@ use App\Services\Prediction\PredictionService;
 use App\Services\Prediction\TrainingDatasetBuilder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\View\View;
 
 class AiSettingsController extends Controller
 {
     public function index(PredictionService $predictions): View
     {
+        $model = $predictions->engineModelInfo();
+        $model['trained_at'] = $this->humanTimestamp($model['trained_at'] ?? null) ?? 'Never';
+
         return view('admin.ai.index', [
             'health' => $predictions->engineHealth(),
-            'model' => $predictions->engineModelInfo(),
+            'model' => $model,
             'settings' => [
                 'minimum_probability' => SystemSetting::get('ai.minimum_probability', 40),
                 'high_confidence' => SystemSetting::get('ai.high_confidence', 70),
                 'medium_confidence' => SystemSetting::get('ai.medium_confidence', 45),
                 'experimental_notice' => SystemSetting::get('ai.experimental_notice'),
-                'last_run_at' => SystemSetting::get('ai.last_run_at'),
+                'last_run_at' => $this->humanTimestamp(SystemSetting::get('ai.last_run_at')) ?? 'Not yet',
                 'last_model_version' => SystemSetting::get('ai.last_model_version'),
-                'last_trained_at' => SystemSetting::get('ai.last_trained_at'),
+                'last_trained_at' => $this->humanTimestamp(SystemSetting::get('ai.last_trained_at')) ?? 'Not yet',
                 'last_training_samples' => SystemSetting::get('ai.last_training_samples'),
                 'last_error' => SystemSetting::get('ai.last_error'),
             ],
         ]);
+    }
+
+    /**
+     * Turn an ISO-8601 value into a readable app-timezone timestamp.
+     */
+    private function humanTimestamp(mixed $value): ?string
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($value)
+                ->setTimezone((string) config('app.timezone'))
+                ->format('d M Y, H:i T');
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public function update(Request $request, AuditService $audit): RedirectResponse

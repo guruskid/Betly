@@ -93,6 +93,43 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
     _analyze();
   }
 
+  void _addSuggestion(LegSuggestion suggestion) {
+    if (!suggestion.canAdd) {
+      _showMessage('That match is no longer open for builder selections.');
+      return;
+    }
+
+    final state = AppScope.of(context);
+
+    if (state.selections.length >= state.maxSelections) {
+      _showMessage(
+        'Your current plan allows ${state.maxSelections} selections. '
+        'Upgrade to add more.',
+      );
+      return;
+    }
+
+    final added = state.addSelection(suggestion.fixture, suggestion.prediction);
+
+    _showMessage(
+      added
+          ? '${suggestion.outcomeLabel} added · '
+                '${state.selections.length} in your slip'
+          : 'One market per fixture — remove the existing pick first.',
+    );
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(milliseconds: 2000),
+        ),
+      );
+  }
+
   void _selectBookmaker(Bookmaker bookmaker) {
     if (_bookmaker == bookmaker) {
       return;
@@ -423,7 +460,13 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
                   index < suggestions.length;
                   index++
                 ) ...<Widget>[
-                  _SuggestionRow(suggestion: suggestions[index]),
+                  _SuggestionRow(
+                    suggestion: suggestions[index],
+                    inSlip: AppScope.of(
+                      context,
+                    ).isFixtureInSlip(suggestions[index].fixture.id),
+                    onAdd: () => _addSuggestion(suggestions[index]),
+                  ),
                   if (index < suggestions.length - 1)
                     Divider(height: 1, color: context.colors.line),
                 ],
@@ -889,9 +932,15 @@ class _VerdictDivider extends StatelessWidget {
 }
 
 class _SuggestionRow extends StatelessWidget {
-  const _SuggestionRow({required this.suggestion});
+  const _SuggestionRow({
+    required this.suggestion,
+    required this.inSlip,
+    required this.onAdd,
+  });
 
   final LegSuggestion suggestion;
+  final bool inSlip;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -980,6 +1029,39 @@ class _SuggestionRow extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(width: 8),
+          if (!suggestion.canAdd)
+            Text(
+              'Closed',
+              style: TextStyle(
+                fontFamily: AppTheme.bodyFamily,
+                fontSize: 9,
+                color: colors.faint,
+              ),
+            )
+          else if (inSlip)
+            Icon(Icons.check_circle_rounded, size: 20, color: colors.brand)
+          else
+            OutlinedButton.icon(
+              onPressed: onAdd,
+              icon: const Icon(Icons.add_rounded, size: 13),
+              label: const Text('Add'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: colors.brand,
+                backgroundColor: colors.brandSoft,
+                side: BorderSide(
+                  color: colors.brand.withValues(alpha: 0.22),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 7),
+                minimumSize: const Size(0, 28),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: TextStyle(
+                  fontFamily: AppTheme.bodyFamily,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
         ],
       ),
     );

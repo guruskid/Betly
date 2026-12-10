@@ -350,7 +350,7 @@ class BetAnalyzerController extends Controller
         $predictions = Prediction::query()
             ->whereIn('fixture_id', $fixtureIds)
             ->whereHas('market', fn ($query) => $query->whereIn('code', $allowedMarkets))
-            ->with('market')
+            ->with(['market', 'fixture'])
             ->get()
             ->groupBy('fixture_id');
 
@@ -377,6 +377,8 @@ class BetAnalyzerController extends Controller
             $currentProbability = $row['probability'] !== null ? (float) $row['probability'] : null;
 
             $suggestions[] = [
+                'prediction_id' => $best->id,
+                'can_add' => $best->fixture?->isPredictionOpen() ?? false,
                 'fixture' => $row['fixture'],
                 'market_code' => $best->market->code,
                 'market' => $this->marketLabel($best->market->code, $best->market->name),

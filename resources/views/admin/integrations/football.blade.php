@@ -56,6 +56,23 @@
                 </div>
                 <button type="submit" class="btn-primary btn-sm mt-4">Save integration settings</button>
             </form>
+
+            <div class="surface p-5">
+                <div class="flex items-center justify-between">
+                    <h3 class="font-display text-[16px] font-bold text-white">SportAPI enrichment</h3>
+                    <span class="badge {{ $sportApiConfigured ? 'border-electric-400/20 bg-electric-400/10 text-electric-300 ring-electric-400/20' : 'border-amber-400/20 bg-amber-400/10 text-amber-300 ring-amber-400/20' }}">{{ $sportApiConfigured ? 'Configured' : 'Not configured' }}</span>
+                </div>
+                <p class="mt-1 text-[11px] leading-relaxed text-slate-400">Confirmed starting XIs and detailed match statistics. SportAPI never creates fixtures; it only enriches matches already supplied by the live provider.</p>
+                <div class="mt-3 space-y-2 text-[11px]">
+                    <div class="flex justify-between gap-3"><span class="text-slate-500">Fixtures with lineups</span><span class="text-slate-300">{{ number_format($sportApiFixtures) }}</span></div>
+                    <div class="flex justify-between gap-3"><span class="text-slate-500">Lineup rows</span><span class="text-slate-300">{{ number_format($sportApiLineupRows) }}</span></div>
+                    <div class="flex justify-between gap-3"><span class="text-slate-500">Last sync</span><span class="text-slate-300">{{ $sportApiLastSync ? \Illuminate\Support\Carbon::parse($sportApiLastSync)->format('d M Y, H:i') : 'Never' }}</span></div>
+                </div>
+                @if (! $sportApiConfigured)
+                    <p class="mt-3 rounded-lg border border-amber-400/15 bg-amber-400/[0.05] p-2.5 text-[10px] leading-relaxed text-amber-100/80">Set <span class="font-mono">SPORTAPI_KEY</span> in .env to activate lineups and detailed statistics.</p>
+                @endif
+                <form method="POST" action="{{ route('admin.integrations.football.sportapi-sync') }}" class="mt-4">@csrf<button class="btn-secondary btn-sm" onclick="window.setButtonLoading(this)"><i data-lucide="users" class="h-3.5 w-3.5"></i> Sync lineups &amp; stats</button></form>
+            </div>
         </div>
 
         <div class="surface overflow-hidden">

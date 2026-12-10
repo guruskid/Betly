@@ -51,7 +51,9 @@ class AnalyzerController extends Controller
                 'fixture' => trim(($selection['home'] ?? '').' vs '.($selection['away'] ?? '')),
                 'fixture_id' => $accessiblePrediction?->fixture_id,
                 'market' => $selection['market'] ?? null,
+                'market_code' => $accessiblePrediction?->market?->code,
                 'outcome' => $selection['outcome'] ?? null,
+                'outcome_code' => $accessiblePrediction?->outcome_code,
                 'model_probability' => $accessiblePrediction === null
                     ? null
                     : (float) $accessiblePrediction->probability,
@@ -85,6 +87,7 @@ class AnalyzerController extends Controller
                     ? 'model'
                     : 'model_partial',
                 'analysis_available' => $legs->contains('analysis_available', true),
+                'suggestions' => $mobile->analyzerSuggestions($legs->all(), $request->user()),
             ],
         ]);
     }

@@ -18,14 +18,27 @@ from app.schemas import FixtureFeatures, FixturePrediction
 def predict_fixture(features: FixtureFeatures, bundle: dict[str, object] | None) -> FixturePrediction:
     settings = get_settings()
     quality = data_quality(features.home, features.away, features.h2h, features.league.sample_size)
-    expected_home, expected_away, blended_outcomes, version = predict_with_bundle(features, bundle)
+    expected_home, expected_away, blended_outcomes, version, machine_learning_used = predict_with_bundle(features, bundle)
 
     # Keep the goal expectancy inside a football-plausible range, then shrink the
     # blended 1X2 toward base rates. Short samples otherwise produce 90%+ picks.
     expected_home = float(np.clip(expected_home, 0.3, 3.2))
     expected_away = float(np.clip(expected_away, 0.3, 3.2))
-    calibration_strength = 0.16 + (1.0 - quality) * 0.16
-    blended_outcomes = calibrate_outcomes(blended_outcomes, strength=calibration_strength)
+    calibration_strength = 0.14 + (1.0 - quality) * 0.18
+    league_home = features.league.home_win_rate
+    league_draw = features.league.draw_rate
+    league_base = (
+        (league_home, league_draw, 1.0 - league_home - league_draw)
+        if league_home is not None
+        and league_draw is not None
+        and league_home + league_draw < 0.95
+        else None
+    )
+    blended_outcomes = calibrate_outcomes(
+        blended_outcomes,
+        strength=calibration_strength,
+        base_rates=league_base,
+    )
 
     matrix = score_matrix(expected_home, expected_away, maximum=settings.max_goals, rho=settings.dixon_coles_rho)
     matrix = adjust_matrix_to_outcomes(
@@ -45,6 +58,8 @@ def predict_fixture(features: FixtureFeatures, bundle: dict[str, object] | None)
 
     info = model_info(bundle)
     experimental = bool(info["experimental"]) or features.fixture.data_source == "demo"
+    if bundle is not None and not machine_learning_used:
+        experimental = True
     if features.fixture.data_source == "demo":
         experimental = True
 

@@ -5,6 +5,7 @@ namespace App\Services\Bookmakers;
 use App\Enums\BookingCodeStatus;
 use App\Models\BettingSlip;
 use App\Models\BettingSlipSelection;
+use App\Models\Fixture;
 use App\Services\Football\TeamNameMatcher;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -206,6 +207,55 @@ class Bet9jaBooker
 
             return BookingResult::failed('Bet9ja could not be reached. No code was created.');
         }
+    }
+
+    /**
+     * Closing/market odds for an upcoming fixture, used to enrich live
+     * prediction features with the same market signal seen in training.
+     *
+     * @return array{home: float, draw: float, away: float, over_2_5: float|null, under_2_5: float|null, source: string}|null
+     */
+    public function marketOddsFor(Fixture $fixture): ?array
+    {
+        $fixture->loadMissing(['league', 'homeTeam', 'awayTeam']);
+
+        if (! $fixture->homeTeam || ! $fixture->awayTeam || ! $fixture->kickoff_at) {
+            return null;
+        }
+
+        $event = $this->findEvent(
+            $fixture->homeTeam->name,
+            $fixture->awayTeam->name,
+            $fixture->kickoff_at,
+            (string) ($fixture->league?->name ?? ''),
+            (string) ($fixture->league?->country ?? ''),
+        );
+
+        if (! $event) {
+            return null;
+        }
+
+        $detail = $this->eventDetail((int) ($event['ID'] ?? 0)) ?? $event;
+        $odds = $detail['O'] ?? [];
+
+        $home = $odds['S_1X2_1'] ?? null;
+        $draw = $odds['S_1X2_X'] ?? null;
+        $away = $odds['S_1X2_2'] ?? null;
+        $over = $odds['S_OU@2.5_O'] ?? null;
+        $under = $odds['S_OU@2.5_U'] ?? null;
+
+        if (! is_numeric($home) || ! is_numeric($draw) || ! is_numeric($away)) {
+            return null;
+        }
+
+        return [
+            'home' => (float) $home,
+            'draw' => (float) $draw,
+            'away' => (float) $away,
+            'over_2_5' => is_numeric($over) ? (float) $over : null,
+            'under_2_5' => is_numeric($under) ? (float) $under : null,
+            'source' => 'bet9ja',
+        ];
     }
 
     public function supports(BettingSlip $slip): bool

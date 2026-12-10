@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\FixtureLineup;
 use App\Models\SportsApiLog;
 use App\Models\SystemSetting;
 use App\Services\Football\FootballDataService;
+use App\Services\Football\SportApiService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -26,6 +28,10 @@ class FootballIntegrationController extends Controller
                 'refresh_minutes' => SystemSetting::get('football.refresh_minutes', 15),
             ],
             'logs' => SportsApiLog::where('provider', $football->provider()->name())->latest('created_at')->limit(10)->get(),
+            'sportApiConfigured' => filled(config('football.sportapi_key')),
+            'sportApiLastSync' => SystemSetting::get('football.sportapi_last_sync_at'),
+            'sportApiLineupRows' => FixtureLineup::query()->count(),
+            'sportApiFixtures' => FixtureLineup::query()->distinct()->count('fixture_id'),
         ]);
     }
 
@@ -73,11 +79,33 @@ class FootballIntegrationController extends Controller
         return back()->with('success', "Sync complete. {$upcoming['fixtures']} fixtures created, {$upcoming['updated']} updated, {$live['updated']} live fixtures refreshed.");
     }
 
+    public function syncSportApi(SportApiService $sportApi): RedirectResponse
+    {
+        if (! $sportApi->isConfigured()) {
+            return back()->with('warning', 'Add SPORTAPI_KEY to .env and clear the config cache before syncing lineups.');
+        }
+
+        try {
+            $lineups = $sportApi->syncLineups(1, 30, 120);
+            $statistics = $sportApi->syncStatistics(2, 60);
+        } catch (Throwable $exception) {
+            return back()->with('error', 'SportAPI sync failed: '.$exception->getMessage());
+        }
+
+        SystemSetting::put('football.sportapi_last_sync_at', now()->toIso8601String(), 'datetime', 'football');
+
+        return back()->with(
+            'success',
+            "SportAPI sync complete. {$lineups['lineups']} lineups and {$statistics['updated']} stat sets saved.",
+        );
+    }
+
     private function baseUrl(): string
     {
         return match (config('football.provider')) {
             'api-football' => (string) config('football.base_url'),
             'thesportsdb' => (string) config('football.sportsdb_base_url'),
+            'sportapi' => (string) config('football.sportapi_base_url'),
             default => (string) config('football.data_org_base_url'),
         };
     }
@@ -87,6 +115,7 @@ class FootballIntegrationController extends Controller
         return match (config('football.provider')) {
             'api-football' => 'API_FOOTBALL_KEY',
             'thesportsdb' => 'THESPORTSDB_API_KEY',
+            'sportapi' => 'SPORTAPI_KEY',
             default => 'FOOTBALL_DATA_ORG_KEY',
         };
     }

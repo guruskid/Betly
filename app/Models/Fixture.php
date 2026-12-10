@@ -56,6 +56,11 @@ class Fixture extends Model
         return $this->hasMany(MatchStatistic::class);
     }
 
+    public function lineups(): HasMany
+    {
+        return $this->hasMany(FixtureLineup::class);
+    }
+
     public function predictions(): HasMany
     {
         return $this->hasMany(Prediction::class);
@@ -68,8 +73,23 @@ class Fixture extends Model
 
     public function scopeUpcoming(Builder $query): Builder
     {
-        return $query->where('kickoff_at', '>=', now()->subMinutes(10))
-            ->whereIn('status', [FixtureStatus::Scheduled->value, FixtureStatus::Live->value]);
+        // Scheduled fixtures enter the window shortly before kick-off, while a
+        // live or half-time match stays visible for its whole duration instead
+        // of disappearing ten minutes after kick-off.
+        return $query->where(function (Builder $query): void {
+            $query->where(function (Builder $inner): void {
+                $inner->where('kickoff_at', '>=', now()->subMinutes(10))
+                    ->where('status', FixtureStatus::Scheduled->value);
+            })->orWhere(function (Builder $inner): void {
+                $inner->whereIn('status', [
+                    FixtureStatus::Live->value,
+                    FixtureStatus::Halftime->value,
+                ])->whereBetween('kickoff_at', [
+                    now()->subHours(8),
+                    now()->addMinutes(10),
+                ]);
+            });
+        });
     }
 
     public function scopeFinished(Builder $query): Builder

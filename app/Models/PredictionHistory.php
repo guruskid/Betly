@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'prediction_id', 'fixture_id', 'league_id', 'fixture_label', 'league_name',
     'market_name', 'market_category', 'outcome_label', 'probability', 'confidence',
-    'status', 'kickoff_at', 'settled_at', 'snapshot',
+    'status', 'is_backtest', 'kickoff_at', 'settled_at', 'snapshot',
 ])]
 class PredictionHistory extends Model
 {
@@ -23,6 +23,7 @@ class PredictionHistory extends Model
     {
         return [
             'status' => PredictionStatus::class,
+            'is_backtest' => 'boolean',
             'kickoff_at' => 'datetime',
             'settled_at' => 'datetime',
             'snapshot' => 'array',

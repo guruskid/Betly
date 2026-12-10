@@ -17,7 +17,12 @@ class SyncFootballData extends Command
     public function handle(FootballDataService $football): int
     {
         if (! $football->isConfigured()) {
-            $credential = config('football.provider') === 'api-football' ? 'API_FOOTBALL_KEY' : 'THESPORTSDB_API_KEY';
+            $credential = match (config('football.provider')) {
+                'api-football' => 'API_FOOTBALL_KEY',
+                'sportapi' => 'SPORTAPI_KEY',
+                'thesportsdb' => 'THESPORTSDB_API_KEY',
+                default => 'FOOTBALL_DATA_ORG_KEY',
+            };
 
             $this->warn('No football API key configured. The application is running on the bundled demo dataset.');
             $this->line("Set {$credential} in .env to enable live syncing.");

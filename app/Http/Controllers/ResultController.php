@@ -26,12 +26,35 @@ class ResultController extends Controller
             'league' => ['nullable', 'integer', 'exists:leagues,id'],
             'market' => ['nullable', 'string', 'max:50'],
             'status' => ['nullable', 'in:pending,won,lost,void'],
-            'source' => ['nullable', 'in:live,backtest'],
+            'source' => ['nullable', 'in:live,backtest,all'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
         ]);
 
         $status = $filters['status'] ?? null;
+
+        // Show the settled live record when one exists. Until the first live
+        // picks finish, fall back to the retrospective model record so the
+        // public history still answers "how did the model do on past games?".
+        $backtestFallback = false;
+
+        if (($filters['source'] ?? null) === null) {
+            if ($status === 'pending') {
+                $source = 'live';
+            } else {
+                $hasSettledLive = PredictionHistory::query()
+                    ->where('is_backtest', false)
+                    ->whereIn('status', ['won', 'lost', 'void'])
+                    ->exists();
+
+                $source = $hasSettledLive ? 'live' : 'backtest';
+                $backtestFallback = ! $hasSettledLive;
+            }
+        } else {
+            $source = $filters['source'];
+        }
+
+        $filters['source'] = $source;
 
         $history = PredictionHistory::query()
             ->when($filters['q'] ?? null, fn ($query, $search) => $query->where('fixture_label', 'like', "%{$search}%"))
@@ -47,8 +70,8 @@ class ResultController extends Controller
             })
             ->when($filters['from'] ?? null, fn ($query, $from) => $query->where('kickoff_at', '>=', Carbon::parse($from)->startOfDay()))
             ->when($filters['to'] ?? null, fn ($query, $to) => $query->where('kickoff_at', '<=', Carbon::parse($to)->endOfDay()))
-            ->when(($filters['source'] ?? null) === 'backtest', fn ($query) => $query->where('is_backtest', true))
-            ->when(($filters['source'] ?? null) === 'live', fn ($query) => $query->where('is_backtest', false))
+            ->when($source === 'backtest', fn ($query) => $query->where('is_backtest', true))
+            ->when($source === 'live', fn ($query) => $query->where('is_backtest', false))
             ->when($status, fn ($query) => $query->where('status', $status))
             ->when(! $status, fn ($query) => $query->whereIn('status', ['won', 'lost', 'void']))
             ->orderByDesc('kickoff_at')
@@ -66,6 +89,7 @@ class ResultController extends Controller
                 ->orderBy('name')
                 ->get(['name', 'category']),
             'filters' => $filters,
+            'backtestFallback' => $backtestFallback,
             'backtestCount' => PredictionHistory::query()->where('is_backtest', true)->whereIn('status', ['won', 'lost', 'void'])->count(),
             'dataMode' => SystemSetting::get('football.data_mode', 'demo'),
         ]);

@@ -171,6 +171,12 @@ void main() {
 
     expect(find.text('What the model suggests'), findsOneWidget);
     expect(find.text('LONG SHOT'), findsOneWidget);
+    expect(find.text('Add'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Add').first);
+    await tester.pump();
+    expect(find.textContaining('added'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

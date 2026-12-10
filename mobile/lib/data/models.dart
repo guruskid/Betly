@@ -863,14 +863,19 @@ class SlipLeg {
 @immutable
 class LegSuggestion {
   const LegSuggestion({
+    required this.fixture,
+    required this.prediction,
     required this.fixtureLabel,
     required this.marketName,
     required this.outcomeLabel,
     required this.probability,
     required this.currentProbability,
     required this.isCurrent,
+    this.canAdd = true,
   });
 
+  final Fixture fixture;
+  final Prediction prediction;
   final String fixtureLabel;
   final String marketName;
   final String outcomeLabel;
@@ -879,6 +884,36 @@ class LegSuggestion {
 
   /// True when the suggested market is already the leg on the slip.
   final bool isCurrent;
+
+  /// False when the game is no longer open for builder selections.
+  final bool canAdd;
+
+  factory LegSuggestion.fromJson(Map<String, dynamic> json) {
+    final fixture = Fixture.fromJson(_jsonMap(json['fixture']));
+    final prediction = Prediction.fromJson(_jsonMap(json['prediction']));
+    final probability = _number(json['probability'] ?? prediction.probability);
+    final currentProbability = json['current_probability'];
+
+    return LegSuggestion(
+      fixture: fixture,
+      prediction: prediction,
+      fixtureLabel: '${fixture.homeTeam.name} vs ${fixture.awayTeam.name}',
+      marketName: _text(
+        json['market_name'] ?? prediction.marketName,
+        fallback: prediction.marketName,
+      ),
+      outcomeLabel: _text(
+        json['outcome_label'] ?? prediction.outcomeLabel,
+        fallback: prediction.outcomeLabel,
+      ),
+      probability: probability,
+      currentProbability: currentProbability == null
+          ? probability
+          : _number(currentProbability),
+      isCurrent: json['is_current'] == true,
+      canAdd: json['can_add'] == true,
+    );
+  }
 
   LegStrength get strength => switch (probability) {
     >= 65 => LegStrength.strong,
@@ -963,11 +998,21 @@ class SlipAnalysis {
       flags.add('The bookmaker returned no leg-level data that can be graded.');
     }
 
+    final rawSuggestions = json['suggestions'];
+    final suggestions = rawSuggestions is List
+        ? rawSuggestions.whereType<Map>().map((raw) {
+            final suggestion = raw.map(
+              (key, value) => MapEntry('$key', value),
+            );
+            return LegSuggestion.fromJson(suggestion);
+          }).toList()
+        : const <LegSuggestion>[];
+
     return SlipAnalysis(
       bookmaker: bookmaker,
       code: '${json['code'] ?? requestedCode}'.trim().toUpperCase(),
       legs: legs,
-      suggestions: const <LegSuggestion>[],
+      suggestions: suggestions,
       flags: flags,
       overallProbability: overall,
       averageLeg: average,

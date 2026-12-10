@@ -12,6 +12,9 @@
     $freeMarkets = config('plans.free_markets', []);
     $bestLocked = $selectedPrediction && ! $accountHasPremium && ! in_array($selectedPrediction->market->code, $freeMarkets, true);
     $planLimit = $accountMaxSelections ?? config('plans.free_builder_limit', 3);
+    $liveSettled = (int) ($stats['settled'] ?? 0);
+    $backtestSettled = (int) ($stats['backtest_settled'] ?? 0);
+    $showBacktest = $liveSettled === 0 && $backtestSettled > 0;
 @endphp
 
 @section('content')
@@ -26,15 +29,18 @@
                         <span class="{{ $dataMode === 'demo' ? 'text-[#e4c98f]' : 'text-[#c7e2d0]' }}">{{ $dataMode === 'demo' ? 'Sample data' : 'Live data' }}</span>
                     </div>
                     <h1 class="mt-1 font-display text-[26px] font-bold tracking-[-0.03em] text-[#f7f5ee]">Prediction desk</h1>
+                    @if ($sampleFallback ?? false)
+                        <p class="mt-1 text-[9px] font-semibold text-[#e4c98f]">No live fixtures in this view — showing the labelled sample dataset instead.</p>
+                    @endif
                 </div>
                 <div class="flex items-center gap-5">
-                    <div class="hidden sm:block">
-                        <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#9ebbaa]">Accuracy</p>
-                        <p class="mt-0.5 text-lg font-bold tabular text-[#f7f5ee]">{{ $stats['settled'] > 0 ? $stats['accuracy'].'%' : '—' }}</p>
+                    <div class="hidden sm:block" @if ($showBacktest) title="Retrospective model results for finished matches; not live published picks." @endif>
+                        <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#9ebbaa]">{{ $showBacktest ? 'Backtest accuracy' : 'Accuracy' }}</p>
+                        <p class="mt-0.5 text-lg font-bold tabular text-[#f7f5ee]">{{ $liveSettled > 0 ? $stats['accuracy'].'%' : ($showBacktest ? $stats['backtest_accuracy'].'%' : '—') }}</p>
                     </div>
-                    <div class="hidden sm:block">
-                        <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#9ebbaa]">Settled</p>
-                        <p class="mt-0.5 text-lg font-bold tabular text-[#f7f5ee]">{{ number_format($stats['settled']) }}</p>
+                    <div class="hidden sm:block" @if ($showBacktest) title="Retrospective model results for finished matches; not live published picks." @endif>
+                        <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#9ebbaa]">{{ $showBacktest ? 'Backtest settled' : 'Settled' }}</p>
+                        <p class="mt-0.5 text-lg font-bold tabular text-[#f7f5ee]">{{ number_format($liveSettled > 0 ? $liveSettled : ($showBacktest ? $backtestSettled : 0)) }}</p>
                     </div>
                     <a href="{{ route('builder.index') }}" class="inline-flex items-center justify-center rounded-lg bg-[#f7f7f2] px-3.5 py-2 text-[11px] font-semibold text-[#103d2a] transition hover:bg-white">Full builder</a>
                 </div>
@@ -77,21 +83,41 @@
                             $pick = $fixture->bestPrediction();
                             $isSelected = $selectedFixtureId === $fixture->id;
                             $link = route('home', array_merge(request()->except('fixture'), ['fixture' => $fixture->id]));
+                            $pickInSlip = $pick && $slipSelections->contains(fn ($selection) => $selection->id === $pick->id);
+                            $listFixtureInSlip = $slipSelections->contains(fn ($selection) => $selection->fixture_id === $fixture->id);
+                            $pickLocked = $pick && ! $accountHasPremium && ! in_array($pick->market->code, $freeMarkets, true);
                         @endphp
-                        <a href="{{ $link }}" data-ajax="true" @if ($isSelected) data-current="1" @endif class="block border-l-2 px-3 py-2.5 transition {{ $isSelected ? 'border-[#1f7a4d] bg-[#edf4ee]' : 'border-transparent hover:bg-[#f4f7f2]' }}">
+                        <div class="flex items-stretch border-l-2 transition {{ $isSelected ? 'border-[#1f7a4d] bg-[#edf4ee]' : 'border-transparent hover:bg-[#f4f7f2]' }}">
+                        <a href="{{ $link }}" data-ajax="true" @if ($isSelected) data-current="1" @endif class="min-w-0 flex-1 px-3 py-2.5">
                             <div class="flex items-center justify-between gap-2 text-[9px] text-slate-500">
                                 <span class="truncate">{{ $fixture->league->short_name }}</span>
-                                <span class="shrink-0 font-semibold">{{ $fixture->kickoff_at->format('D H:i') }}</span>
+                                <span class="shrink-0 font-semibold">
+                                    @if ($fixture->status->isLive())
+                                        <span class="inline-flex items-center gap-1 text-rose-500"><span class="h-1 w-1 rounded-full bg-rose-500"></span> Live{{ $fixture->minute ? ' '.$fixture->minute."'" : '' }}</span>
+                                    @else
+                                        {{ $fixture->kickoff_at->format('D H:i') }}
+                                    @endif
+                                </span>
                             </div>
                             <div class="mt-1.5 flex items-center justify-between gap-2">
                                 <div class="min-w-0 flex-1 space-y-1">
-                                    <div class="flex items-center gap-1.5">
-                                        <x-team-crest :team="$fixture->homeTeam" size="xs" />
-                                        <span class="truncate text-[11px] font-semibold text-slate-200">{{ $fixture->homeTeam->short_name ?: $fixture->homeTeam->name }}</span>
+                                    <div class="flex items-center justify-between gap-1.5">
+                                        <div class="flex min-w-0 items-center gap-1.5">
+                                            <x-team-crest :team="$fixture->homeTeam" size="xs" />
+                                            <span class="truncate text-[11px] font-semibold text-slate-200">{{ $fixture->homeTeam->short_name ?: $fixture->homeTeam->name }}</span>
+                                        </div>
+                                        @if ($fixture->scoreline() && ($fixture->status->isLive() || $fixture->status->isFinished()))
+                                            <span class="shrink-0 text-[10px] font-bold tabular text-slate-300">{{ $fixture->home_score }}</span>
+                                        @endif
                                     </div>
-                                    <div class="flex items-center gap-1.5">
-                                        <x-team-crest :team="$fixture->awayTeam" size="xs" />
-                                        <span class="truncate text-[11px] font-semibold text-slate-200">{{ $fixture->awayTeam->short_name ?: $fixture->awayTeam->name }}</span>
+                                    <div class="flex items-center justify-between gap-1.5">
+                                        <div class="flex min-w-0 items-center gap-1.5">
+                                            <x-team-crest :team="$fixture->awayTeam" size="xs" />
+                                            <span class="truncate text-[11px] font-semibold text-slate-200">{{ $fixture->awayTeam->short_name ?: $fixture->awayTeam->name }}</span>
+                                        </div>
+                                        @if ($fixture->scoreline() && ($fixture->status->isLive() || $fixture->status->isFinished()))
+                                            <span class="shrink-0 text-[10px] font-bold tabular text-slate-300">{{ $fixture->away_score }}</span>
+                                        @endif
                                     </div>
                                 </div>
                                 <div class="shrink-0 text-right">
@@ -104,6 +130,27 @@
                                 </div>
                             </div>
                         </a>
+                        @if ($pick && $fixture->isPredictionOpen())
+                            <div class="flex shrink-0 items-center pr-2">
+                                @if ($pickInSlip || $listFixtureInSlip)
+                                    <span class="grid h-7 w-7 place-items-center rounded-md border border-[#cfe0d4] bg-[#f5faf6] text-[#1d7047]" title="Already in your builder" aria-label="Already in your builder">
+                                        <i data-lucide="check" class="h-3 w-3"></i>
+                                    </span>
+                                @elseif ($pickLocked)
+                                    <a href="{{ route('pricing') }}" class="grid h-7 w-7 place-items-center rounded-md border border-[#d9ded7] bg-[#f7f7f2] text-[#1d7047]" title="Unlock this market with Pro" aria-label="Unlock this market with Pro">
+                                        <i data-lucide="lock" class="h-3 w-3"></i>
+                                    </a>
+                                @else
+                                    <form method="POST" action="{{ route('builder.add', $pick) }}" data-ajax="true">
+                                        @csrf
+                                        <button type="submit" class="grid h-7 w-7 place-items-center rounded-md border border-[#cfe0d4] bg-[#f5faf6] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $pick->outcome_label }} to builder" aria-label="Add {{ $pick->outcome_label }} to builder">
+                                            <i data-lucide="plus" class="h-3 w-3"></i>
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
+                        @endif
+                        </div>
                     @empty
                         <div class="p-6 text-center">
                             <i data-lucide="search" class="mx-auto h-5 w-5 text-slate-500"></i>
@@ -137,9 +184,9 @@
                                 <p class="truncate text-[13px] font-bold text-slate-200">{{ $selected->homeTeam->short_name ?: $selected->homeTeam->name }}</p>
                             </div>
                             <div class="text-center">
-                                @if ($selected->scoreline())
+                                @if ($selected->scoreline() && ($selected->status->isLive() || $selected->status->isFinished()))
                                     <p class="font-display text-xl font-bold tabular text-slate-200">{{ $selected->scoreline() }}</p>
-                                    <p class="text-[8px] font-bold uppercase tracking-[0.08em] text-slate-500">Full time</p>
+                                    <p class="text-[8px] font-bold uppercase tracking-[0.08em] {{ $selected->status->isLive() ? 'text-rose-500' : 'text-slate-500' }}">{{ $selected->status->label() }}</p>
                                 @else
                                     <p class="text-[11px] font-bold tabular text-slate-400">{{ $selected->kickoff_at->format('H:i') }}</p>
                                     <p class="text-[8px] uppercase tracking-[0.08em] text-slate-500">Kick-off</p>

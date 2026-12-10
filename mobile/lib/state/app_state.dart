@@ -776,6 +776,8 @@ class AppState extends ChangeNotifier {
       }
       suggestions.add(
         LegSuggestion(
+          fixture: view.fixture,
+          prediction: best,
           fixtureLabel: leg.fixtureLabel,
           marketName: best.marketName,
           outcomeLabel: best.outcomeLabel,
@@ -784,6 +786,9 @@ class AppState extends ChangeNotifier {
           isCurrent:
               best.marketName == leg.marketName &&
               best.outcomeLabel == leg.outcomeLabel,
+          canAdd:
+              view.fixture.status == FixtureStatus.scheduled &&
+              view.fixture.kickoff.isAfter(DateTime.now()),
         ),
       );
     }

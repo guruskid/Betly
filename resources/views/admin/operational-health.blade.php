@@ -14,6 +14,7 @@
             'Cache' => $health['cache']['ok'] ? 'Connected · '.$health['cache']['store'] : 'Unavailable',
             'AI engine' => ($health['ai_engine']['available'] ?? false) ? 'Available' : 'Unavailable',
             'Football provider' => ($health['football_provider']['configured'] ? 'Configured' : 'Demo mode').' · '.$health['football_provider']['provider'],
+            'SportAPI lineups' => ($health['sportapi']['configured'] ? 'Configured' : 'Not configured').' · '.number_format($health['sportapi']['fixtures_with_lineups']).' fixtures',
         ];
     @endphp
 
@@ -44,6 +45,7 @@
             <h3 class="font-display text-base font-bold text-white">Provider activity</h3>
             <div class="mt-4 space-y-3 text-xs">
                 <div><span class="text-slate-500">Latest fixture sync</span><p class="mt-1 text-slate-200">{{ $health['latest_sync']['fixture_at'] ? \Illuminate\Support\Carbon::parse($health['latest_sync']['fixture_at'])->format('d M Y, H:i:s') : 'No sync recorded' }}</p></div>
+                <div><span class="text-slate-500">Latest SportAPI sync</span><p class="mt-1 text-slate-200">{{ $health['sportapi']['last_sync_at'] ? \Illuminate\Support\Carbon::parse($health['sportapi']['last_sync_at'])->format('d M Y, H:i:s') : 'No sync recorded' }}</p><p class="mt-1 text-[10px] text-slate-500">{{ number_format($health['sportapi']['lineup_rows']) }} lineup rows stored</p></div>
                 @if ($log = $health['latest_sync']['api_log'])
                     <div><span class="text-slate-500">Latest API call</span><p class="mt-1 text-slate-200">{{ $log->provider }} · {{ $log->endpoint }}</p><p class="mt-1 text-[10px] {{ $log->success ? 'text-emerald-300' : 'text-rose-300' }}">{{ $log->status_code ?? 'ERR' }} · {{ $log->duration_ms }}ms</p></div>
                 @else

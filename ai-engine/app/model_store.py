@@ -97,6 +97,11 @@ def _poisson_baseline_probabilities(matches: list[TrainingMatch]) -> np.ndarray:
     return np.asarray(probabilities, dtype=float)
 
 
+def _multiclass_brier(actual: np.ndarray, probabilities: np.ndarray) -> float:
+    observed = np.eye(3, dtype=float)[actual]
+    return float(np.mean(np.sum((probabilities - observed) ** 2, axis=1)))
+
+
 def backtest_model(request: BacktestRequest) -> dict[str, object]:
     """Walk-forward evaluation: train on the past, test on the next block.
 
@@ -121,6 +126,8 @@ def backtest_model(request: BacktestRequest) -> dict[str, object]:
         "poisson_log_loss": 0.0,
         "goals_mae": 0.0,
         "poisson_goals_mae": 0.0,
+        "brier_score": 0.0,
+        "poisson_brier_score": 0.0,
     }
     total_test = 0
 
@@ -174,6 +181,8 @@ def backtest_model(request: BacktestRequest) -> dict[str, object]:
             )
             / 2
         )
+        ml_brier = _multiclass_brier(y_out_test, ml_probabilities)
+        baseline_brier = _multiclass_brier(y_out_test, baseline_probabilities)
 
         folds.append(
             BacktestFold(
@@ -185,6 +194,8 @@ def backtest_model(request: BacktestRequest) -> dict[str, object]:
                 poisson_log_loss=round(baseline_log_loss, 4),
                 goals_mae=round(ml_mae, 4),
                 poisson_goals_mae=round(baseline_mae, 4),
+                brier_score=round(ml_brier, 4),
+                poisson_brier_score=round(baseline_brier, 4),
             )
         )
         weighted["outcome_accuracy"] += accuracy * len(test)
@@ -192,6 +203,8 @@ def backtest_model(request: BacktestRequest) -> dict[str, object]:
         weighted["poisson_log_loss"] += baseline_log_loss * len(test)
         weighted["goals_mae"] += ml_mae * len(test)
         weighted["poisson_goals_mae"] += baseline_mae * len(test)
+        weighted["brier_score"] += ml_brier * len(test)
+        weighted["poisson_brier_score"] += baseline_brier * len(test)
         total_test += len(test)
 
     if not folds or total_test == 0:
@@ -260,9 +273,34 @@ def train_model(request: TrainRequest) -> dict[str, object]:
     baseline_mae = float(
         (mean_absolute_error(y_home_valid, baseline_goal_predictions[:, 0]) + mean_absolute_error(y_away_valid, baseline_goal_predictions[:, 1])) / 2
     )
+    ml_brier = _multiclass_brier(y_out_valid, ml_probabilities)
+    baseline_brier = _multiclass_brier(y_out_valid, baseline_probabilities)
 
     outcome_weight = _blend_weight(baseline_log_loss, ml_log_loss)
     goals_weight = _blend_weight(baseline_mae, ml_mae)
+
+    # A single tail split is noisy. When there is enough history, derive the
+    # production blend from a 3-fold walk-forward test instead. The ML layer is
+    # only allowed to contribute when it improves across time, not one lucky run.
+    walk_forward_metrics: dict[str, float] = {}
+    if len(matches) >= 90:
+        walk_forward = backtest_model(BacktestRequest(matches=matches, folds=3))
+        aggregate = walk_forward["aggregate"]
+        outcome_weight = _blend_weight(
+            float(aggregate["poisson_log_loss"]),
+            float(aggregate["outcome_log_loss"]),
+        )
+        goals_weight = _blend_weight(
+            float(aggregate["poisson_goals_mae"]),
+            float(aggregate["goals_mae"]),
+        )
+        walk_forward_metrics = {
+            "walk_forward_test_samples": int(aggregate["test_samples"]),
+            "walk_forward_outcome_log_loss": float(aggregate["outcome_log_loss"]),
+            "walk_forward_poisson_log_loss": float(aggregate["poisson_log_loss"]),
+            "walk_forward_goals_mae": float(aggregate["goals_mae"]),
+            "walk_forward_poisson_goals_mae": float(aggregate["poisson_goals_mae"]),
+        }
 
     # Refit on the complete available history for production inference.
     classifier.fit(x, y_outcome)
@@ -276,8 +314,11 @@ def train_model(request: TrainRequest) -> dict[str, object]:
         "poisson_log_loss": round(baseline_log_loss, 4),
         "goals_mae": round(ml_mae, 4),
         "poisson_goals_mae": round(baseline_mae, 4),
+        "brier_score": round(ml_brier, 4),
+        "poisson_brier_score": round(baseline_brier, 4),
         "outcome_blend_weight": round(outcome_weight, 4),
         "goals_blend_weight": round(goals_weight, 4),
+        **{key: round(value, 4) for key, value in walk_forward_metrics.items()},
     }
 
     bundle: dict[str, object] = {
@@ -286,7 +327,7 @@ def train_model(request: TrainRequest) -> dict[str, object]:
         "samples": len(matches),
         "feature_names": FEATURE_NAMES,
         "feature_count": len(FEATURE_NAMES),
-        "schema_version": 1,
+        "schema_version": 2,
         "classifier": classifier,
         "home_regressor": home_regressor,
         "away_regressor": away_regressor,
@@ -370,7 +411,10 @@ def _blend_weight(baseline_error: float, model_error: float) -> float:
     return float(np.clip(improvement * 2.0, 0.0, 0.65))
 
 
-def predict_with_bundle(features: FixtureFeatures, bundle: dict[str, object] | None) -> tuple[float, float, np.ndarray, str]:
+def predict_with_bundle(
+    features: FixtureFeatures,
+    bundle: dict[str, object] | None,
+) -> tuple[float, float, np.ndarray, str, bool]:
     statistical = build_goal_model(features)
     if bundle is None:
         return (
@@ -378,11 +422,12 @@ def predict_with_bundle(features: FixtureFeatures, bundle: dict[str, object] | N
             statistical.expected_away,
             np.asarray([statistical.home_probability, statistical.draw_probability, statistical.away_probability]),
             f"betly-poisson-{get_settings().version}",
+            False,
         )
 
     try:
         expected_features = bundle.get("feature_names")
-        if isinstance(expected_features, list) and len(expected_features) != len(FEATURE_NAMES):
+        if not isinstance(expected_features, list) or expected_features != FEATURE_NAMES:
             raise ValueError("Model feature schema does not match this engine version.")
 
         vector = feature_vector(features).reshape(1, -1)
@@ -397,7 +442,8 @@ def predict_with_bundle(features: FixtureFeatures, bundle: dict[str, object] | N
             statistical.expected_home,
             statistical.expected_away,
             np.asarray([statistical.home_probability, statistical.draw_probability, statistical.away_probability]),
-            str(bundle.get("version", "betly-poisson")),
+            f"betly-poisson-{get_settings().version}",
+            False,
         )
 
     goals_weight = float(bundle.get("goals_weight", 0.0))
@@ -410,4 +456,10 @@ def predict_with_bundle(features: FixtureFeatures, bundle: dict[str, object] | N
     blended_outcomes = np.clip(blended_outcomes, 1e-6, 1)
     blended_outcomes = blended_outcomes / blended_outcomes.sum()
 
-    return expected_home, expected_away, blended_outcomes, str(bundle.get("version", "betly-poisson"))
+    return (
+        expected_home,
+        expected_away,
+        blended_outcomes,
+        str(bundle.get("version", "betly-poisson")),
+        outcome_weight > 0 or goals_weight > 0,
+    )

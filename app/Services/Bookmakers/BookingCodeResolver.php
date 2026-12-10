@@ -7,6 +7,7 @@ use App\Models\BookmakerBookingCode;
 use App\Models\BookmakerIntegration;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -176,13 +177,48 @@ class BookingCodeResolver
             $headers = array_merge($headers, array_map('strval', $customHeaders));
         }
 
-        try {
-            $response = Http::withHeaders($headers)
-                ->connectTimeout(5)
-                // BetKing's lookup regularly takes 10s+ from outside Nigeria.
-                ->timeout(20)
-                ->get($url);
+        $isBetKing = $integration->slug === 'betking';
+        $timeout = (int) ($integration->configuration['lookup_timeout'] ?? ($isBetKing ? 30 : 20));
+        $connectTimeout = $isBetKing ? 10 : 5;
+        $attempts = $isBetKing ? 2 : 1;
 
+        $response = null;
+        $lastError = null;
+
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            try {
+                $response = Http::withHeaders($headers)
+                    ->connectTimeout($connectTimeout)
+                    // BetKing's public lookup regularly takes 10s+ from
+                    // outside Nigeria, so a single short timeout is unreliable.
+                    ->timeout($timeout)
+                    ->get($url);
+                break;
+            } catch (Throwable $exception) {
+                $lastError = $exception;
+                $response = null;
+
+                if ($attempt < $attempts) {
+                    usleep(250_000);
+                }
+            }
+        }
+
+        if ($response === null) {
+            Log::warning('Bookmaker lookup did not respond', [
+                'bookmaker' => $integration->slug,
+                'code' => $code,
+                'timeout' => $timeout,
+                'attempts' => $attempts,
+                'error' => $lastError?->getMessage(),
+            ]);
+
+            $this->lookupFailure = 'Their lookup did not respond in time. Try again in a moment.';
+
+            return [];
+        }
+
+        try {
             if (! $response->successful()) {
                 $this->lookupFailure = 'Their lookup returned HTTP '.$response->status().'.';
 
@@ -206,7 +242,13 @@ class BookingCodeResolver
             }
 
             return $selections;
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
+            Log::warning('Bookmaker lookup payload failed', [
+                'bookmaker' => $integration->slug,
+                'code' => $code,
+                'error' => $exception->getMessage(),
+            ]);
+
             $this->lookupFailure = 'Their lookup did not respond in time.';
 
             return [];

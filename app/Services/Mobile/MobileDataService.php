@@ -108,6 +108,99 @@ class MobileDataService
     }
 
     /**
+     * Build the analyzer's "model's pick for each game" list for mobile.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<int, array<string, mixed>>
+     */
+    public function analyzerSuggestions(array $rows, ?User $user): array
+    {
+        $fixtureIds = collect($rows)
+            ->pluck('fixture_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($fixtureIds->isEmpty()) {
+            return [];
+        }
+
+        $allowedMarkets = [
+            'match_result',
+            'double_chance',
+            'draw_no_bet',
+            'btts',
+            'over_under_1_5',
+            'over_under_2_5',
+            'over_under_3_5',
+        ];
+
+        $predictions = Prediction::query()
+            ->whereIn('fixture_id', $fixtureIds)
+            ->whereHas('market', fn ($query) => $query
+                ->whereIn('code', $allowedMarkets)
+                ->where('is_active', true))
+            ->with(['market', 'fixture.homeTeam', 'fixture.awayTeam', 'fixture.league'])
+            ->get()
+            ->groupBy('fixture_id');
+
+        $suggestions = [];
+        $seen = [];
+
+        foreach ($rows as $row) {
+            $fixtureId = $row['fixture_id'] ?? null;
+
+            if ($fixtureId === null || isset($seen[$fixtureId])) {
+                continue;
+            }
+
+            $seen[$fixtureId] = true;
+            $group = $predictions->get($fixtureId);
+
+            if (! $group || $group->isEmpty()) {
+                continue;
+            }
+
+            /** @var Prediction $best */
+            $best = $group->sortByDesc(fn (Prediction $prediction): float => (float) $prediction->probability)->first();
+
+            if (! $this->canAccess($best, $user) || ! $best->fixture) {
+                continue;
+            }
+
+            $currentProbability = isset($row['probability']) && is_numeric($row['probability'])
+                ? (float) $row['probability']
+                : null;
+
+            $suggestions[] = [
+                'fixture' => $this->fixture($best->fixture, $user),
+                'prediction' => $this->prediction($best),
+                'prediction_id' => $best->id,
+                'fixture_id' => $best->fixture_id,
+                'market_code' => $best->market->code,
+                'market_name' => $best->market->name,
+                'outcome_label' => $best->outcome_label,
+                'probability' => round((float) $best->probability, 1),
+                'fair_odds' => $best->fairOdds(),
+                'current_probability' => $currentProbability !== null ? round($currentProbability, 1) : null,
+                'is_current' => $row['market_code'] === $best->market->code
+                    && ($row['outcome_code'] ?? null) === $best->outcome_code,
+                'can_add' => $best->fixture->isPredictionOpen(),
+            ];
+        }
+
+        usort($suggestions, function (array $a, array $b): int {
+            if ($a['is_current'] !== $b['is_current']) {
+                return $a['is_current'] ? 1 : -1;
+            }
+
+            return $b['probability'] <=> $a['probability'];
+        });
+
+        return $suggestions;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function prediction(Prediction $prediction): array
@@ -146,6 +239,7 @@ class MobileDataService
 
         $query = PredictionHistory::query()
             ->with('prediction.market')
+            ->where('is_backtest', false)
             ->latest('kickoff_at')
             ->limit(max(1, min($limit, 200)));
 
@@ -192,6 +286,7 @@ class MobileDataService
     public function stats(): array
     {
         $histories = PredictionHistory::query()
+            ->where('is_backtest', false)
             ->orderByDesc('settled_at')
             ->orderByDesc('id')
             ->get();

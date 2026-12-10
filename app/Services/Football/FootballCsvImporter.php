@@ -5,6 +5,7 @@ namespace App\Services\Football;
 use App\Enums\FixtureStatus;
 use App\Models\Fixture;
 use App\Models\League;
+use App\Models\MatchStatistic;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -118,36 +119,48 @@ class FootballCsvImporter
 
             $providerId = 'csv:'.$division.':'.$season.':'.$date.'__'.Str::slug($homeName).'__'.Str::slug($awayName);
 
-            $fixture = Fixture::updateOrCreate(
-                ['provider_id' => $providerId],
-                [
-                    'league_id' => $league->id,
-                    'home_team_id' => $home->id,
-                    'away_team_id' => $away->id,
-                    'kickoff_at' => $kickoff,
-                    'status' => FixtureStatus::Finished,
-                    'home_score' => (int) $homeGoals,
-                    'away_score' => (int) $awayGoals,
-                    'ht_home_score' => is_numeric($data['HTHG'] ?? '') ? (int) $data['HTHG'] : null,
-                    'ht_away_score' => is_numeric($data['HTAG'] ?? '') ? (int) $data['HTAG'] : null,
-                    'season' => $season,
-                    'is_featured' => false,
-                    'last_synced_at' => now(),
-                    'external_payload' => [
-                        'source' => 'football-data.co.uk',
-                        'division' => $division,
-                        'odds' => array_filter([
-                            'home' => $this->numeric($data['AvgH'] ?? $data['B365H'] ?? null),
-                            'draw' => $this->numeric($data['AvgD'] ?? $data['B365D'] ?? null),
-                            'away' => $this->numeric($data['AvgA'] ?? $data['B365A'] ?? null),
-                            'over_2_5' => $this->numeric($data['Avg>2.5'] ?? $data['B365>2.5'] ?? null),
-                            'under_2_5' => $this->numeric($data['Avg<2.5'] ?? $data['B365<2.5'] ?? null),
-                        ], fn (mixed $value): bool => $value !== null),
-                    ],
-                ],
-            );
+            // Prefer an existing provider fixture for the same meeting. This
+            // enriches live/finished provider rows with historical odds and
+            // statistics instead of creating a duplicate for the same match.
+            $fixture = Fixture::query()
+                ->where('league_id', $league->id)
+                ->where('home_team_id', $home->id)
+                ->where('away_team_id', $away->id)
+                ->whereBetween('kickoff_at', [$kickoff->copy()->subDay(), $kickoff->copy()->addDay()])
+                ->first();
 
-            $fixture->wasRecentlyCreated ? $imported++ : $updated++;
+            $isNew = $fixture === null;
+            $fixture ??= new Fixture(['provider_id' => $providerId]);
+            $existingPayload = $fixture->external_payload ?? [];
+
+            $fixture->fill([
+                'league_id' => $league->id,
+                'home_team_id' => $home->id,
+                'away_team_id' => $away->id,
+                'kickoff_at' => $kickoff,
+                'status' => FixtureStatus::Finished,
+                'home_score' => (int) $homeGoals,
+                'away_score' => (int) $awayGoals,
+                'ht_home_score' => is_numeric($data['HTHG'] ?? '') ? (int) $data['HTHG'] : null,
+                'ht_away_score' => is_numeric($data['HTAG'] ?? '') ? (int) $data['HTAG'] : null,
+                'season' => $season,
+                'is_featured' => false,
+                'last_synced_at' => now(),
+                'external_payload' => array_merge($existingPayload, [
+                    'source' => 'football-data.co.uk',
+                    'division' => $division,
+                    'odds' => array_filter([
+                        'home' => $this->numeric($data['AvgH'] ?? $data['B365H'] ?? null),
+                        'draw' => $this->numeric($data['AvgD'] ?? $data['B365D'] ?? null),
+                        'away' => $this->numeric($data['AvgA'] ?? $data['B365A'] ?? null),
+                        'over_2_5' => $this->numeric($data['Avg>2.5'] ?? $data['B365>2.5'] ?? null),
+                        'under_2_5' => $this->numeric($data['Avg<2.5'] ?? $data['B365<2.5'] ?? null),
+                    ], fn (mixed $value): bool => $value !== null),
+                ]),
+            ])->save();
+
+            $this->storeStatistics($fixture, $home->id, $away->id, $data);
+            $isNew ? $imported++ : $updated++;
         }
 
         fclose($stream);
@@ -178,6 +191,36 @@ class FootballCsvImporter
             'is_active' => true,
             'priority' => 10,
         ]);
+    }
+
+    /**
+     * Persist the richer CSV match statistics so training can use xG, shots,
+     * corners and cards instead of goals alone.
+     *
+     * @param  array<string, string>  $data
+     */
+    private function storeStatistics(Fixture $fixture, int $homeId, int $awayId, array $data): void
+    {
+        $rows = [
+            [$homeId, true, 'HxG', 'HS', 'HST', 'HC', 'HY', 'HR', 'HF'],
+            [$awayId, false, 'AxG', 'AS', 'AST', 'AC', 'AY', 'AR', 'AF'],
+        ];
+
+        foreach ($rows as [$teamId, $isHome, $xgKey, $shotsKey, $onTargetKey, $cornersKey, $yellowKey, $redKey, $foulsKey]) {
+            MatchStatistic::updateOrCreate(
+                ['fixture_id' => $fixture->id, 'team_id' => $teamId],
+                [
+                    'is_home' => $isHome,
+                    'xg' => $this->numeric($data[$xgKey] ?? null),
+                    'shots' => is_numeric($data[$shotsKey] ?? null) ? (int) $data[$shotsKey] : null,
+                    'shots_on_target' => is_numeric($data[$onTargetKey] ?? null) ? (int) $data[$onTargetKey] : null,
+                    'corners' => is_numeric($data[$cornersKey] ?? null) ? (int) $data[$cornersKey] : null,
+                    'yellow_cards' => is_numeric($data[$yellowKey] ?? null) ? (int) $data[$yellowKey] : null,
+                    'red_cards' => is_numeric($data[$redKey] ?? null) ? (int) $data[$redKey] : null,
+                    'fouls' => is_numeric($data[$foulsKey] ?? null) ? (int) $data[$foulsKey] : null,
+                ],
+            );
+        }
     }
 
     private function parseDate(string $value): ?string

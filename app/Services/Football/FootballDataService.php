@@ -141,7 +141,12 @@ class FootballDataService
                 'is_featured' => $league->priority <= 4,
                 'is_demo' => false,
                 'last_synced_at' => now(),
-                'external_payload' => $row['raw'] ?? null,
+                // A provider sync must not wipe enrichment added elsewhere
+                // (Bet9ja odds, lineup snapshots, stats markers, injuries).
+                'external_payload' => array_merge(
+                    is_array($fixture->external_payload) ? $fixture->external_payload : [],
+                    is_array($row['raw'] ?? null) ? $row['raw'] : [],
+                ),
             ])->save();
 
             if ($status === FixtureStatus::Finished && $fixture->home_score !== null && $fixture->away_score !== null) {
@@ -156,8 +161,12 @@ class FootballDataService
     {
         $fixture = Fixture::query()->where('provider_id', $providerId)->first();
 
-        if ($fixture || $this->provider->name() !== 'thesportsdb') {
+        if ($fixture) {
             return $fixture;
+        }
+
+        if (! in_array($this->provider->name(), ['thesportsdb', 'sportapi'], true)) {
+            return null;
         }
 
         // Imported datasets use provider-specific IDs. Match the same meeting
@@ -178,7 +187,7 @@ class FootballDataService
      */
     private function persistLeague(array $data): League
     {
-        $usesNames = $this->provider->name() === 'thesportsdb';
+        $usesNames = in_array($this->provider->name(), ['thesportsdb', 'sportapi'], true);
         $priority = $this->leaguePriority((string) ($data['provider_id'] ?? ''));
 
         $league = $usesNames
@@ -255,7 +264,7 @@ class FootballDataService
      */
     private function persistTeam(array $data, ?string $country): Team
     {
-        if ($this->provider->name() === 'thesportsdb') {
+        if (in_array($this->provider->name(), ['thesportsdb', 'sportapi'], true)) {
             return $this->teams->resolve($data['name'], $country, $data['logo'] ?? null);
         }
 

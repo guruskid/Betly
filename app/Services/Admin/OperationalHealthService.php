@@ -6,9 +6,11 @@ use App\Enums\FixtureStatus;
 use App\Enums\PredictionStatus;
 use App\Models\AuditLog;
 use App\Models\Fixture;
+use App\Models\FixtureLineup;
 use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\SportsApiLog;
+use App\Models\SystemSetting;
 use App\Services\Football\FootballDataService;
 use App\Services\Prediction\PredictionService;
 use Illuminate\Support\Facades\Cache;
@@ -37,6 +39,12 @@ class OperationalHealthService
                 'provider' => $this->football->provider()->name(),
                 'configured' => $this->football->isConfigured(),
                 'mode' => $this->football->mode(),
+            ],
+            'sportapi' => [
+                'configured' => filled(config('football.sportapi_key')),
+                'lineup_rows' => FixtureLineup::query()->count(),
+                'fixtures_with_lineups' => FixtureLineup::query()->distinct()->count('fixture_id'),
+                'last_sync_at' => SystemSetting::get('football.sportapi_last_sync_at'),
             ],
             'latest_sync' => [
                 'fixture_at' => Fixture::query()->max('last_synced_at'),

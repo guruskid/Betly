@@ -3,6 +3,7 @@
 use App\Jobs\GeneratePredictionsJob;
 use App\Jobs\SettlePredictionsJob;
 use App\Jobs\SyncFootballDataJob;
+use App\Jobs\SyncLiveScoresJob;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -11,8 +12,14 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+Schedule::job(new SyncLiveScoresJob)
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('live-score-sync');
+
 Schedule::job(new SyncFootballDataJob)
-    ->everyFifteenMinutes()
+    ->hourly()
     ->withoutOverlapping()
     ->onOneServer()
     ->name('football-sync');
@@ -28,6 +35,35 @@ Schedule::command('betly:expire-booking-codes')
     ->withoutOverlapping()
     ->onOneServer()
     ->name('booking-code-expiry');
+
+Schedule::command('betly:sync-market-odds --days=7 --limit=120')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('market-odds-sync');
+
+$sportApiConfigured = fn (): bool => filled(config('football.sportapi_key'));
+
+Schedule::command('betly:sync-sportapi --lineups --days=1 --window=120 --limit=30')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->when($sportApiConfigured)
+    ->name('sportapi-lineups');
+
+Schedule::command('betly:sync-sportapi --stats --finished-days=2 --limit=30')
+    ->everyThreeHours()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->when($sportApiConfigured)
+    ->name('sportapi-statistics');
+
+Schedule::command('betly:sync-sportapi --backfill-lineups --history-days=14 --limit=60')
+    ->dailyAt('04:15')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->when($sportApiConfigured)
+    ->name('sportapi-lineup-backfill');
 
 Schedule::command('betly:delete-past-slips')
     ->everyTenMinutes()
@@ -56,6 +92,12 @@ Schedule::command('notifications:send-daily-prediction-digest')
     ->withoutOverlapping()
     ->onOneServer()
     ->name('daily-prediction-digest');
+
+Schedule::command('betly:prune-sports-logs --days=30')
+    ->dailyAt('03:30')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('sports-log-pruning');
 
 Schedule::command('betly:reconcile-reliability --apply')
     ->dailyAt('03:00')

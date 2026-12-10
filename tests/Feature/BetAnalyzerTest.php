@@ -84,6 +84,43 @@ class BetAnalyzerTest extends TestCase
             ->assertSee('lookup');
     }
 
+    public function test_analyzer_suggestion_can_be_added_to_the_builder(): void
+    {
+        $market = PredictionMarket::factory()->create(['name' => 'Match Result', 'code' => 'match_result', 'is_active' => true]);
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_label' => 'Home Win',
+            'probability' => 70,
+        ]);
+
+        $bookmaker = $this->bookmaker();
+        $bookmaker->update(['configuration' => [
+            'lookup_url' => 'https://lookup.test/slips/{code}',
+            'lookup_selections_path' => 'data.selections',
+        ]]);
+
+        Http::fake([
+            'lookup.test/*' => Http::response([
+                'data' => [
+                    'selections' => [[
+                        'home' => $fixture->homeTeam->name,
+                        'away' => $fixture->awayTeam->name,
+                        'market' => 'Match Result',
+                        'outcome' => 'Home Win',
+                    ]],
+                ],
+            ]),
+        ]);
+
+        $this->post('/analyzer', ['code' => 'CONFIG1', 'bookmaker' => $bookmaker->slug])
+            ->assertOk()
+            ->assertSee('pick for each game')
+            ->assertSee(route('builder.add', $prediction), false)
+            ->assertSee('to builder');
+    }
+
     public function test_analyzer_parses_pasted_slip_text_without_manual_leg_entry(): void
     {
         $market = PredictionMarket::factory()->create(['name' => 'Match Result', 'code' => 'match_result', 'is_active' => true]);
@@ -497,6 +534,69 @@ class BetAnalyzerTest extends TestCase
             ->assertSee('Fair odds')
             ->assertSee('Your leg')
             ->assertSee('Solid');
+    }
+
+    public function test_mobile_analyzer_returns_an_addable_suggestion(): void
+    {
+        $resultMarket = PredictionMarket::factory()->create([
+            'name' => 'Match Result',
+            'code' => 'match_result',
+            'is_active' => true,
+        ]);
+        $doubleChance = PredictionMarket::factory()->create([
+            'name' => 'Double Chance',
+            'code' => 'double_chance',
+            'is_active' => true,
+        ]);
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $resultMarket->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 55,
+        ]);
+        $suggestion = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $doubleChance->id,
+            'outcome_code' => 'home_or_draw',
+            'outcome_label' => 'Home or Draw',
+            'probability' => 72,
+        ]);
+
+        $bookmaker = $this->bookmaker();
+        $bookmaker->update(['configuration' => [
+            'lookup_url' => 'https://lookup.test/slips/{code}',
+            'lookup_selections_path' => 'data.selections',
+        ]]);
+
+        Http::fake([
+            'lookup.test/*' => Http::response([
+                'data' => [
+                    'selections' => [[
+                        'home' => $fixture->homeTeam->name,
+                        'away' => $fixture->awayTeam->name,
+                        'market' => 'Match Result',
+                        'outcome' => 'Home Win',
+                    ]],
+                ],
+            ]),
+        ]);
+
+        $response = $this->postJson('/api/v1/mobile/analyzer', [
+            'code' => 'PICK1',
+            'bookmaker' => $bookmaker->slug,
+        ]);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('data.suggestions.0.prediction_id', $suggestion->id)
+            ->assertJsonPath('data.suggestions.0.can_add', true)
+            ->assertJsonPath('data.suggestions.0.outcome_label', 'Home or Draw')
+            ->assertJsonPath('data.suggestions.0.prediction.id', $suggestion->id)
+            ->assertJsonPath('data.suggestions.0.fixture.id', $fixture->id);
     }
 
     public function test_analyzer_shows_a_partial_model_combo_when_some_legs_are_unmatched(): void

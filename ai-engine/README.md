@@ -9,6 +9,8 @@ team form + goals + home/away splits + xG + standings + H2H + availability
 goal difference + clean sheets + failed to score + over 2.5/BTTS rates
 venue points-per-game + win rates + league scoring/draw/BTTS rates
 position, PPG, rest, injury and goal-difference gaps
+closing-market implied 1X2 probabilities + overround (when odds exist)
+confirmed lineups: starters, rotation vs previous XI, key-player continuity
         │
         ▼
 league-baseline shrinkage ──▶ attack & defence multipliers
@@ -37,15 +39,49 @@ validation gate: blend only when log loss / MAE improves
 
 The model remains **experimental** until the calibration sample reaches `AI_MIN_TRAINING_SAMPLES` and the dataset is not marked as demo data. This is explicit in both the API response and the Laravel UI.
 
-The current production artifact was trained on **1,255 real matches** with regularised XGBoost hyperparameters. Walk-forward backtesting now beats the Poisson baseline:
+The current production artifact was trained on **1,438 real matches** with regularised XGBoost hyperparameters. A four-fold walk-forward backtest beats the Poisson baseline on 1X2:
 
 | Metric | ML | Poisson |
 |---|---:|---:|
-| Outcome accuracy | 50.72% | — |
-| Outcome log loss | 1.0121 | 1.0295 |
-| Goal MAE | 1.0304 | 1.0340 |
+| Outcome accuracy | 50.63% | — |
+| Outcome log loss | 1.0094 | 1.0243 |
+| Goal MAE | 1.0137 | 1.0112 |
+
+Production blending uses walk-forward weights, not a single tail split: ML currently contributes to 1X2 only. Goal predictions remain on the Poisson model because the ML regressors do not beat it consistently.
 
 The blend weights remain deliberately small and are only applied when the out-of-sample validation gate improves on the Poisson model.
+
+Live upcoming fixtures are enriched with current Bet9ja 1X2 and over/under odds before prediction generation:
+
+```bash
+php artisan betly:sync-market-odds --days=7 --limit=120
+php artisan betly:generate-predictions --limit=50
+```
+
+The command runs every 30 minutes in the scheduler. If a fixture has no listed odds, the market features are explicitly flagged unavailable and fall back to neutral values instead of failing.
+
+SportAPI is also the primary live fixture/scores provider when
+`FOOTBALL_PROVIDER=sportapi`, so today's matches across its competitions appear
+on the desk and stay updated through the live-score schedule. Lineups and
+confirmed availability are provided by the same key:
+
+```bash
+php artisan betly:sync-sportapi --lineups --days=1 --window=120
+php artisan betly:sync-sportapi --stats --finished-days=2
+php artisan betly:sync-sportapi --backfill-lineups --history-days=14
+```
+
+The lineups command runs every 30 minutes for fixtures within two hours of kick-off, statistics are collected every three hours, and finished lineups are backfilled once a day so the training set accumulates confirmed XIs. Each fixture is only re-fetched when its previous attempt failed, which keeps the free API budget workable. An outage or missing key leaves `lineup_available` false while the rest of the model keeps working.
+
+Features from a confirmed XI:
+
+- `lineup_available`
+- `starters`
+- `previous_starter_continuity`
+- `previous_starter_changes`
+- `key_starter_continuity` (top five previous-minutes starters)
+
+Lineup information is published before kick-off, so it is not leakage. When no lineup is available the engine uses neutral priors and the availability flag stays at zero.
 
 ## Run
 

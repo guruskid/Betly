@@ -3,11 +3,17 @@
 @section('title', 'My dashboard')
 
 @section('dashboard')
+    @php
+        $platformLiveSettled = (int) ($platform['settled'] ?? 0);
+        $platformBacktestSettled = (int) ($platform['backtest_settled'] ?? 0);
+        $showPlatformBacktest = $platformLiveSettled === 0 && $platformBacktestSettled > 0;
+    @endphp
+
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-stat-card label="Saved predictions" :value="number_format($saved->count())" icon="bookmark" :note="$saved->count() > 0 ? 'Latest saved picks below' : 'Save picks from any analysis'" />
         <x-stat-card label="Builder selections" :value="$builderCount" icon="layers" tone="sky" note="One market per match" />
         <x-stat-card label="My slip accuracy" :value="$personal['total'] > 0 ? $personal['accuracy'] : '—'" :suffix="$personal['total'] > 0 ? '%' : ''" icon="gauge" tone="amber" :note="$personal['total'] > 0 ? $personal['wins'].' won of '.$personal['total'].' settled saved picks' : 'Settles as saved picks complete'" />
-        <x-stat-card label="Platform accuracy" :value="$platform['settled'] > 0 ? $platform['accuracy'] : '—'" :suffix="$platform['settled'] > 0 ? '%' : ''" icon="activity" tone="slate" :note="$platform['settled'] > 0 ? number_format($platform['settled']).' settled predictions' : 'No settled results yet'" />
+        <x-stat-card :label="$showPlatformBacktest ? 'Backtest accuracy' : 'Platform accuracy'" :value="$platformLiveSettled > 0 ? $platform['accuracy'] : ($showPlatformBacktest ? $platform['backtest_accuracy'] : '—')" :suffix="($platformLiveSettled > 0 || $showPlatformBacktest) ? '%' : ''" icon="activity" tone="slate" :note="$platformLiveSettled > 0 ? number_format($platformLiveSettled).' settled predictions' : ($showPlatformBacktest ? number_format($platformBacktestSettled).' retrospective backtest results' : 'No settled results yet')" />
     </div>
 
     <div class="mt-6 grid gap-6 xl:grid-cols-[1.35fr_0.65fr]">

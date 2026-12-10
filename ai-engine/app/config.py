@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AI_", env_file=".env", extra="ignore")
 
     app_name: str = "Betly AI Engine"
-    version: str = "1.0.0"
+    version: str = "2.0.0"
     host: str = "127.0.0.1"
     port: int = 8100
     log_level: str = "info"

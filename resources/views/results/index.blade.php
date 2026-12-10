@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('title', 'Prediction history — Betly')
-@section('description', 'Settled prediction history, with live picks and clearly-labelled model backtests.')
+@section('description', 'Settled results for live predictions and the retrospective model record, with clearly-labelled backtests.')
 
 @section('content')
     <div class="shell py-5">
@@ -62,9 +62,9 @@
             <div>
                 <label class="label" for="source">Record</label>
                 <select id="source" name="source" class="select h-9 min-w-[130px] text-xs">
-                    <option value="">All picks</option>
-                    <option value="live" @selected(($filters['source'] ?? '') === 'live')>Live record</option>
+                    <option value="live" @selected(($filters['source'] ?? 'live') === 'live')>Live record</option>
                     <option value="backtest" @selected(($filters['source'] ?? '') === 'backtest')>Backtest</option>
+                    <option value="all" @selected(($filters['source'] ?? '') === 'all')>All records</option>
                 </select>
             </div>
             <div>
@@ -76,16 +76,22 @@
                 <input id="to" name="to" type="date" value="{{ $filters['to'] ?? '' }}" class="input h-9 text-xs">
             </div>
             <button class="btn-primary h-9 px-3" aria-label="Apply filters"><i data-lucide="filter" class="h-3.5 w-3.5"></i></button>
-            @if (array_filter($filters))
+            @if (collect($filters)->except('source')->filter()->isNotEmpty())
                 <a href="{{ route('results.index') }}" class="grid h-9 w-9 place-items-center rounded-lg border border-[#dedacf] text-slate-500 hover:text-slate-200" aria-label="Clear filters"><i data-lucide="x" class="h-3.5 w-3.5"></i></a>
             @endif
         </form>
 
-        @if (($backtestCount ?? 0) > 0)
+        @if ($backtestFallback ?? false)
+            <p class="mt-2 rounded-lg border border-[#e4d9bd] bg-[#fbf6e8] px-3 py-2 text-[10px] leading-relaxed text-[#8a6b2a]">
+                No live picks have settled yet. Showing the retrospective model record for finished matches instead. Live results will take over automatically once the first published picks finish.
+            </p>
+        @endif
+
+        @if (($backtestCount ?? 0) > 0 && ($filters['source'] ?? 'live') !== 'live')
             <p class="mt-2 text-[9px] leading-relaxed text-slate-500">
                 {{ number_format($backtestCount) }} settled rows are marked
                 <span class="rounded-full border border-[#e4d9bd] bg-[#fbf6e8] px-1.5 py-0.5 text-[7px] font-bold uppercase tracking-[0.06em] text-[#8a6b2a]">backtest</span>
-                — the current model scored those matches after they finished, so they show what the model would have picked, not what Betly published before kick-off. Those matches are also part of the model's training data, so the hit rate is optimistic (in-sample). Use the Record filter to isolate the live record.
+                — the current model scored those matches after they finished, so they show what the model would have picked, not what Betly published before kick-off. Those matches are also part of the model's training data, so the hit rate is optimistic (in-sample). The live record is shown by default; choose Backtest to inspect them.
             </p>
         @endif
 
@@ -131,7 +137,7 @@
 
             <div class="mt-3">{{ $history->links() }}</div>
         @else
-            <x-empty-state class="mt-3" icon="clock" title="No history matches those filters" description="Settled predictions appear here once verified results are applied." action-label="Clear filters" :action-url="route('results.index')" />
+            <x-empty-state class="mt-3" icon="clock" title="No settled results match those filters" description="Pending live picks are available under the Pending status filter. Backtest results are available under the Backtest record filter." action-label="Clear filters" :action-url="route('results.index')" />
         @endif
     </div>
 @endsection

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.config import get_settings, reload_settings
 from app.mathmodel import build_goal_model, build_markets, calibrate_outcomes, score_matrix
 from app.main import app
+from app.model_store import predict_with_bundle
 from app.schemas import FixtureFeatures
 
 
@@ -120,6 +121,23 @@ def test_outcome_calibration_pulls_extremes_toward_base_rates() -> None:
     assert calibrated[0] > calibrated[1]
     assert calibrated.sum() == pytest.approx(1.0, abs=1e-9)
 
+    league_base = (0.52, 0.24, 0.24)
+    league_calibrated = calibrate_outcomes([0.95, 0.03, 0.02], strength=0.2, base_rates=league_base)
+    assert league_calibrated[0] > calibrated[0]
+
+
+def test_incompatible_bundle_reports_statistical_fallback() -> None:
+    expected_home, expected_away, outcomes, version, ml_used = predict_with_bundle(
+        make_features(),
+        {"feature_names": ["stale"], "version": "stale-xgb"},
+    )
+
+    assert ml_used is False
+    assert version.startswith("betly-poisson-")
+    assert expected_home > 0
+    assert expected_away > 0
+    assert outcomes.sum() == pytest.approx(1.0)
+
 
 def test_markets_are_consistent_with_the_goal_distribution() -> None:
     features = make_features()
@@ -144,6 +162,21 @@ def test_markets_are_consistent_with_the_goal_distribution() -> None:
     assert all(0 <= outcome.probability <= 100 for outcome in all_outcomes)
     assert all(outcome.explanation for outcome in all_outcomes)
     assert any(outcome.confidence == "high" for outcome in all_outcomes)
+
+
+def test_overlapping_and_binary_markets_keep_valid_probabilities() -> None:
+    model = build_goal_model(make_features())
+    markets = {market.code: market for market in build_markets(make_features(), model, quality=0.9)}
+    result = {outcome.code: outcome.probability for outcome in markets["match_result"].outcomes}
+    double_chance = {outcome.code: outcome.probability for outcome in markets["double_chance"].outcomes}
+
+    assert double_chance["home_or_draw"] == pytest.approx(result["home"] + result["draw"], abs=0.02)
+    assert double_chance["home_or_away"] == pytest.approx(result["home"] + result["away"], abs=0.02)
+    assert double_chance["draw_or_away"] == pytest.approx(result["draw"] + result["away"], abs=0.02)
+
+    over_under = markets["over_under_0_5"].outcomes
+    assert len(over_under) == 2
+    assert sum(outcome.probability for outcome in over_under) == pytest.approx(100.0, abs=0.05)
 
 
 def test_corner_and_card_markets_are_omitted_without_data() -> None:
@@ -277,3 +310,4 @@ def test_walk_forward_backtest_returns_per_fold_metrics() -> None:
     assert len(body["folds"]) >= 1
     assert body["aggregate"]["test_samples"] > 0
     assert all("poisson_log_loss" in fold for fold in body["folds"])
+    assert all("brier_score" in fold and "poisson_brier_score" in fold for fold in body["folds"])

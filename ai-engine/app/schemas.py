@@ -54,6 +54,11 @@ class TeamFeatures(BaseModel):
     away_points_per_game: float | None = Field(default=None, ge=0)
     home_win_rate: float | None = Field(default=None, ge=0, le=1)
     away_win_rate: float | None = Field(default=None, ge=0, le=1)
+    lineup_available: bool = False
+    starters: int = Field(default=0, ge=0)
+    previous_starter_continuity: float | None = Field(default=None, ge=0, le=1)
+    previous_starter_changes: int | None = Field(default=None, ge=0)
+    key_starter_continuity: float | None = Field(default=None, ge=0, le=1)
 
 
 class HeadToHead(BaseModel):
@@ -77,6 +82,15 @@ class LeagueContext(BaseModel):
     sample_size: int = Field(default=0, ge=0)
 
 
+class MarketFeatures(BaseModel):
+    available: bool = False
+    home_probability: float | None = Field(default=None, ge=0, le=1)
+    draw_probability: float | None = Field(default=None, ge=0, le=1)
+    away_probability: float | None = Field(default=None, ge=0, le=1)
+    over_2_5_probability: float | None = Field(default=None, ge=0, le=1)
+    overround: float | None = Field(default=None, ge=0, le=10)
+
+
 class FixtureContext(BaseModel):
     fixture_id: int
     home_team: str
@@ -94,6 +108,7 @@ class FixtureFeatures(BaseModel):
     away: TeamFeatures = Field(default_factory=TeamFeatures)
     h2h: HeadToHead = Field(default_factory=HeadToHead)
     league: LeagueContext = Field(default_factory=LeagueContext)
+    market: MarketFeatures = Field(default_factory=MarketFeatures)
 
 
 class PredictRequest(BaseModel):
@@ -166,6 +181,8 @@ class BacktestFold(BaseModel):
     poisson_log_loss: float
     goals_mae: float
     poisson_goals_mae: float
+    brier_score: float
+    poisson_brier_score: float
 
 
 class BacktestResponse(BaseModel):

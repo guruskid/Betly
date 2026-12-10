@@ -191,14 +191,20 @@ def adjust_matrix_to_outcomes(matrix: np.ndarray, probabilities: tuple[float, fl
     return adjusted / total if total > 0 else matrix
 
 
-def calibrate_outcomes(probabilities: tuple[float, float, float] | list[float], strength: float = 0.2) -> np.ndarray:
+def calibrate_outcomes(
+    probabilities: tuple[float, float, float] | list[float],
+    strength: float = 0.2,
+    base_rates: tuple[float, float, float] | None = None,
+) -> np.ndarray:
     """Shrink final 1X2 probabilities toward long-run base rates.
 
     Both the Poisson matrix and the gradient-boosted classifier can become
     over-confident when a team's sample is short. Shrinking keeps a genuine
     favourite a favourite without presenting implausible near-certainty.
     """
-    base = np.asarray(BASE_OUTCOME_RATES, dtype=float)
+    base = np.asarray(base_rates or BASE_OUTCOME_RATES, dtype=float)
+    base = np.clip(base, 0.05, 0.9)
+    base = base / base.sum()
     values = np.asarray(probabilities, dtype=float)
     calibrated = ((1 - strength) * values) + (strength * base)
     total = calibrated.sum()
@@ -336,8 +342,11 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
     markets.append(_market("match_result", "Match Result", "result", result_outcomes))
 
     # Double chance
-    double_chance = percentage_list([one_x_two[0] + one_x_two[1], one_x_two[0] + one_x_two[2], one_x_two[1] + one_x_two[2]])
-    double_chance = _fix_rounding(double_chance)
+    double_chance = [
+        round(one_x_two[0] + one_x_two[1], 2),
+        round(one_x_two[0] + one_x_two[2], 2),
+        round(one_x_two[1] + one_x_two[2], 2),
+    ]
     dc_outcomes = [
         _outcome("home_or_draw", "Home or Draw", double_chance[0], quality, 3),
         _outcome("home_or_away", "Home or Away", double_chance[1], quality, 3),
@@ -366,9 +375,10 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
     for line, code in ((0.5, "over_under_0_5"), (1.5, "over_under_1_5"), (2.5, "over_under_2_5"), (3.5, "over_under_3_5")):
         over = _goal_probabilities(matrix, line, True) * 100
         under = 100 - over
-        outcomes = [_outcome(f"over_{str(line).replace('.', '_')}", f"Over {line} Goals", over, quality, 2)]
-        if line > 1.5 or line == 1.5:
-            outcomes.append(_outcome(f"under_{str(line).replace('.', '_')}", f"Under {line} Goals", under, quality, 2))
+        outcomes = [
+            _outcome(f"over_{str(line).replace('.', '_')}", f"Over {line} Goals", over, quality, 2),
+            _outcome(f"under_{str(line).replace('.', '_')}", f"Under {line} Goals", under, quality, 2),
+        ]
         for outcome in outcomes:
             outcome.explanation = _explain(features, code, outcome.label, outcome.probability, model, line)
         markets.append(_market(code, f"Total Goals {line}", "goals", outcomes))

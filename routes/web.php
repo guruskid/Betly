@@ -192,6 +192,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::patch('/integrations/football', [FootballIntegrationController::class, 'update'])->name('integrations.football.update');
     Route::post('/integrations/football/test', [FootballIntegrationController::class, 'test'])->name('integrations.football.test');
     Route::post('/integrations/football/sync', [FootballIntegrationController::class, 'sync'])->name('integrations.football.sync');
+    Route::post('/integrations/football/sportapi-sync', [FootballIntegrationController::class, 'syncSportApi'])->name('integrations.football.sportapi-sync');
 
     Route::get('/integrations/bookmakers', [BookmakerIntegrationController::class, 'index'])->name('integrations.bookmakers');
     Route::get('/integrations/bookmakers/{bookmaker}/edit', [BookmakerIntegrationController::class, 'edit'])->name('integrations.bookmakers.edit');

@@ -19,7 +19,7 @@ class PredictionAnalyticsService
     public function overview(): array
     {
         return Cache::remember('analytics.overview', now()->addMinutes(5), function (): array {
-            $settled = PredictionHistory::query()
+            $settled = PredictionHistory::query()->where('is_backtest', false)
                 ->whereIn('status', ['won', 'lost'])
                 ->selectRaw("COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
                 ->first();
@@ -27,8 +27,16 @@ class PredictionAnalyticsService
             $total = (int) ($settled->total ?? 0);
             $wins = (int) ($settled->wins ?? 0);
 
-            $pending = PredictionHistory::where('status', 'pending')->count();
-            $void = PredictionHistory::where('status', 'void')->count();
+            $pending = PredictionHistory::where('status', 'pending')->where('is_backtest', false)->count();
+            $void = PredictionHistory::where('status', 'void')->where('is_backtest', false)->count();
+
+            $backtest = PredictionHistory::query()->where('is_backtest', true)
+                ->whereIn('status', ['won', 'lost'])
+                ->selectRaw("COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
+                ->first();
+
+            $backtestTotal = (int) ($backtest->total ?? 0);
+            $backtestWins = (int) ($backtest->wins ?? 0);
 
             return [
                 'total' => $total,
@@ -37,6 +45,11 @@ class PredictionAnalyticsService
                 'pending' => $pending,
                 'void' => $void,
                 'accuracy' => $total > 0 ? round(($wins / $total) * 100, 1) : 0.0,
+                'backtest_total' => $backtestTotal,
+                'backtest_wins' => $backtestWins,
+                'backtest_losses' => $backtestTotal - $backtestWins,
+                'backtest_void' => PredictionHistory::where('status', 'void')->where('is_backtest', true)->count(),
+                'backtest_accuracy' => $backtestTotal > 0 ? round(($backtestWins / $backtestTotal) * 100, 1) : 0.0,
             ];
         });
     }
@@ -47,7 +60,7 @@ class PredictionAnalyticsService
     public function byMarket(): Collection
     {
         $rows = Cache::remember('analytics.by_market', now()->addMinutes(5), function (): array {
-            return PredictionHistory::query()
+            return PredictionHistory::query()->where('is_backtest', false)
                 ->whereIn('status', ['won', 'lost'])
                 ->selectRaw("market_category, market_name, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
                 ->groupBy('market_category', 'market_name')
@@ -71,7 +84,7 @@ class PredictionAnalyticsService
     public function byLeague(): Collection
     {
         $rows = Cache::remember('analytics.by_league', now()->addMinutes(5), function (): array {
-            return PredictionHistory::query()
+            return PredictionHistory::query()->where('is_backtest', false)
                 ->whereIn('status', ['won', 'lost'])
                 ->selectRaw("league_id, league_name, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
                 ->groupBy('league_id', 'league_name')
@@ -95,7 +108,7 @@ class PredictionAnalyticsService
     public function timeline(string $period = 'daily'): Collection
     {
         $rows = Cache::remember('analytics.timeline.'.$period, now()->addMinutes(5), function () use ($period): array {
-            $query = PredictionHistory::query()
+            $query = PredictionHistory::query()->where('is_backtest', false)
                 ->whereIn('status', ['won', 'lost'])
                 ->whereNotNull('settled_at');
 
@@ -129,7 +142,7 @@ class PredictionAnalyticsService
     public function byConfidence(): Collection
     {
         $rows = Cache::remember('analytics.by_confidence', now()->addMinutes(5), function (): array {
-            return PredictionHistory::query()
+            return PredictionHistory::query()->where('is_backtest', false)
                 ->whereIn('status', ['won', 'lost'])
                 ->selectRaw("confidence, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
                 ->groupBy('confidence')
@@ -163,6 +176,9 @@ class PredictionAnalyticsService
                 'accuracy' => $overview['accuracy'],
                 'wins' => $overview['wins'],
                 'settled' => $overview['total'],
+                'backtest_accuracy' => $overview['backtest_accuracy'],
+                'backtest_settled' => $overview['backtest_total'],
+                'backtest_wins' => $overview['backtest_wins'],
             ];
         });
     }
@@ -172,7 +188,7 @@ class PredictionAnalyticsService
      */
     public function unmatchedSettlements(): Collection
     {
-        return PredictionHistory::query()
+        return PredictionHistory::query()->where('is_backtest', false)
             ->selectRaw('status, COUNT(*) as total')
             ->whereIn('status', ['won', 'lost', 'void', 'pending'])
             ->groupBy('status')

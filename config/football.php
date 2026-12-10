@@ -31,11 +31,21 @@ return [
     'active_key' => match (env('FOOTBALL_PROVIDER', 'football-data-org')) {
         'api-football' => env('API_FOOTBALL_KEY'),
         'thesportsdb' => env('THESPORTSDB_API_KEY'),
+        'sportapi' => env('SPORTAPI_KEY'),
         default => env('FOOTBALL_DATA_ORG_KEY'),
     },
 
     'data_org_key' => env('FOOTBALL_DATA_ORG_KEY'),
     'data_org_base_url' => env('FOOTBALL_DATA_ORG_BASE_URL', 'https://api.football-data.org/v4'),
+
+    // SportAPI enrichment (confirmed lineups and detailed match statistics).
+    // It is optional: without a key the lineup features stay unavailable and
+    // the model keeps using the existing statistical fallbacks.
+    'sportapi_key' => env('SPORTAPI_KEY'),
+    'sportapi_base_url' => env('SPORTAPI_BASE_URL', 'https://sportapi.ai/api'),
+    'sportapi_timeout' => (int) env('SPORTAPI_TIMEOUT', 15),
+    'sportapi_cache_ttl' => (int) env('SPORTAPI_CACHE_TTL', 600),
+
     'timeout' => (int) env('FOOTBALL_API_TIMEOUT', 15),
     'retry_times' => (int) env('FOOTBALL_API_RETRY_TIMES', 2),
     'cache_ttl' => (int) env('FOOTBALL_CACHE_TTL', 900),
@@ -60,6 +70,10 @@ return [
         ],
         'api-football' => [
             39, 140, 135, 78, 61, 2, 3, 848,
+        ],
+        'sportapi' => [
+            'sportapi:24', 'sportapi:1', 'sportapi:3', 'sportapi:4', 'sportapi:5',
+            'sportapi:18', 'sportapi:53', 'sportapi:8', 'sportapi:11',
         ],
         'football-data-org' => [
             'PL', 'PD', 'SA', 'BL1', 'FL1', 'CL', 'ELC', 'DED', 'PPL',

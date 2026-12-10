@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\FixtureStatus;
 use App\Models\BookmakerIntegration;
 use App\Models\Fixture;
 use App\Models\League;
@@ -27,42 +28,77 @@ class HomeController extends Controller
             'fixture' => ['nullable', 'integer', 'exists:fixtures,id'],
         ]);
 
-        $query = Fixture::query()
-            ->upcoming()
-            ->real()
-            ->with([
-                'league',
-                'homeTeam',
-                'awayTeam',
-                'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
-            ]);
+        $dataMode = SystemSetting::get('football.data_mode', config('football.active_key') ? 'live' : 'demo');
 
-        if (! empty($filters['q'])) {
-            $search = $filters['q'];
-            $query->where(function ($inner) use ($search): void {
-                $inner->whereHas('homeTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('awayTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('league', fn ($league) => $league->where('name', 'like', "%{$search}%"));
-            });
+        // The desk is a today-first view. When the request does not choose a
+        // date, show today if anything is scheduled; otherwise show the next
+        // upcoming fixtures so the page is never needlessly blank.
+        if (($filters['date'] ?? null) === null) {
+            $filters['date'] = Fixture::query()
+                ->upcoming()
+                ->whereDate('kickoff_at', Carbon::today())
+                ->exists()
+                    ? 'today'
+                    : 'all';
         }
 
-        if (! empty($filters['league'])) {
-            $query->where('league_id', $filters['league']);
-        }
+        $buildQuery = function (bool $demo) use ($filters) {
+            $query = Fixture::query()
+                ->upcoming()
+                ->when($demo, fn ($query) => $query->demo(), fn ($query) => $query->real())
+                ->with([
+                    'league',
+                    'homeTeam',
+                    'awayTeam',
+                    'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
+                ]);
 
-        match ($filters['date'] ?? 'all') {
-            'today' => $query->whereBetween('kickoff_at', [Carbon::today()->startOfDay(), Carbon::today()->endOfDay()]),
-            'tomorrow' => $query->whereBetween('kickoff_at', [Carbon::tomorrow()->startOfDay(), Carbon::tomorrow()->endOfDay()]),
-            'weekend' => $query->whereBetween('kickoff_at', [
-                Carbon::now()->next(Carbon::SATURDAY)->startOfDay(),
-                Carbon::now()->next(Carbon::SUNDAY)->endOfDay(),
-            ]),
-            default => null,
+            if (! empty($filters['q'])) {
+                $search = $filters['q'];
+                $query->where(function ($inner) use ($search): void {
+                    $inner->whereHas('homeTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
+                        ->orWhereHas('awayTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
+                        ->orWhereHas('league', fn ($league) => $league->where('name', 'like', "%{$search}%"));
+                });
+            }
+
+            if (! empty($filters['league'])) {
+                $query->where('league_id', $filters['league']);
+            }
+
+            match ($filters['date'] ?? 'all') {
+                'today' => $query->whereBetween('kickoff_at', [Carbon::today()->startOfDay(), Carbon::today()->endOfDay()]),
+                'tomorrow' => $query->whereBetween('kickoff_at', [Carbon::tomorrow()->startOfDay(), Carbon::tomorrow()->endOfDay()]),
+                'weekend' => $query->whereBetween('kickoff_at', [
+                    Carbon::now()->next(Carbon::SATURDAY)->startOfDay(),
+                    Carbon::now()->next(Carbon::SUNDAY)->endOfDay(),
+                ]),
+                default => null,
+            };
+
+            if (! empty($filters['confidence'])) {
+                $confidence = $filters['confidence'];
+                $query->whereHas('predictions', fn ($prediction) => $prediction->where('is_recommended', true)->where('confidence', $confidence));
+            }
+
+            return $query;
         };
 
-        if (! empty($filters['confidence'])) {
-            $confidence = $filters['confidence'];
-            $query->whereHas('predictions', fn ($prediction) => $prediction->where('is_recommended', true)->where('confidence', $confidence));
+        $useDemo = $dataMode === 'demo';
+        $sampleFallback = false;
+        $query = $buildQuery($useDemo);
+
+        // Live data always wins. If the live provider has nothing for this view
+        // (for example, no matches in the covered competitions today), fall
+        // back to the labelled sample dataset instead of showing an empty desk.
+        if (! $useDemo && ! (clone $query)->exists()) {
+            $demoQuery = $buildQuery(true);
+
+            if ((clone $demoQuery)->exists()) {
+                $useDemo = true;
+                $sampleFallback = true;
+                $query = $demoQuery;
+            }
         }
 
         // Rank by the desk's own scoring, computed in SQL: confidence weight +
@@ -72,7 +108,7 @@ class HomeController extends Controller
         //
         // The subquery scans every upcoming fixture, so only the ordered ids are
         // cached; prediction batches run every half hour, hence the short TTL.
-        $cacheKey = 'home:desk:'.md5(json_encode($filters));
+        $cacheKey = 'home:desk:'.md5(json_encode($filters).'|'.($useDemo ? 'demo' : 'live'));
 
         $ids = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($query): array {
             $deskScore = Prediction::query()
@@ -90,6 +126,12 @@ class HomeController extends Controller
 
             return $query
                 ->addSelect(['desk_score' => $deskScore])
+                // In-play matches stay at the top of the desk so they are never
+                // pushed out by a stronger-looking fixture later in the week.
+                ->orderByRaw('CASE WHEN fixtures.status IN (?, ?) THEN 0 ELSE 1 END', [
+                    FixtureStatus::Live->value,
+                    FixtureStatus::Halftime->value,
+                ])
                 ->orderByDesc('desk_score')
                 ->orderBy('kickoff_at')
                 ->limit(60)
@@ -139,7 +181,8 @@ class HomeController extends Controller
             'markets' => $markets,
             'stats' => $analytics->platformStats(),
             'filters' => $filters,
-            'dataMode' => SystemSetting::get('football.data_mode', config('football.active_key') ? 'live' : 'demo'),
+            'dataMode' => $useDemo ? 'demo' : 'live',
+            'sampleFallback' => $sampleFallback,
         ]);
     }
 

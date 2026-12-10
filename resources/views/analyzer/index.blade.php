@@ -5,6 +5,7 @@
 
 @section('content')
     @php
+        $freeMarkets = config('plans.free_markets', []);
         $formatProbability = fn ($value) => $value === null
             ? '—'
             : (($value > 0 && $value < 0.1) ? '<0.1%' : number_format((float) $value, 1).'%');
@@ -240,7 +241,7 @@
                     </div>
 
                     <div class="overflow-x-auto">
-                        <table class="w-full text-left" style="min-width: 820px;">
+                        <table class="w-full text-left" style="min-width: 920px;">
                             <thead class="bg-[#fbfcfa] text-[8px] uppercase tracking-[0.08em] text-slate-500">
                                 <tr>
                                     <th class="px-4 py-2 font-semibold">Game</th>
@@ -249,6 +250,7 @@
                                     <th class="px-3 py-2 text-right font-semibold">Model</th>
                                     <th class="px-3 py-2 text-right font-semibold">Fair odds</th>
                                     <th class="px-3 py-2 text-right font-semibold">Your leg</th>
+                                    <th class="px-3 py-2 text-right font-semibold">Add</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-[#f1f4ef]">
@@ -269,6 +271,24 @@
                                         <td class="px-3 py-3 text-right font-mono text-[10px] text-slate-400">{{ $suggestion['fair_odds'] ? number_format($suggestion['fair_odds'], 2) : '—' }}</td>
                                         <td class="px-3 py-3 text-right font-mono text-[10px] {{ $suggestion['is_current'] ? 'text-[#1d7047]' : 'text-slate-500' }}">
                                             {{ $suggestion['current_probability'] !== null ? number_format($suggestion['current_probability'], 1).'%' : '—' }}
+                                        </td>
+                                        <td class="px-3 py-3 text-right">
+                                            @if ($suggestion['can_add'])
+                                                @if (! $accountHasPremium && ! in_array($suggestion['market_code'], $freeMarkets, true))
+                                                    <a href="{{ route('pricing') }}" class="inline-flex items-center gap-1 rounded-md border border-[#d9ded7] bg-[#f7f7f2] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047]" title="Unlock this market with Pro">
+                                                        <i data-lucide="lock" class="h-2.5 w-2.5"></i> Pro
+                                                    </a>
+                                                @else
+                                                    <form method="POST" action="{{ route('builder.add', $suggestion['prediction_id']) }}" data-ajax="true">
+                                                        @csrf
+                                                        <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f5faf6] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $suggestion['outcome'] }} to builder">
+                                                            <i data-lucide="plus" class="h-2.5 w-2.5"></i> Add
+                                                        </button>
+                                                    </form>
+                                                @endif
+                                            @else
+                                                <span class="text-[9px] text-slate-500">Closed</span>
+                                            @endif
                                         </td>
                                     </tr>
                                 @endforeach

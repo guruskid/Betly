@@ -116,8 +116,8 @@ class BetKingBooker
             $payload = $this->payload($odds, self::BOOKING_STAKE);
 
             $response = Http::withHeaders($this->headers())
-                ->connectTimeout(8)
-                ->timeout(25)
+                ->connectTimeout(10)
+                ->timeout(35)
                 ->post(self::API.'/Book/'.(int) (microtime(true) * 1000), $payload);
 
             $body = $response->json() ?? [];
@@ -155,7 +155,7 @@ class BetKingBooker
         } catch (Throwable $exception) {
             Log::warning('BetKing booking failed', ['error' => $exception->getMessage()]);
 
-            return BookingResult::failed('BetKing could not be reached. No code was created.');
+            return BookingResult::failed('BetKing could not be reached or did not respond in time. No confirmed code was returned; check BetKing before retrying.');
         }
     }
 
@@ -536,20 +536,36 @@ class BetKingBooker
 
     private function verifies(string $code): bool
     {
-        try {
-            $response = Http::withHeaders(['Accept' => 'application/json', 'User-Agent' => self::USER_AGENT])
-                ->connectTimeout(5)
-                ->timeout(25)
-                ->get(self::API.'/Booked/'.rawurlencode($code).'/en');
+        for ($attempt = 1; $attempt <= 2; $attempt++) {
+            try {
+                $response = Http::withHeaders(['Accept' => 'application/json', 'User-Agent' => self::USER_AGENT])
+                    ->connectTimeout(10)
+                    ->timeout(30)
+                    ->get(self::API.'/Booked/'.rawurlencode($code).'/en');
 
-            $body = $response->json() ?? [];
+                $body = $response->json() ?? [];
 
-            return $response->successful()
-                && (int) ($body['ResponseStatus'] ?? 0) === 1
-                && ! empty($body['BookedCoupon']['Odds']);
-        } catch (Throwable) {
-            return false;
+                if ($response->successful()
+                    && (int) ($body['ResponseStatus'] ?? 0) === 1
+                    && ! empty($body['BookedCoupon']['Odds'])) {
+                    return true;
+                }
+
+                // A readable negative answer means the code is not valid; there
+                // is no point retrying that.
+                if ($response->successful()) {
+                    return false;
+                }
+            } catch (Throwable) {
+                // Retry a timeout or connection failure once.
+            }
+
+            if ($attempt < 2) {
+                usleep(250_000);
+            }
         }
+
+        return false;
     }
 
     /**

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Fixture;
 use App\Models\League;
+use App\Models\MatchStatistic;
 use App\Models\Team;
 use App\Services\Prediction\FixtureFeatureBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -63,6 +64,60 @@ class TrainingFeatureRangeTest extends TestCase
         $this->assertLessThanOrEqual(5, $features['league']['avg_home_goals']);
         $this->assertSame(4.5, $features['league']['avg_home_goals']);
         $this->assertSame(10, $features['league']['sample_size']);
+    }
+
+    public function test_feature_builder_populates_conceded_h2h_and_consensus_market_data(): void
+    {
+        [$league, $home, $away] = $this->makeLeagueAndTeams();
+
+        $historical = Fixture::factory()->finished(2, 1)->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'kickoff_at' => now()->subDays(2),
+        ]);
+        MatchStatistic::create([
+            'fixture_id' => $historical->id,
+            'team_id' => $home->id,
+            'is_home' => true,
+            'corners' => 6,
+            'yellow_cards' => 1,
+            'red_cards' => 0,
+        ]);
+        MatchStatistic::create([
+            'fixture_id' => $historical->id,
+            'team_id' => $away->id,
+            'is_home' => false,
+            'corners' => 3,
+            'yellow_cards' => 2,
+            'red_cards' => 1,
+        ]);
+
+        $fixture = Fixture::factory()->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'consensus_odds' => [
+                    'home' => 2.0,
+                    'draw' => 3.5,
+                    'away' => 3.8,
+                    'over_2_5' => 1.9,
+                ],
+            ],
+        ]);
+
+        $features = app(FixtureFeatureBuilder::class)->build($fixture);
+
+        $this->assertSame(3.0, $features['home']['corners_against']);
+        $this->assertSame(3.0, $features['home']['cards_against']);
+        $this->assertSame(6.0, $features['away']['corners_against']);
+        $this->assertSame(1.0, $features['away']['cards_against']);
+        $this->assertSame(2.0, $features['h2h']['avg_home_goals']);
+        $this->assertSame(1.0, $features['h2h']['avg_away_goals']);
+        $this->assertTrue($features['market']['available']);
+        $this->assertEqualsWithDelta(1 / 1.9, $features['market']['over_2_5_probability'], 0.0001);
     }
 
     /**

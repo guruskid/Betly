@@ -3,6 +3,7 @@
 namespace App\Services\Prediction;
 
 use App\Models\Fixture;
+use App\Models\FixtureLineup;
 use App\Models\League;
 use App\Models\LeagueStanding;
 use App\Models\SystemSetting;
@@ -28,8 +29,8 @@ class FixtureFeatureBuilder
         $fixture->loadMissing(['league', 'homeTeam', 'awayTeam']);
 
         $kickoff = Carbon::parse($fixture->kickoff_at);
-        $home = $this->teamFeatures($fixture->homeTeam, $kickoff, $fixture->league, $homePosition, $useCurrentStandings);
-        $away = $this->teamFeatures($fixture->awayTeam, $kickoff, $fixture->league, $awayPosition, $useCurrentStandings);
+        $home = $this->teamFeatures($fixture->homeTeam, $kickoff, $fixture->league, $homePosition, $useCurrentStandings, $fixture);
+        $away = $this->teamFeatures($fixture->awayTeam, $kickoff, $fixture->league, $awayPosition, $useCurrentStandings, $fixture);
 
         return [
             'fixture' => [
@@ -44,6 +45,7 @@ class FixtureFeatureBuilder
             'away' => $away,
             'h2h' => $this->headToHead($fixture, $kickoff),
             'league' => $this->leagueContext($fixture->league, $kickoff),
+            'market' => $this->marketFeatures($fixture),
         ];
     }
 
@@ -56,6 +58,7 @@ class FixtureFeatureBuilder
         League $league,
         ?int $position = null,
         bool $useCurrentStandings = true,
+        ?Fixture $fixture = null,
     ): array {
         $matches = $this->recentFixtures($team, $before);
 
@@ -68,7 +71,9 @@ class FixtureFeatureBuilder
         $xGForSum = $xGForCount = 0;
         $xGAgainstSum = $xGAgainstCount = 0;
         $corners = [];
+        $cornersAgainst = [];
         $cards = [];
+        $cardsAgainst = [];
         $possession = [];
         $lastPlayed = null;
 
@@ -143,6 +148,15 @@ class FixtureFeatureBuilder
                 $xGAgainstSum += (float) $opponentStatistics->xg;
                 $xGAgainstCount++;
             }
+            if ($opponentStatistics?->corners !== null) {
+                $cornersAgainst[] = (float) $opponentStatistics->corners;
+            }
+            if ($opponentStatistics) {
+                $cardsAgainst[] = (float) (
+                    (int) ($opponentStatistics->yellow_cards ?? 0)
+                    + (int) ($opponentStatistics->red_cards ?? 0)
+                );
+            }
         }
 
         if ($position === null && $useCurrentStandings) {
@@ -189,9 +203,9 @@ class FixtureFeatureBuilder
             'shots' => null,
             'shots_on_target' => null,
             'corners_for' => $corners !== [] ? round(array_sum($corners) / count($corners), 2) : null,
-            'corners_against' => null,
+            'corners_against' => $cornersAgainst !== [] ? round(array_sum($cornersAgainst) / count($cornersAgainst), 2) : null,
             'cards_for' => $cards !== [] ? round(array_sum($cards) / count($cards), 2) : null,
-            'cards_against' => null,
+            'cards_against' => $cardsAgainst !== [] ? round(array_sum($cardsAgainst) / count($cardsAgainst), 2) : null,
             'possession' => $possession !== [] ? round(array_sum($possession) / count($possession), 1) : null,
             'rest_days' => $lastPlayed ? max(0, (int) $lastPlayed->diffInDays($before)) : null,
             'injuries' => $this->injuryCount($team, $before),
@@ -201,6 +215,94 @@ class FixtureFeatureBuilder
             'away_points_per_game' => $awayMatches > 0 ? round((($awayWins * 3) + $awayDraws) / $awayMatches, 2) : null,
             'home_win_rate' => $homeMatches > 0 ? round($homeWins / $homeMatches, 3) : null,
             'away_win_rate' => $awayMatches > 0 ? round($awayWins / $awayMatches, 3) : null,
+            ...($fixture ? $this->lineupFeatures($fixture, $team, $before) : [
+                'lineup_available' => false,
+                'starters' => 0,
+                'previous_starter_continuity' => null,
+                'previous_starter_changes' => null,
+                'key_starter_continuity' => null,
+            ]),
+        ];
+    }
+
+    /**
+     * Confirmed lineups are published before kick-off, so they are safe to use
+     * without leaking the result. Continuity compares the current XI against
+     * the team's previous XI; the key-player figure focuses on the players who
+     * played the most minutes in that previous match.
+     *
+     * @return array<string, bool|int|float|null>
+     */
+    private function lineupFeatures(Fixture $fixture, Team $team, Carbon $before): array
+    {
+        $current = FixtureLineup::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('team_id', $team->id)
+            ->get();
+
+        if ($current->isEmpty()) {
+            return [
+                'lineup_available' => false,
+                'starters' => 0,
+                'previous_starter_continuity' => null,
+                'previous_starter_changes' => null,
+                'key_starter_continuity' => null,
+            ];
+        }
+
+        $starters = $current->where('is_starter', true)->values();
+        $startKeys = $starters->pluck('player_key')->filter()->all();
+
+        $previousFixtureId = Fixture::query()
+            ->where('kickoff_at', '<', $before)
+            ->where(function ($query) use ($team): void {
+                $query->where('home_team_id', $team->id)
+                    ->orWhere('away_team_id', $team->id);
+            })
+            ->whereHas('lineups', fn ($query) => $query
+                ->where('team_id', $team->id)
+                ->where('is_starter', true))
+            ->latest('kickoff_at')
+            ->value('id');
+
+        $continuity = null;
+        $changes = null;
+        $keyContinuity = null;
+
+        if ($previousFixtureId !== null) {
+            $previousStarters = FixtureLineup::query()
+                ->where('fixture_id', $previousFixtureId)
+                ->where('team_id', $team->id)
+                ->where('is_starter', true)
+                ->get();
+
+            $previousKeys = $previousStarters->pluck('player_key')->filter()->unique()->values();
+            $retained = $previousKeys->filter(fn (string $key): bool => in_array($key, $startKeys, true));
+
+            if ($previousKeys->isNotEmpty()) {
+                $continuity = round($retained->count() / $previousKeys->count(), 3);
+                $changes = $previousKeys->count() - $retained->count();
+            }
+
+            $keyPlayers = $previousStarters
+                ->sortByDesc(fn (FixtureLineup $player): int => (int) ($player->mins_played ?? 0))
+                ->take(5)
+                ->pluck('player_key')
+                ->unique()
+                ->values();
+
+            if ($keyPlayers->isNotEmpty()) {
+                $keyRetained = $keyPlayers->filter(fn (string $key): bool => in_array($key, $startKeys, true));
+                $keyContinuity = round($keyRetained->count() / $keyPlayers->count(), 3);
+            }
+        }
+
+        return [
+            'lineup_available' => true,
+            'starters' => $starters->count(),
+            'previous_starter_continuity' => $continuity,
+            'previous_starter_changes' => $changes,
+            'key_starter_continuity' => $keyContinuity,
         ];
     }
 
@@ -251,6 +353,7 @@ class FixtureFeatureBuilder
         $homeWins = $draws = $awayWins = 0;
         $totalGoals = 0;
         $homeGoals = 0;
+        $awayGoals = 0;
 
         foreach ($matches as $match) {
             $totalGoals += (int) $match->home_score + (int) $match->away_score;
@@ -271,6 +374,9 @@ class FixtureFeatureBuilder
             $homeGoals += $match->home_team_id === $fixture->home_team_id
                 ? (int) $match->home_score
                 : (int) $match->away_score;
+            $awayGoals += $match->home_team_id === $fixture->away_team_id
+                ? (int) $match->home_score
+                : (int) $match->away_score;
         }
 
         $count = $matches->count();
@@ -282,13 +388,75 @@ class FixtureFeatureBuilder
             'away_wins' => $awayWins,
             'avg_total_goals' => $count > 0 ? round($totalGoals / $count, 2) : null,
             'avg_home_goals' => $count > 0 ? round($homeGoals / $count, 2) : null,
-            'avg_away_goals' => null,
+            'avg_away_goals' => $count > 0 ? round($awayGoals / $count, 2) : null,
         ];
     }
 
     /**
      * @return array<string, mixed>
      */
+    /**
+     * Closing-market implied probabilities, when the imported fixture carries
+     * odds. Live provider rows without odds send a neutral, flagged fallback.
+     *
+     * @return array<string, float|bool|null>
+     */
+    private function marketFeatures(Fixture $fixture): array
+    {
+        $odds = $fixture->external_payload['consensus_odds']
+            ?? $fixture->external_payload['odds']
+            ?? null;
+
+        if (! is_array($odds)) {
+            return [
+                'available' => false,
+                'home_probability' => null,
+                'draw_probability' => null,
+                'away_probability' => null,
+                'over_2_5_probability' => null,
+                'overround' => null,
+            ];
+        }
+
+        $home = $this->numericOdd($odds['home'] ?? null);
+        $draw = $this->numericOdd($odds['draw'] ?? null);
+        $away = $this->numericOdd($odds['away'] ?? null);
+        $over = $this->numericOdd($odds['over_2_5'] ?? null);
+
+        if ($home === null || $draw === null || $away === null) {
+            return [
+                'available' => false,
+                'home_probability' => null,
+                'draw_probability' => null,
+                'away_probability' => null,
+                'over_2_5_probability' => null,
+                'overround' => null,
+            ];
+        }
+
+        $inverse = (1 / $home) + (1 / $draw) + (1 / $away);
+
+        return [
+            'available' => true,
+            'home_probability' => round((1 / $home) / $inverse, 4),
+            'draw_probability' => round((1 / $draw) / $inverse, 4),
+            'away_probability' => round((1 / $away) / $inverse, 4),
+            'over_2_5_probability' => $over !== null ? round(1 / $over, 4) : null,
+            'overround' => round($inverse, 4),
+        ];
+    }
+
+    private function numericOdd(mixed $value): ?float
+    {
+        if (! is_numeric($value)) {
+            return null;
+        }
+
+        $odd = (float) $value;
+
+        return $odd > 1.0 ? $odd : null;
+    }
+
     private function leagueContext(League $league, Carbon $before): array
     {
         $rows = Fixture::query()

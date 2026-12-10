@@ -9,6 +9,8 @@ use App\Services\Billing\PlanAccessService;
 use App\Services\Football\ApiFootballProvider;
 use App\Services\Football\FootballDataOrgProvider;
 use App\Services\Football\FootballProvider;
+use App\Services\Football\SportApiClient;
+use App\Services\Football\SportApiProvider;
 use App\Services\Football\TheSportsDbProvider;
 use App\Services\Prediction\PredictionEngineClient;
 use App\Services\ProviderCircuitBreaker;
@@ -35,6 +37,10 @@ class AppServiceProvider extends ServiceProvider
                 );
             }
 
+            if (config('football.provider') === 'sportapi') {
+                return new SportApiProvider($this->app->make(SportApiClient::class));
+            }
+
             if (config('football.provider') === 'football-data-org') {
                 return new FootballDataOrgProvider(
                     apiKey: config('football.data_org_key'),
@@ -53,6 +59,14 @@ class AppServiceProvider extends ServiceProvider
                 cacheTtl: (int) config('football.cache_ttl'),
             );
         });
+
+        $this->app->singleton(SportApiClient::class, fn (): SportApiClient => new SportApiClient(
+            apiKey: config('football.sportapi_key'),
+            baseUrl: (string) config('football.sportapi_base_url'),
+            timeout: (int) config('football.sportapi_timeout'),
+            cacheTtl: (int) config('football.sportapi_cache_ttl'),
+            circuitBreaker: $this->app->make(ProviderCircuitBreaker::class),
+        ));
 
         $this->app->singleton(PredictionEngineClient::class, fn (): PredictionEngineClient => new PredictionEngineClient(
             baseUrl: (string) config('betly.engine_url'),

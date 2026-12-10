@@ -6,6 +6,9 @@ A small, versioned FastAPI service that turns leakage-safe football features int
 
 ```
 team form + goals + home/away splits + xG + standings + H2H + availability
+goal difference + clean sheets + failed to score + over 2.5/BTTS rates
+venue points-per-game + win rates + league scoring/draw/BTTS rates
+position, PPG, rest, injury and goal-difference gaps
         │
         ▼
 league-baseline shrinkage ──▶ attack & defence multipliers
@@ -33,6 +36,16 @@ validation gate: blend only when log loss / MAE improves
 - `app/schemas.py` — Pydantic request/response contracts.
 
 The model remains **experimental** until the calibration sample reaches `AI_MIN_TRAINING_SAMPLES` and the dataset is not marked as demo data. This is explicit in both the API response and the Laravel UI.
+
+The current production artifact was trained on **1,255 real matches** with regularised XGBoost hyperparameters. Walk-forward backtesting now beats the Poisson baseline:
+
+| Metric | ML | Poisson |
+|---|---:|---:|
+| Outcome accuracy | 50.72% | — |
+| Outcome log loss | 1.0121 | 1.0295 |
+| Goal MAE | 1.0304 | 1.0340 |
+
+The blend weights remain deliberately small and are only applied when the out-of-sample validation gate improves on the Poisson model.
 
 ## Run
 

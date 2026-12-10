@@ -1,0 +1,140 @@
+import '../models.dart';
+
+class BootstrapData {
+  const BootstrapData({
+    required this.fixtures,
+    required this.history,
+    required this.stats,
+    this.notifications = const <AppNotification>[],
+    this.savedPredictionIds = const <String>{},
+    this.dataMode = 'demo',
+  });
+
+  factory BootstrapData.fromJson(Map<String, dynamic> json) {
+    final rawFixtures = _asList(json['fixtures']);
+    final rawHistory = _asList(json['history']);
+    final rawNotifications = _asList(json['notifications']);
+    final rawSaved =
+        json['saved_prediction_ids'] ??
+        json['saved_predictions'] ??
+        const <Object?>[];
+
+    final model = _asMap(json['model']);
+
+    return BootstrapData(
+      dataMode: _asMap(model).isEmpty
+          ? 'live'
+          : '${model['data_mode'] ?? 'live'}',
+      fixtures: rawFixtures
+          .whereType<Object>()
+          .map((value) => FixtureView.fromJson(_asMap(value)))
+          .toList(),
+      history: rawHistory
+          .whereType<Object>()
+          .map((value) => HistoryRecord.fromJson(_asMap(value)))
+          .toList(),
+      stats: ModelStats.fromJson(_asMap(json['stats'] ?? json['model_stats'])),
+      notifications: rawNotifications
+          .whereType<Object>()
+          .map((value) => AppNotification.fromJson(_asMap(value)))
+          .toList(),
+      savedPredictionIds: _asList(rawSaved)
+          .map((value) {
+            if (value is Map) {
+              return '${value['prediction_id'] ?? value['id'] ?? ''}';
+            }
+            return '$value';
+          })
+          .where((id) => id.isNotEmpty)
+          .toSet(),
+    );
+  }
+
+  final List<FixtureView> fixtures;
+  final List<HistoryRecord> history;
+  final ModelStats stats;
+  final List<AppNotification> notifications;
+  final Set<String> savedPredictionIds;
+  final String dataMode;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'fixtures': fixtures.map((item) => item.toJson()).toList(),
+    'history': history.map((item) => item.toJson()).toList(),
+    'stats': stats.toJson(),
+    'notifications': notifications.map((item) => item.toJson()).toList(),
+    'saved_prediction_ids': savedPredictionIds.toList()..sort(),
+    'model': <String, dynamic>{'data_mode': dataMode},
+  };
+}
+
+class AuthResult {
+  const AuthResult({
+    this.token,
+    this.user,
+    this.twoFactorRequired = false,
+    this.challengeId,
+  });
+
+  final String? token;
+  final AppUser? user;
+  final bool twoFactorRequired;
+  final String? challengeId;
+}
+
+abstract interface class AppRepository {
+  void setAccessToken(String? token);
+  Future<BootstrapData> fetchBootstrap();
+  Future<FixtureView> fetchFixture(String id);
+  Future<List<HistoryRecord>> fetchHistory();
+  Future<AuthResult> login(String email, String password);
+  Future<AuthResult> register({
+    required String name,
+    required String email,
+    required String password,
+    required String timezone,
+  });
+  Future<AuthResult> verifyTwoFactor(String challengeId, String code);
+  Future<void> logout();
+  Future<AppUser?> currentUser();
+  Future<AppUser> updateProfile({
+    required String name,
+    required String email,
+    required String username,
+    required String timezone,
+  });
+  Future<void> updatePassword({
+    required String currentPassword,
+    required String password,
+  });
+  Future<void> deleteAccount({
+    required String currentPassword,
+    required String confirmation,
+  });
+  Future<List<AppNotification>> fetchNotifications();
+  Future<void> markNotificationRead(String id);
+  Future<void> markAllNotificationsRead();
+  Future<List<String>> fetchSavedPredictionIds();
+  Future<void> savePrediction(String id);
+  Future<void> removeSavedPrediction(String id);
+  Future<SlipAnalysis> analyzeBookingCode(Bookmaker bookmaker, String code);
+  Future<RemoteSlip> createSlip({
+    required String bookmaker,
+    required List<int> predictionIds,
+  });
+  Future<List<Plan>> fetchPlans();
+  Future<CheckoutSession> startCheckout(String planSlug);
+  Future<CheckoutResult> verifyCheckout(String reference);
+}
+
+Map<String, dynamic> _asMap(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  if (value is Map) {
+    return value.map((key, item) => MapEntry('$key', item));
+  }
+  return const <String, dynamic>{};
+}
+
+List<Object?> _asList(Object? value) =>
+    value is List ? value : const <Object?>[];

@@ -1,0 +1,157 @@
+<?php
+
+namespace App\Http\Controllers\Api\Mobile;
+
+use App\Enums\BookingCodeStatus;
+use App\Http\Controllers\Controller;
+use App\Models\BettingSlip;
+use App\Services\Bookmakers\BettingSlipService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+class SlipController extends Controller
+{
+    public function __construct(private readonly BettingSlipService $slips) {}
+
+    public function index(Request $request): JsonResponse
+    {
+        $slips = BettingSlip::query()
+            ->with(['bookmaker', 'selections'])
+            ->where('user_id', $request->user()->id)
+            ->latest()
+            ->limit(30)
+            ->get()
+            ->map(fn (BettingSlip $slip): array => $this->payload($slip))
+            ->values();
+
+        return response()->json(['data' => $slips]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'bookmaker' => ['required', 'string', 'exists:bookmaker_integrations,slug'],
+            'prediction_ids' => ['required', 'array', 'min:1', 'max:20'],
+            'prediction_ids.*' => ['integer', 'exists:predictions,id'],
+            'stake' => ['nullable', 'numeric', 'min:0', 'max:5000000'],
+        ]);
+
+        $slip = $this->slips->create(
+            $request->user(),
+            $validated['bookmaker'],
+            $validated['prediction_ids'],
+        );
+
+        $meta = ['created_from' => 'mobile_app'];
+
+        if (isset($validated['stake'])) {
+            $meta['stake'] = (float) $validated['stake'];
+        }
+
+        $slip->forceFill([
+            'meta' => array_merge($slip->meta ?? [], $meta),
+        ])->save();
+
+        try {
+            $this->slips->generateCode($slip->fresh());
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+
+        $slip = $slip->fresh(['bookmaker', 'selections', 'bookingCodes']);
+
+        return response()->json(['data' => $this->payload($slip)], 201);
+    }
+
+    public function show(BettingSlip $bettingSlip): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->payload($bettingSlip->load(['bookmaker', 'selections', 'bookingCodes'])),
+        ]);
+    }
+
+    public function generateCode(Request $request, BettingSlip $bettingSlip): JsonResponse
+    {
+        if ($bettingSlip->user_id !== null && $bettingSlip->user_id !== $request->user()->id) {
+            abort(403);
+        }
+
+        try {
+            $result = $this->slips->generateCode($bettingSlip);
+        } catch (ValidationException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'errors' => $exception->errors(),
+            ], 422);
+        }
+
+        return response()->json([
+            'data' => $this->payload(
+                $bettingSlip->fresh(['bookmaker', 'selections', 'bookingCodes']),
+            ),
+            'result' => $result->toArray(),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payload(BettingSlip $slip): array
+    {
+        $selections = $slip->selections;
+        $probability = $selections->isEmpty()
+            ? 0.0
+            : $selections->reduce(
+                fn (float $carry, $selection): float => $carry * ((float) $selection->probability / 100),
+                1.0,
+            ) * 100;
+        $stake = (float) data_get($slip->meta, 'stake', 0);
+        $codeStatus = $slip->code_status ?? BookingCodeStatus::Unavailable;
+
+        return [
+            'id' => $slip->id,
+            'uuid' => $slip->uuid,
+            'share_token' => $slip->share_token,
+            'share_url' => route('slips.show', $slip->share_token),
+            'status' => $slip->status?->value,
+            'bookmaker' => $slip->bookmaker ? [
+                'name' => $slip->bookmaker->name,
+                'slug' => $slip->bookmaker->slug,
+                'logo_url' => $slip->bookmaker->logo_url,
+            ] : null,
+            'selections_count' => $selections->count(),
+            'selections' => $selections->map(fn ($selection): array => [
+                'id' => $selection->id,
+                'prediction_id' => $selection->prediction_id,
+                'fixture_id' => $selection->fixture_id,
+                'fixture' => $selection->home_team_name.' vs '.$selection->away_team_name,
+                'home_team' => $selection->home_team_name,
+                'away_team' => $selection->away_team_name,
+                'league' => $selection->league_name,
+                'market' => $selection->market_name,
+                'outcome' => $selection->outcome_label,
+                'probability' => (float) $selection->probability,
+                'odds' => $selection->odds !== null ? (float) $selection->odds : null,
+                'kickoff_at' => $selection->kickoff_at?->toIso8601String(),
+            ])->values(),
+            'stake' => $stake,
+            'combined_probability' => round($probability, 4),
+            'fair_odds' => $probability > 0 ? round(100 / $probability, 2) : null,
+            'total_odds' => $slip->total_odds !== null ? (float) $slip->total_odds : null,
+            'potential_return' => $stake > 0 && $slip->total_odds !== null
+                ? round($stake * (float) $slip->total_odds, 2)
+                : ($stake > 0 && $probability > 0
+                    ? round($stake * (100 / $probability), 2)
+                    : null),
+            'code' => $codeStatus->isConfirmed() ? $slip->code : null,
+            'code_status' => $codeStatus->value,
+            'code_label' => $codeStatus->label(),
+            'code_message' => data_get($slip->meta, 'booking_message'),
+            'manual_instructions' => data_get($slip->meta, 'manual_instructions'),
+            'expires_at' => $slip->expires_at?->toIso8601String(),
+            'created_at' => $slip->created_at?->toIso8601String(),
+        ];
+    }
+}

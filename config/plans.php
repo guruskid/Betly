@@ -28,4 +28,9 @@ return [
         'public_key' => env('PAYSTACK_PUBLIC_KEY'),
         'base_url' => env('PAYSTACK_BASE_URL', 'https://api.paystack.co'),
     ],
+
+    'bachs' => [
+        'secret_key' => env('BACHS_SECRET_KEY'),
+        'base_url' => env('BACHS_BASE_URL', 'https://api.bachs.io'),
+    ],
 ];

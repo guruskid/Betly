@@ -1,0 +1,226 @@
+# Betly Mobile
+
+A native Flutter app for Android and iOS that brings the Betly football
+intelligence product to the phone: onboarding, guest browsing, account auth,
+the prediction desk, club-by-club market analysis, the bet slip, plans,
+the public settlement record, a bet-code analyzer and an in-app inbox.
+
+The app mirrors the Betly website — same warm paper canvas, forest brand band,
+Sora headlines, Instrument Sans copy and mono data labels. It opens with the
+website-style preloader, walks new users through onboarding and then loads a
+live API snapshot (with an explicitly labelled demo fallback). **No booking
+code is ever fabricated**.
+
+## Design
+
+| Token | Light | Dark |
+| --- | --- | --- |
+| Canvas | `#F5F7F4` | `#0D110E` |
+| Surface | `#FFFFFF` | `#151A16` |
+| Ink | `#1C1E19` | `#F1F4EE` |
+| Brand | `#1F7A4D` | `#57B585` |
+| Brand deep | `#0D3926` | `#0B2C1E` |
+| Brand soft | `#EDF4EE` | `#173224` |
+| Amber | `#B18A3D` | `#D9B266` |
+| Rose | `#B45F5F` | `#D98A86` |
+| Sky | `#4C8795` | `#83B6C6` |
+| Line | `#E8ECE7` | `#252E26` |
+
+- **Display:** Sora 600/700, tight tracking, for headlines and big numbers.
+- **Body:** Instrument Sans 400/500/600, calm interface copy.
+- **Data:** JetBrains Mono 400/500/600, uppercase micro-labels, probabilities,
+  kick-off times and model probabilities.
+- **Shape:** 9 px chips, 12 px controls, 14 px cards, 16 px bands, pills for
+  status.
+- **Spacing:** 4 / 8 / 12 / 16 / 20 / 24 / 32 px.
+- **Motion:** 200–900 ms ease-out; probability rings and meters animate once
+  on entry; the live indicator pulses gently.
+
+The tab bar holds five destinations: Today, Predictions, Analyzer, Results and
+You. The bet slip is intentionally **not** a tab: it lives in a floating
+right-hand action with a live selection count, the same place users expect a
+slip to be while browsing. The count also appears on the desk's Bet slip
+button and in the add confirmation.
+
+### Screens
+
+| | |
+| --- | --- |
+| ![Today](design/01-today.png) | ![Predictions](design/02-predictions.png) |
+| **Prediction desk** — date band, accuracy, search, date windows and the card sorted strongest first. | **Predictions** — full fixture feed with search, date windows and league filters. |
+| ![Match analysis](design/03-match-analysis.png) | ![Bet slip](design/04-bet-slip.png) |
+| **Match analysis** — model lean, probability board, rationale, form and H2H. | **Bet slip** — one market per fixture and combined model probability. |
+| ![Create slip](design/13-create-slip.png) | ![Slip ready](design/14-slip-ready.png) |
+| **Create slip** — choose Bet9ja, BetKing or SportyBet and request the code. Stake is entered on the bookmaker site. | **Slip ready** — review the selections; the code panel fills only after bookmaker confirmation. |
+| ![Track record](design/05-track-record.png) | ![Account](design/06-account.png) |
+| **Track record** — compact performance panel, filters and the public result log. | **Account** — plan, appearance, preferences and safer-play controls. |
+| ![Analyzer](design/07-analyzer.png) | ![Analyzer result](design/12-analyzer-result.png) |
+| **Bet-code analyzer** — choose Bet9ja, BetKing or SportyBet, paste a code and grade the slip. | **Suggestions** — swaps ranked ahead of confirmations, weak-leg flags and a full leg-by-leg breakdown. |
+| ![Notifications](design/09-notifications.png) | ![Sign in](design/08-sign-in.png) |
+| **Notifications** — unread filters, picks, settlements and model updates. | **Sign in** — demo member session with validation states. |
+| ![Today dark](design/10-today-dark.png) | ![Account dark](design/11-account-dark.png) |
+| **Dark theme** — the desk and slip at night. | **Dark theme** — account and preferences. |
+
+The app icon is at [`design/app-icon.png`](design/app-icon.png).
+
+## Auth, guest mode and plans
+
+- **Onboarding** is shown once per install and persisted in app storage. It
+  offers **Explore as guest** and **Sign in**.
+- **Guest mode** can browse the public desk, free markets, results and analyzer.
+  Saved picks, notifications, account settings and slip creation prompt for
+  sign-in.
+- **Registration** (`POST /auth/register`) creates a free member and signs in.
+- **Login** supports email/password and the backend's two-factor challenge.
+- **Plans are enforced** by the API: free/guest members see the free markets and
+  up to 3 slip selections; Pro members see all 14 markets and up to 20. The app
+  shows the active plan, an upgrade banner, a plan-limit prompt and a full Plans
+  screen.
+- **Upgrades are paid inside the app.** The Plans screen asks the API to start a
+  checkout, opens the hosted gateway page in an in-app WebView, then verifies
+  the reference and refreshes the member's plan. The backend chooses Paystack or
+  Bachs at random from the configured gateways, so the customer sees one neutral
+  secure checkout.
+- **Demo accounts** for testing both sides:
+  - Pro: `demo@betly.test` / `Demo@12345`
+  - Free: `free@betly.test` / `Free@12345`
+
+Demo credentials are convenience scaffolding for local evaluation; remove or
+disable them before production.
+
+## Run
+
+The mobile client talks to the Laravel mobile API. From the repository root:
+
+```bash
+# one-time/demo data
+php artisan migrate --seed
+php artisan db:seed --class=DemoEngagementSeeder --force
+php artisan betly:generate-predictions --limit=48
+php artisan betly:backfill-history --all --limit=400
+
+# API (keep running)
+php artisan serve --host=127.0.0.1 --port=8000
+```
+
+Then, on the Flutter side:
+
+```bash
+cd mobile
+flutter pub get
+adb reverse tcp:8000 tcp:8000   # USB-connected Android phone
+flutter run
+```
+
+The app defaults to `http://127.0.0.1:8000/api/v1/mobile`; `adb reverse` makes
+that work on a USB-connected phone. For an emulator or LAN setup, override:
+
+```bash
+flutter run --dart-define=BETLY_API_URL=http://10.0.2.2:8000/api/v1/mobile
+# or http://<your-lan-ip>:8000/api/v1/mobile
+```
+
+Android cleartext HTTP is enabled for this local demo and iOS permits local
+loads. Use HTTPS and remove those allowances for a production build.
+
+Requires Flutter 3.50+ (Dart 3.14). Runtime packages are `http`, `flutter_svg`,
+`shared_preferences` and `flutter_secure_storage`. The Sora / Instrument Sans /
+JetBrains Mono files are bundled under `assets/fonts/`.
+
+### Android toolchain
+
+Flutter and Gradle need a **full JDK** (with `javac`), not a headless JRE. If
+Gradle reports:
+
+```
+Toolchain installation '...' does not provide the required capabilities: [JAVA_COMPILER]
+```
+
+point Flutter at a complete JDK, for example Android Studio's bundled JBR:
+
+```bash
+flutter config --jdk-dir=/snap/android-studio/current/jbr
+flutter doctor -v   # confirm the Java binary
+```
+
+A standalone Temurin 17 or 21 installation works equally well.
+
+```bash
+flutter analyze
+flutter test
+```
+
+### Android release signing
+
+The release build intentionally has no fallback debug signature. Configure a
+release signing configuration through Gradle properties or CI secrets before
+publishing to an app store. Do not commit keystores, aliases, or passwords.
+
+## Structure
+
+```
+lib/
+  core/
+    theme/          palette, typography, component themes
+    utils/          date, money and number formatting
+    widgets/        cards, band, badges, rings, meters, sparkline, nav, slip FAB
+  data/
+    api/            timed JSON client and HTTP repository
+    repository/     repository contract and transparent demo fallback
+    models.dart     league, team, fixture, prediction, history, notification,
+                    slip analysis and suggestions
+    sample_data.dart
+  state/
+    app_state.dart  session, slip builder, notifications, analysis, appearance
+  features/
+    onboarding/     first-run onboarding and sign-in/guest gate
+    shell/          five-tab shell and floating bet slip action
+    home/           prediction desk
+    matches/        fixture feed and filters
+    match/          full match analysis
+    builder/        bet slip, bookmaker checkout and pending-code state
+    results/        track record
+    account/        login, register, plans, profile and preferences
+    analyzer/       bet-code analyzer and leg-by-leg grading
+    notifications/  inbox and unread state
+```
+
+## Mobile API
+
+The Laravel app exposes these versioned endpoints under
+`/api/v1/mobile`:
+
+| Method | Path | Access |
+| --- | --- | --- |
+| GET | `bootstrap` | public / optional auth |
+| GET | `fixtures`, `fixtures/{fixture}` | public / optional auth |
+| GET | `history` | public / optional auth |
+| GET | `bookmakers`, `plans` | public |
+| POST | `analyzer` | public / optional auth |
+| POST | `auth/register`, `auth/login`, `auth/two-factor` | public |
+| GET | `auth/me` · PATCH `auth/me` · PUT `auth/password` · DELETE `auth/account` | bearer |
+| POST | `auth/logout` | bearer |
+| GET | `notifications` · PATCH `notifications/{id}/read` · `notifications/read-all` | bearer |
+| GET | `saved-predictions` · POST `saved-predictions/{prediction}/toggle` · DELETE | bearer |
+| GET/POST | `slips` · GET `slips/{share_token}` · POST `slips/{share_token}/code` | public read / bearer create |
+| POST | `billing/checkout` · POST `billing/checkout/{reference}/verify` | bearer |
+
+Plan access is enforced server-side by `PlanAccessService`; the free plan
+receives eight visible prediction markets, while Pro receives the full board.
+The app also mirrors the limits in its add-to-slip and create-slip flows.
+Bookmaker code generation is Pro-only on both the website and the app; free
+members can still copy the selection list and place it manually.
+
+## Data boundary
+
+`AppState` depends on the small `AppRepository` contract. `ApiAppRepository`
+uses the endpoints above. The last successful public snapshot is persisted for
+offline startup. Access tokens live in secure storage; passwords are never
+persisted. The checkout API records the selections and requests a
+bookmaker code through the existing Bet9ja/BetKing/SportyBet integrations.
+Bet9ja returns manual-transfer instructions; BetKing and SportyBet can return a
+confirmed code when their public feeds list the fixture. Nothing is invented.
+
+When the API cannot be reached and no snapshot exists, the UI remains explicitly
+in demo mode. Pull-to-refresh, retry banners and account sync status expose
+offline/stale state rather than labelling sample data as live.

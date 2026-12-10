@@ -67,6 +67,11 @@ Route::get('/results', [ResultController::class, 'index'])->name('results.index'
 Route::get('/bookmakers', [BookmakerController::class, 'index'])->name('bookmakers.index');
 Route::get('/pricing', PricingController::class)->name('pricing');
 
+Route::view('/billing/mobile/success', 'billing.mobile-result', ['successful' => true])
+    ->name('billing.mobile.success');
+Route::view('/billing/mobile/cancel', 'billing.mobile-result', ['successful' => false])
+    ->name('billing.mobile.cancel');
+
 Route::get('/builder', [BuilderController::class, 'index'])->name('builder.index');
 Route::post('/builder/add/{prediction}', [BuilderController::class, 'add'])->name('builder.add')->middleware(['throttle:prediction-builder', 'not-self-excluded']);
 Route::post('/builder/remove/{prediction}', [BuilderController::class, 'remove'])->name('builder.remove')->middleware('not-self-excluded');

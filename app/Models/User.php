@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -19,7 +20,7 @@ use Illuminate\Notifications\Notifiable;
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasFactory, Notifiable, SoftDeletes;
 
     /**
      * @return array<string, string>
@@ -106,6 +107,16 @@ class User extends Authenticatable implements MustVerifyEmail
     public function loginActivities(): HasMany
     {
         return $this->hasMany(LoginActivity::class)->latest('occurred_at');
+    }
+
+    public function mobileAccessTokens(): HasMany
+    {
+        return $this->hasMany(MobileAccessToken::class);
+    }
+
+    public function mobileAuthChallenges(): HasMany
+    {
+        return $this->hasMany(MobileAuthChallenge::class);
     }
 
     public function hasTwoFactorEnabled(): bool

@@ -22,6 +22,22 @@ main,
     min-width: 0;
 }
 
+.mobile-menu-overlay {
+    isolation: isolate;
+    z-index: 9999;
+}
+
+.mobile-menu-overlay .mobile-site-nav {
+    z-index: 1;
+}
+
+code,
+.mono-wrap,
+.booking-code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
 @media (max-width: 1023.98px) {
     .prediction-desk {
         min-height: auto;
@@ -55,7 +71,7 @@ main,
     }
 
     .mobile-site-nav {
-        max-height: calc(100dvh - 6rem);
+        max-height: calc(100dvh - 6.5rem);
         overflow-y: auto;
         overscroll-behavior: contain;
     }
@@ -182,6 +198,18 @@ main,
     .mobile-actions button,
     .mobile-actions form > * {
         width: 100%;
+    }
+
+    .prediction-row-actions {
+        gap: 0.5rem;
+    }
+
+    .prediction-row-actions > * {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 2.5rem;
+        padding-inline: 0.75rem;
     }
 
     .member-heading-actions {

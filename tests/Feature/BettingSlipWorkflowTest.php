@@ -7,9 +7,11 @@ use App\Enums\PredictionConfidence;
 use App\Models\BettingSlip;
 use App\Models\BookmakerIntegration;
 use App\Models\Fixture;
+use App\Models\Plan;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\User;
+use App\Services\Billing\SubscriptionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -47,7 +49,8 @@ class BettingSlipWorkflowTest extends TestCase
         $this->get(route('slips.show', $slip->share_token))
             ->assertOk()
             ->assertSee('No booking code has been generated')
-            ->assertSee('Prepare Bet9ja Manual Transfer');
+            ->assertSee('Bookmaker codes are a Pro feature')
+            ->assertSee('How to transfer manually');
 
         $this->post(route('slips.generate', $slip->share_token))->assertRedirect();
 
@@ -96,11 +99,13 @@ class BettingSlipWorkflowTest extends TestCase
             'is_recommended' => true,
         ]);
 
-        $this->post(route('builder.add', $prediction));
-        $this->post(route('builder.store'), ['bookmaker' => 'bet9ja'])->assertRedirect();
+        $user = $this->proUser();
+
+        $this->actingAs($user)->post(route('builder.add', $prediction));
+        $this->actingAs($user)->post(route('builder.store'), ['bookmaker' => 'bet9ja'])->assertRedirect();
 
         $slip = BettingSlip::firstOrFail();
-        $this->post(route('slips.generate', $slip->share_token))->assertRedirect();
+        $this->actingAs($user)->post(route('slips.generate', $slip->share_token))->assertRedirect();
 
         $slip->refresh();
         $this->assertSame('SPORTY-REAL-CODE', $slip->code);
@@ -168,12 +173,14 @@ class BettingSlipWorkflowTest extends TestCase
             ]),
         ]);
 
-        $this->post(route('builder.add', $prediction));
-        $this->post(route('builder.store'), ['bookmaker' => 'betking'])->assertRedirect();
+        $user = $this->proUser();
+
+        $this->actingAs($user)->post(route('builder.add', $prediction));
+        $this->actingAs($user)->post(route('builder.store'), ['bookmaker' => 'betking'])->assertRedirect();
 
         $slip = BettingSlip::latest('id')->firstOrFail();
         $this->assertSame('betking', $slip->bookmaker->slug);
-        $this->post(route('slips.generate', $slip->share_token))->assertRedirect();
+        $this->actingAs($user)->post(route('slips.generate', $slip->share_token))->assertRedirect();
 
         $slip->refresh();
         $this->assertSame('TESTKING', $slip->code);
@@ -226,5 +233,17 @@ class BettingSlipWorkflowTest extends TestCase
         $this->post(route('builder.add', $second))->assertSessionHas('error');
 
         $this->assertSame([$first->id], session('builder.selections'));
+    }
+
+    private function proUser(): User
+    {
+        $user = User::factory()->create(['email_verified_at' => now()]);
+
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        return $user;
     }
 }

@@ -1,0 +1,979 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../core/config/app_config.dart';
+import '../core/storage/app_storage.dart';
+import '../data/app_exception.dart';
+import '../data/models.dart';
+import '../data/repository/app_repository.dart';
+import '../data/repository/demo_repository.dart';
+import '../data/sample_data.dart';
+
+class AppState extends ChangeNotifier {
+  AppState({
+    AppRepository? repository,
+    AppStorage? storage,
+    bool autoInitialize = true,
+  }) : _repository = repository ?? DemoAppRepository(),
+       _storage = storage ?? PersistentAppStorage(),
+       _usesDemoRepository =
+           repository == null || repository.runtimeType == DemoAppRepository {
+    _fixtures = List<FixtureView>.of(SampleData.fixtureViews);
+    _history = List<HistoryRecord>.of(SampleData.history);
+    _notifications = List<AppNotification>.of(SampleData.notifications);
+    if (_usesDemoRepository) {
+      _userName = 'Ada Okonkwo';
+      _userEmail = 'ada@betly.app';
+      _isPro = true;
+      _planName = 'Pro';
+    }
+    if (autoInitialize) {
+      unawaited(load());
+    }
+  }
+
+  final AppRepository _repository;
+  final AppStorage _storage;
+  final bool _usesDemoRepository;
+
+  bool _isLoading = false;
+  bool _hasLoaded = false;
+  bool _isRefreshing = false;
+  bool _disposed = false;
+  bool _storageLoaded = false;
+  bool _autoLoginSuppressed = false;
+  String? _token;
+  bool _rememberSignIn = true;
+  List<FixtureView> _fixtures = const <FixtureView>[];
+  List<HistoryRecord> _history = const <HistoryRecord>[];
+  List<AppNotification> _notifications = const <AppNotification>[];
+  ModelStats _stats = SampleData.stats;
+  final List<BuilderSelection> _selections = <BuilderSelection>[];
+  final Set<String> _savedPredictionIds = <String>{};
+  final Set<String> _readNotificationIds = <String>{};
+
+  ThemeMode _themeMode = ThemeMode.light;
+  String? _userName;
+  String? _userEmail;
+  String _username = '';
+  String _timezone = 'Africa/Lagos';
+  bool _isPro = false;
+  String _planName = 'Free';
+  bool _onboardingComplete = true;
+  List<Plan> _plans = const <Plan>[];
+  bool _plansLoading = false;
+  bool _notificationsEnabled = true;
+  String _dataMode = 'demo';
+  String? _errorMessage;
+  DateTime? _lastSyncedAt;
+
+  bool get isLoading => _isLoading;
+  bool get hasLoaded => _hasLoaded;
+  bool get isRefreshing => _isRefreshing;
+  bool get onboardingComplete => _onboardingComplete;
+  List<Plan> get plans => List<Plan>.unmodifiable(_plans);
+  bool get plansLoading => _plansLoading;
+  bool get hasError => _errorMessage != null;
+  String? get errorMessage => _errorMessage;
+  String get dataMode => _dataMode;
+  DateTime? get lastSyncedAt => _lastSyncedAt;
+  bool get hasAuthenticatedToken => _token != null;
+  List<FixtureView> get fixtures => List<FixtureView>.unmodifiable(_fixtures);
+  List<HistoryRecord> get history => List<HistoryRecord>.unmodifiable(_history);
+  ModelStats get stats => _stats;
+  List<AppNotification> get notifications =>
+      List<AppNotification>.unmodifiable(_notifications);
+  int get unreadNotificationCount =>
+      _notifications.where((notification) => !notification.read).length;
+  List<BuilderSelection> get selections =>
+      List<BuilderSelection>.unmodifiable(_selections);
+  ThemeMode get themeMode => _themeMode;
+  String? get userName => _userName;
+  String? get userEmail => _userEmail;
+  String get username => _username;
+  String get timezone => _timezone;
+  bool get isSignedIn =>
+      _userEmail != null && (_usesDemoRepository || _token != null);
+  bool get isPro => _isPro;
+  String get planName => isSignedIn ? _planName : 'Guest';
+  int get maxSelections => isPro ? 20 : 3;
+  bool get notificationsEnabled => _notificationsEnabled;
+
+  double get combinedProbability {
+    if (_selections.isEmpty) {
+      return 0;
+    }
+    return _selections.fold<double>(
+          1,
+          (carry, selection) => carry * (selection.probability / 100),
+        ) *
+        100;
+  }
+
+  Future<void> load() async {
+    if (_isRefreshing) {
+      return;
+    }
+    _isRefreshing = true;
+    _errorMessage = null;
+    _isLoading = !_hasLoaded;
+    _notify();
+
+    await _loadLocalState();
+    if (_disposed) {
+      return;
+    }
+
+    if (!_usesDemoRepository && _token == null && kDemoAutoLogin && !_autoLoginSuppressed) {
+      try {
+        final result = await _repository.login(kDemoEmail, kDemoPassword);
+        if (!result.twoFactorRequired) {
+          await _completeAuthentication(result);
+        }
+      } on AppException {
+        // Public predictions remain available when the demo session cannot start.
+      }
+    }
+
+    if (_usesDemoRepository) {
+      final data = await _repository.fetchBootstrap();
+      _applyBootstrap(data);
+      _dataMode = 'demo';
+      _hasLoaded = true;
+      _isLoading = false;
+      _isRefreshing = false;
+      _notify();
+      return;
+    }
+
+    try {
+      final data = await _repository.fetchBootstrap();
+      if (_disposed) {
+        return;
+      }
+      _applyBootstrap(data, replace: true);
+      _dataMode = data.dataMode;
+      _errorMessage = null;
+      _lastSyncedAt = DateTime.now();
+      await _persistBootstrap(data);
+      await _loadAuthenticatedData();
+    } on AppException catch (error) {
+      if (_disposed) {
+        return;
+      }
+      _errorMessage = error.message;
+      if (_dataMode != 'cached') {
+        _dataMode = 'demo';
+      }
+    } catch (_) {
+      if (_disposed) {
+        return;
+      }
+      _errorMessage = 'Betly could not refresh your data. Please try again.';
+      _dataMode = 'cached';
+    } finally {
+      if (!_disposed) {
+        _isLoading = false;
+        _hasLoaded = true;
+        _isRefreshing = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<void> refresh() => load();
+  Future<void> retry() => load();
+
+  Future<void> _loadLocalState() async {
+    if (_storageLoaded) {
+      return;
+    }
+    try {
+      await _storage.load().timeout(const Duration(seconds: 4));
+      _storageLoaded = true;
+      _themeMode = _storage.themeMode;
+      _onboardingComplete = _usesDemoRepository
+          ? true
+          : _storage.onboardingComplete;
+      _notificationsEnabled = _storage.notificationsEnabled;
+      _savedPredictionIds
+        ..clear()
+        ..addAll(_storage.savedPredictionIds);
+      _readNotificationIds.addAll(_storage.readNotificationIds);
+      final userJson = _storage.userJson;
+      if (userJson != null) {
+        final decoded = jsonDecode(userJson);
+        if (decoded is Map<String, dynamic>) {
+          _applyUser(AppUser.fromJson(decoded));
+        } else if (decoded is Map) {
+          _applyUser(
+            AppUser.fromJson(
+              decoded.map((key, value) => MapEntry('$key', value)),
+            ),
+          );
+        }
+      }
+      try {
+        _token = await _storage.readToken();
+        _repository.setAccessToken(_token);
+      } catch (_) {
+        _token = null;
+      }
+      final synced = DateTime.tryParse(_storage.lastSyncedAt ?? '');
+      if (synced != null) {
+        _lastSyncedAt = synced.toLocal();
+      }
+      final cached = _storage.cachedBootstrap;
+      if (!_usesDemoRepository && cached != null) {
+        _applyBootstrap(BootstrapData.fromJson(cached), replace: true);
+        _dataMode = 'cached';
+      }
+      _restoreSelections(_storage.builderPredictionIds);
+      _applyNotificationReadState();
+      _notify();
+    } catch (_) {
+      // Storage is an enhancement: private browsing or a platform plugin failure
+      // must not prevent the demo or network client from rendering.
+    }
+  }
+
+  Future<void> _persistBootstrap(BootstrapData data) async {
+    if (!_storageLoaded) {
+      return;
+    }
+    await _storage.setCachedBootstrap(data.toJson());
+    await _storage.setLastSyncedAt(_lastSyncedAt ?? DateTime.now());
+  }
+
+  void _applyBootstrap(BootstrapData data, {bool replace = false}) {
+    if (replace || data.fixtures.isNotEmpty) {
+      _fixtures = List<FixtureView>.of(data.fixtures);
+    }
+    if (replace || data.history.isNotEmpty) {
+      _history = List<HistoryRecord>.of(data.history);
+    }
+    if (replace ||
+        data.stats.weeklyAccuracy.isNotEmpty ||
+        data.stats.settled > 0) {
+      _stats = data.stats;
+    }
+    if (replace || data.notifications.isNotEmpty) {
+      _notifications = List<AppNotification>.of(data.notifications);
+    }
+    if (replace || data.savedPredictionIds.isNotEmpty) {
+      _savedPredictionIds
+        ..clear()
+        ..addAll(data.savedPredictionIds);
+    }
+    _applyNotificationReadState();
+  }
+
+  Future<void> _loadAuthenticatedData() async {
+    if (_token == null) {
+      return;
+    }
+    try {
+      final user = await _repository.currentUser();
+      if (user != null) {
+        _applyUser(user);
+        await _storage.setUserJson(jsonEncode(user.toJson()));
+      }
+    } on AppException {
+      // Public bootstrap remains usable when /auth/me is temporarily unavailable.
+    }
+    try {
+      final notifications = await _repository.fetchNotifications();
+      if (notifications.isNotEmpty) {
+        _notifications = notifications;
+        _applyNotificationReadState();
+      }
+    } on AppException {
+      // Keep the last known inbox.
+    }
+    try {
+      final ids = await _repository.fetchSavedPredictionIds();
+      _savedPredictionIds
+        ..clear()
+        ..addAll(ids);
+      await _storage.setSavedPredictionIds(_savedPredictionIds);
+    } on AppException {
+      // Keep the locally persisted saved picks.
+    }
+  }
+
+  Future<AuthResult> login(
+    String email,
+    String password, {
+    bool remember = true,
+  }) async {
+    _rememberSignIn = remember;
+    final result = await _repository.login(email, password);
+    if (!result.twoFactorRequired) {
+      await _completeAuthentication(result);
+    }
+    return result;
+  }
+
+  Future<AuthResult> register({
+    required String name,
+    required String email,
+    required String password,
+    String timezone = 'Africa/Lagos',
+  }) async {
+    final result = await _repository.register(
+      name: name,
+      email: email,
+      password: password,
+      timezone: timezone,
+    );
+    await _completeAuthentication(result);
+    return result;
+  }
+
+  Future<AuthResult> verifyTwoFactor(String challengeId, String code) async {
+    final result = await _repository.verifyTwoFactor(challengeId, code);
+    await _completeAuthentication(result);
+    return result;
+  }
+
+  Future<void> _completeAuthentication(AuthResult result) async {
+    final token = result.token;
+    final user = result.user;
+    if (token == null || user == null) {
+      throw const AppException('Sign-in did not return a valid session.');
+    }
+    _token = token;
+    _repository.setAccessToken(token);
+    try {
+      if (_rememberSignIn) {
+        await _storage.writeToken(token);
+        await _storage.setUserJson(jsonEncode(user.toJson()));
+      } else {
+        await _storage.writeToken(null);
+        await _storage.setUserJson(null);
+      }
+    } catch (_) {
+      // Authentication remains valid for the current process.
+    }
+    _applyUser(user);
+    await _loadAuthenticatedData();
+    _notify();
+    await load();
+  }
+
+  Future<void> signOut() async {
+    try {
+      if (_token != null && !_usesDemoRepository) {
+        await _repository.logout();
+      }
+    } on AppException catch (error) {
+      _errorMessage = error.message;
+    } finally {
+      _token = null;
+      _repository.setAccessToken(null);
+      _autoLoginSuppressed = true;
+      _userName = null;
+      _userEmail = null;
+      _isPro = false;
+      _planName = 'Free';
+      try {
+        await _storage.writeToken(null);
+        await _storage.setUserJson(null);
+      } catch (_) {
+        // Local sign-out must still succeed when secure storage is unavailable.
+      }
+      _notify();
+      await load();
+    }
+  }
+
+  Future<void> updateProfile({
+    required String name,
+    required String email,
+    required String username,
+    required String timezone,
+  }) async {
+    final user = await _repository.updateProfile(
+      name: name,
+      email: email,
+      username: username,
+      timezone: timezone,
+    );
+    _applyUser(user);
+    await _storage.setUserJson(jsonEncode(user.toJson()));
+    _notify();
+  }
+
+  Future<void> updatePassword({
+    required String currentPassword,
+    required String password,
+  }) => _repository.updatePassword(
+    currentPassword: currentPassword,
+    password: password,
+  );
+
+  Future<void> deleteAccount({required String currentPassword}) async {
+    await _repository.deleteAccount(
+      currentPassword: currentPassword,
+      confirmation: 'DELETE',
+    );
+    _token = null;
+    _repository.setAccessToken(null);
+    _userName = null;
+    _userEmail = null;
+    _isPro = false;
+    _planName = 'Free';
+    await _storage.writeToken(null);
+    await _storage.setUserJson(null);
+    _notify();
+  }
+
+  void signIn({String? name, String? email, bool pro = true}) {
+    _userName = name ?? 'Ada Okonkwo';
+    _userEmail = email ?? 'ada@betly.app';
+    _isPro = pro;
+    _persistUser();
+    _notify();
+  }
+
+  void _applyUser(AppUser user) {
+    _userName = user.name;
+    _userEmail = user.email;
+    _username = user.username;
+    _timezone = user.timezone;
+    _isPro = user.pro;
+    _planName = user.planName.isNotEmpty
+        ? user.planName
+        : (user.pro ? 'Pro' : 'Free');
+  }
+
+  Future<void> completeOnboarding() async {
+    if (_onboardingComplete) {
+      return;
+    }
+    _onboardingComplete = true;
+    _notify();
+    if (_storageLoaded) {
+      await _storage.setOnboardingComplete(true);
+    }
+  }
+
+  void _persistUser() {
+    if (_userEmail == null) {
+      return;
+    }
+    unawaited(
+      _storage
+          .setUserJson(
+            jsonEncode(
+              AppUser(
+                id: '',
+                name: _userName ?? 'Betly member',
+                email: _userEmail!,
+                pro: _isPro,
+              ).toJson(),
+            ),
+          )
+          .catchError((_) {}),
+    );
+  }
+
+  FixtureView? fixtureById(String id) {
+    for (final fixture in _fixtures) {
+      if (fixture.fixture.id == id) {
+        return fixture;
+      }
+    }
+    return null;
+  }
+
+  bool isSelected(Prediction prediction) =>
+      _selections.any((selection) => selection.prediction.id == prediction.id);
+
+  bool isFixtureInSlip(String fixtureId) =>
+      _selections.any((selection) => selection.fixture.id == fixtureId);
+
+  /// Chooses a market for a fixture, replacing any existing market from the
+  /// same match. Returns true when an existing selection was swapped out.
+  bool selectMarket(Fixture fixture, Prediction prediction) {
+    if (isSelected(prediction)) {
+      return false;
+    }
+    final replaced = isFixtureInSlip(fixture.id);
+    _selections.removeWhere((selection) => selection.fixture.id == fixture.id);
+    _selections.add(BuilderSelection(fixture: fixture, prediction: prediction));
+    _persistSelections();
+    _notify();
+    return replaced;
+  }
+
+  bool addSelection(Fixture fixture, Prediction prediction) {
+    if (isFixtureInSlip(fixture.id)) {
+      return false;
+    }
+    _selections.add(BuilderSelection(fixture: fixture, prediction: prediction));
+    _persistSelections();
+    _notify();
+    return true;
+  }
+
+  void removeSelection(Prediction prediction) {
+    _selections.removeWhere(
+      (selection) => selection.prediction.id == prediction.id,
+    );
+    _persistSelections();
+    _notify();
+  }
+
+  void removeFixture(String fixtureId) {
+    _selections.removeWhere((selection) => selection.fixture.id == fixtureId);
+    _persistSelections();
+    _notify();
+  }
+
+  void clearBuilder() {
+    _selections.clear();
+    _persistSelections();
+    _notify();
+  }
+
+  void _restoreSelections(List<String> ids) {
+    _selections.clear();
+    for (final view in _fixtures) {
+      for (final prediction in view.predictions) {
+        if (ids.contains(prediction.id)) {
+          _selections.add(
+            BuilderSelection(fixture: view.fixture, prediction: prediction),
+          );
+          break;
+        }
+      }
+    }
+  }
+
+  void _persistSelections() {
+    if (!_storageLoaded) {
+      return;
+    }
+    unawaited(
+      _storage
+          .setBuilderPredictionIds(
+            _selections.map((item) => item.prediction.id).toList(),
+          )
+          .catchError((_) {}),
+    );
+  }
+
+  AppNotification? notificationById(String id) {
+    for (final notification in _notifications) {
+      if (notification.id == id) {
+        return notification;
+      }
+    }
+    return null;
+  }
+
+  Future<void> markNotificationRead(String id) async {
+    final index = _notifications.indexWhere(
+      (notification) => notification.id == id,
+    );
+    if (index == -1 || _notifications[index].read) {
+      return;
+    }
+    final previous = _notifications;
+    _setNotificationRead(index, true);
+    _readNotificationIds.add(id);
+    await _persistReadIds();
+    if (_token == null || _usesDemoRepository) {
+      return;
+    }
+    try {
+      await _repository.markNotificationRead(id);
+    } catch (error) {
+      _notifications = previous;
+      _readNotificationIds.remove(id);
+      await _persistReadIds();
+      _notify();
+      if (error is AppException) {
+        _errorMessage = error.message;
+        rethrow;
+      }
+      throw const AppException('Could not update the notification.');
+    }
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    final previous = _notifications;
+    final ids = _notifications
+        .where((item) => !item.read)
+        .map((item) => item.id);
+    if (ids.isEmpty) {
+      return;
+    }
+    _notifications = _notifications
+        .map((item) => item.copyWith(read: true))
+        .toList();
+    _readNotificationIds.addAll(ids);
+    await _persistReadIds();
+    if (_token == null || _usesDemoRepository) {
+      return;
+    }
+    try {
+      await _repository.markAllNotificationsRead();
+    } catch (error) {
+      _notifications = previous;
+      for (final id in ids) {
+        _readNotificationIds.remove(id);
+      }
+      await _persistReadIds();
+      _notify();
+      if (error is AppException) {
+        _errorMessage = error.message;
+        rethrow;
+      }
+      throw const AppException('Could not mark notifications as read.');
+    }
+  }
+
+  void _setNotificationRead(int index, bool read) {
+    final updated = <AppNotification>[..._notifications];
+    updated[index] = updated[index].copyWith(read: read);
+    _notifications = updated;
+    _notify();
+  }
+
+  void _applyNotificationReadState() {
+    if (_readNotificationIds.isEmpty) {
+      return;
+    }
+    _notifications = _notifications
+        .map(
+          (item) => _readNotificationIds.contains(item.id)
+              ? item.copyWith(read: true)
+              : item,
+        )
+        .toList();
+  }
+
+  Future<void> _persistReadIds() async {
+    if (_storageLoaded) {
+      await _storage.setReadNotificationIds(_readNotificationIds);
+    }
+  }
+
+  bool isSaved(Prediction prediction) =>
+      _savedPredictionIds.contains(prediction.id);
+
+  Future<void> toggleSaved(Prediction prediction) async {
+    final wasSaved = isSaved(prediction);
+    if (wasSaved) {
+      _savedPredictionIds.remove(prediction.id);
+    } else {
+      _savedPredictionIds.add(prediction.id);
+    }
+    _notify();
+    if (_storageLoaded) {
+      await _storage.setSavedPredictionIds(_savedPredictionIds);
+    }
+    if (_token == null || _usesDemoRepository) {
+      return;
+    }
+    try {
+      if (wasSaved) {
+        await _repository.removeSavedPrediction(prediction.id);
+      } else {
+        await _repository.savePrediction(prediction.id);
+      }
+    } catch (error) {
+      if (wasSaved) {
+        _savedPredictionIds.add(prediction.id);
+      } else {
+        _savedPredictionIds.remove(prediction.id);
+      }
+      if (_storageLoaded) {
+        await _storage.setSavedPredictionIds(_savedPredictionIds);
+      }
+      _notify();
+      if (error is AppException) {
+        _errorMessage = error.message;
+        rethrow;
+      }
+      throw const AppException('Could not save the prediction.');
+    }
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (_themeMode == mode) {
+      return;
+    }
+    _themeMode = mode;
+    _notify();
+    if (_storageLoaded) {
+      await _storage.setThemeMode(mode);
+    }
+  }
+
+  Future<void> toggleDarkMode() => setThemeMode(
+    _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+  );
+
+  Future<void> setNotificationsEnabled(bool value) async {
+    _notificationsEnabled = value;
+    _notify();
+    if (_storageLoaded) {
+      await _storage.setNotificationsEnabled(value);
+    }
+  }
+
+  void clearError() {
+    _errorMessage = null;
+    _notify();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  SlipAnalysis analyzeSlip(Bookmaker bookmaker, String code) {
+    final legs = SampleData.slipLegsFor(bookmaker);
+    final views = _fixtures.isEmpty ? SampleData.fixtureViews : _fixtures;
+    final suggestions = <LegSuggestion>[];
+    final seenFixtures = <String>{};
+    for (final leg in legs) {
+      if (!seenFixtures.add(leg.fixtureId)) {
+        continue;
+      }
+      FixtureView? view;
+      for (final candidate in views) {
+        if (candidate.fixture.id == leg.fixtureId) {
+          view = candidate;
+          break;
+        }
+      }
+      if (view == null || view.predictions.isEmpty) {
+        continue;
+      }
+      var best = view.predictions.first;
+      for (final prediction in view.predictions) {
+        if (prediction.probability > best.probability) {
+          best = prediction;
+        }
+      }
+      suggestions.add(
+        LegSuggestion(
+          fixtureLabel: leg.fixtureLabel,
+          marketName: best.marketName,
+          outcomeLabel: best.outcomeLabel,
+          probability: best.probability,
+          currentProbability: leg.probability,
+          isCurrent:
+              best.marketName == leg.marketName &&
+              best.outcomeLabel == leg.outcomeLabel,
+        ),
+      );
+    }
+    suggestions.sort((a, b) {
+      if (a.isCurrent != b.isCurrent) {
+        return a.isCurrent ? 1 : -1;
+      }
+      return b.probability.compareTo(a.probability);
+    });
+    final overall = legs.isEmpty
+        ? 0.0
+        : legs.fold<double>(
+                1,
+                (carry, leg) => carry * (leg.probability / 100),
+              ) *
+              100;
+    final average = legs.isEmpty
+        ? 0.0
+        : legs.map((leg) => leg.probability).reduce((a, b) => a + b) /
+              legs.length;
+    final grade = switch (overall) {
+      >= 60 => SlipGrade.strong,
+      >= 35 => SlipGrade.moderate,
+      >= 15 => SlipGrade.risky,
+      _ => SlipGrade.longShot,
+    };
+    final flags = <String>[];
+    if (legs.length >= 6) {
+      flags.add(
+        '${legs.length} legs. Long accumulators multiply risk quickly.',
+      );
+    }
+    final belowEven = legs.where((leg) => leg.probability < 50).length;
+    if (belowEven > 0) {
+      flags.add(
+        '$belowEven ${belowEven == 1 ? 'leg is' : 'legs are'} below a 50% chance.',
+      );
+    }
+    SlipLeg? weakest;
+    for (final leg in legs) {
+      if (weakest == null || leg.probability < weakest.probability) {
+        weakest = leg;
+      }
+    }
+    if (weakest != null && weakest.probability < 40) {
+      flags.add(
+        'The weakest leg is ${weakest.fixtureLabel} '
+        '(${weakest.outcomeLabel}, ${weakest.probability.toStringAsFixed(1)}%).',
+      );
+    }
+    if (legs.length > 4) {
+      final strongest = <SlipLeg>[...legs]
+        ..sort((a, b) => b.probability.compareTo(a.probability));
+      final trimmed =
+          strongest
+              .take(4)
+              .fold<double>(
+                1,
+                (carry, leg) => carry * (leg.probability / 100),
+              ) *
+          100;
+      flags.add(
+        'Trim to the four strongest legs to lift the combined chance from '
+        '${overall.toStringAsFixed(1)}% to ${trimmed.toStringAsFixed(1)}%.',
+      );
+    }
+    return SlipAnalysis(
+      bookmaker: bookmaker,
+      code: code.trim().toUpperCase(),
+      legs: legs,
+      suggestions: suggestions,
+      flags: flags,
+      overallProbability: overall,
+      averageLeg: average,
+      grade: grade,
+      sample: true,
+    );
+  }
+
+  Future<void> loadPlans({bool force = false}) async {
+    if (_plans.isNotEmpty && !force) {
+      return;
+    }
+    _plansLoading = true;
+    _notify();
+    try {
+      _plans = await _repository.fetchPlans();
+    } catch (error) {
+      if (error is AppException) {
+        _errorMessage = error.message;
+      }
+    } finally {
+      _plansLoading = false;
+      _notify();
+    }
+  }
+
+  Future<CheckoutSession> startCheckout(Plan plan) async {
+    if (_usesDemoRepository) {
+      throw const AppException(
+        'Connect the Betly API to start a secure checkout.',
+      );
+    }
+    if (!isSignedIn) {
+      throw const AppException('Sign in before starting a payment.');
+    }
+    return _repository.startCheckout(plan.slug);
+  }
+
+  Future<CheckoutResult> verifyCheckout(String reference) async {
+    final result = await _repository.verifyCheckout(reference);
+    if (result.user != null) {
+      _applyUser(result.user!);
+      try {
+        await _storage.setUserJson(jsonEncode(result.user!.toJson()));
+      } catch (_) {
+        // A verified plan still applies when local persistence is unavailable.
+      }
+    }
+    if (result.successful) {
+      await loadPlans(force: true);
+    }
+    _notify();
+    return result;
+  }
+
+  Future<void> refreshProfile() async {
+    if (!isSignedIn || _usesDemoRepository) {
+      return;
+    }
+    try {
+      final user = await _repository.currentUser();
+      if (user != null) {
+        _applyUser(user);
+        await _storage.setUserJson(jsonEncode(user.toJson()));
+        _notify();
+      }
+    } on AppException catch (error) {
+      _errorMessage = error.message;
+    }
+  }
+
+  Future<RemoteSlip> createSlip(Bookmaker bookmaker) async {
+    if (_usesDemoRepository) {
+      throw const AppException(
+        'Connect the Betly API to create a live slip and request a code.',
+      );
+    }
+    final ids = _selections
+        .map((selection) => int.tryParse(selection.prediction.id))
+        .whereType<int>()
+        .toList();
+    if (ids.isEmpty || ids.length != _selections.length) {
+      throw const AppException(
+        'This slip contains demo selections. Reload live predictions and try again.',
+      );
+    }
+    return _repository.createSlip(
+      bookmaker: bookmaker.slug,
+      predictionIds: ids,
+    );
+  }
+
+  Future<SlipAnalysis> analyzeSlipForCurrentMode(
+    Bookmaker bookmaker,
+    String code,
+  ) async {
+    if (_usesDemoRepository) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      return analyzeSlip(bookmaker, code);
+    }
+
+    try {
+      return await _repository.analyzeBookingCode(bookmaker, code);
+    } on AppException {
+      // Sample codes and offline use keep the transparent local demo.
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      return analyzeSlip(bookmaker, code);
+    }
+  }
+}
+
+class AppScope extends InheritedNotifier<AppState> {
+  const AppScope({super.key, required AppState state, required super.child})
+    : super(notifier: state);
+
+  static AppState of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
+    assert(scope != null, 'No AppScope found in context');
+    return scope!.notifier!;
+  }
+
+  static AppState read(BuildContext context) {
+    final scope = context.getInheritedWidgetOfExactType<AppScope>();
+    assert(scope != null, 'No AppScope found in context');
+    return scope!.notifier!;
+  }
+}

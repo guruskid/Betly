@@ -1,0 +1,1174 @@
+import 'package:flutter/foundation.dart';
+
+Map<String, dynamic> _jsonMap(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  if (value is Map) {
+    return value.map((key, item) => MapEntry('$key', item));
+  }
+  return const <String, dynamic>{};
+}
+
+String _text(Object? value, {String fallback = ''}) {
+  final text = value?.toString().trim();
+  return text == null || text.isEmpty ? fallback : text;
+}
+
+double _number(Object? value, {double fallback = 0}) {
+  if (value is num) {
+    return value.toDouble();
+  }
+  return double.tryParse(_text(value)) ?? fallback;
+}
+
+int? _integer(Object? value) {
+  if (value is num) {
+    return value.toInt();
+  }
+  return int.tryParse(_text(value));
+}
+
+bool _boolean(Object? value) {
+  if (value is bool) {
+    return value;
+  }
+  if (value is num) {
+    return value != 0;
+  }
+  return <String>{'true', '1', 'yes'}.contains(_text(value).toLowerCase());
+}
+
+DateTime? _date(Object? value) {
+  if (value == null) {
+    return null;
+  }
+  return DateTime.tryParse(_text(value))?.toLocal();
+}
+
+T _safeEnum<T extends Enum>(
+  Object? value,
+  List<T> values,
+  T fallback, {
+  bool camelCase = false,
+}) {
+  final raw = _text(value)
+      .replaceAll('-', '_')
+      .replaceAll(' ', '_')
+      .toLowerCase();
+  if (fallback is FixtureStatus) {
+    final alias = switch (raw) {
+      'not_started' || 'upcoming' || 'ns' => FixtureStatus.scheduled,
+      'in_progress' || 'in_play' || 'playing' => FixtureStatus.live,
+      'half_time' || 'ht' => FixtureStatus.halftime,
+      'full_time' ||
+      'ft' ||
+      'completed' ||
+      'finished' => FixtureStatus.finished,
+      'cancelled' || 'canceled' || 'abandoned' => FixtureStatus.postponed,
+      _ => null,
+    };
+    if (alias != null) {
+      return alias as T;
+    }
+  }
+  if (fallback is MarketCategory) {
+    final alias = switch (raw) {
+      'match_result' || 'full_time_result' || '1x2' => MarketCategory.result,
+      'double_chance' => MarketCategory.doubleChance,
+      'goals' || 'total_goals' => MarketCategory.goals,
+      'both_teams_to_score' || 'btts' => MarketCategory.btts,
+      'half_time' || 'first_half' => MarketCategory.halfTime,
+      _ => null,
+    };
+    if (alias != null) {
+      return alias as T;
+    }
+  }
+  if (fallback is HistoryStatus && <String>{'void', 'voided'}.contains(raw)) {
+    return HistoryStatus.void_ as T;
+  }
+  for (final item in values) {
+    final name = camelCase
+        ? item.name.replaceAllMapped(
+            RegExp('[A-Z]'),
+            (match) => '_${match[0]!.toLowerCase()}',
+          )
+        : item.name;
+    if (name.toLowerCase().replaceFirst(RegExp(r'_+$'), '') ==
+            raw.replaceFirst(RegExp(r'_+$'), '') ||
+        _text(value).toLowerCase() == item.name.toLowerCase()) {
+      return item;
+    }
+  }
+  return fallback;
+}
+
+enum Confidence {
+  low('Low'),
+  medium('Medium'),
+  high('High');
+
+  const Confidence(this.label);
+
+  final String label;
+}
+
+enum FixtureStatus {
+  scheduled('Scheduled'),
+  live('Live'),
+  halftime('Half-time'),
+  finished('Full time'),
+  postponed('Postponed');
+
+  const FixtureStatus(this.label);
+
+  final String label;
+
+  bool get isLive =>
+      this == FixtureStatus.live || this == FixtureStatus.halftime;
+  bool get isFinished => this == FixtureStatus.finished;
+}
+
+enum MarketCategory {
+  result('Match result'),
+  doubleChance('Double chance'),
+  goals('Goals'),
+  btts('Both teams to score'),
+  halfTime('Half-time'),
+  specials('Specials');
+
+  const MarketCategory(this.label);
+
+  final String label;
+}
+
+enum HistoryStatus {
+  won('Won'),
+  lost('Lost'),
+  pending('Pending'),
+  void_('Void');
+
+  const HistoryStatus(this.label);
+
+  final String label;
+}
+
+@immutable
+class League {
+  const League({
+    required this.name,
+    required this.shortName,
+    required this.country,
+  });
+
+  final String name;
+  final String shortName;
+  final String country;
+
+  factory League.fromJson(Map<String, dynamic> json) {
+    return League(
+      name: _text(json['name'], fallback: 'Unknown league'),
+      shortName: _text(
+        json['short_name'] ?? json['shortName'] ?? json['abbreviation'],
+        fallback: 'LEA',
+      ),
+      country: _text(json['country'], fallback: 'International'),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'name': name,
+    'short_name': shortName,
+    'country': country,
+  };
+}
+
+@immutable
+class Team {
+  const Team({
+    required this.name,
+    required this.shortName,
+    required this.form,
+    this.logoUrl,
+  });
+
+  final String name;
+  final String shortName;
+  final String? logoUrl;
+
+  /// Most recent first, e.g. `W D L W W`.
+  final String form;
+
+  factory Team.fromJson(Map<String, dynamic> json) {
+    final form = json['form'];
+    return Team(
+      name: _text(json['name'], fallback: 'Unknown team'),
+      shortName: _text(
+        json['short_name'] ?? json['shortName'] ?? json['code'],
+        fallback: '—',
+      ),
+      form: _text(form is List ? form.join(' ') : form),
+      logoUrl: _text(json['logo_url'] ?? json['logoUrl'] ?? json['crest']).isEmpty
+          ? null
+          : _text(json['logo_url'] ?? json['logoUrl'] ?? json['crest']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'name': name,
+    'short_name': shortName,
+    'form': form,
+    'logo_url': logoUrl,
+  };
+
+  List<String> get formSequence =>
+      form.split(' ').where((result) => result.isNotEmpty).toList();
+}
+
+@immutable
+class Fixture {
+  const Fixture({
+    required this.id,
+    required this.league,
+    required this.homeTeam,
+    required this.awayTeam,
+    required this.kickoff,
+    required this.status,
+    required this.venue,
+    required this.round,
+    this.homeScore,
+    this.awayScore,
+  });
+
+  final String id;
+  final League league;
+  final Team homeTeam;
+  final Team awayTeam;
+  final DateTime kickoff;
+  final FixtureStatus status;
+  final String venue;
+  final String round;
+  final int? homeScore;
+  final int? awayScore;
+
+  factory Fixture.fromJson(Map<String, dynamic> json) {
+    final homeTeam = _jsonMap(
+      json['home_team'] ?? json['homeTeam'] ?? json['home'],
+    );
+    final awayTeam = _jsonMap(
+      json['away_team'] ?? json['awayTeam'] ?? json['away'],
+    );
+    final score = _jsonMap(json['scores'] ?? json['score']);
+    return Fixture(
+      id: _text(json['id'], fallback: 'fixture'),
+      league: League.fromJson(_jsonMap(json['league'])),
+      homeTeam: Team.fromJson(homeTeam),
+      awayTeam: Team.fromJson(awayTeam),
+      kickoff:
+          _date(json['kickoff'] ?? json['kickoff_at'] ?? json['starts_at']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      status: _safeEnum(
+        json['status'],
+        FixtureStatus.values,
+        FixtureStatus.scheduled,
+      ),
+      venue: _text(json['venue'] ?? json['stadium']),
+      round: _text(json['round'] ?? json['matchday'], fallback: 'Matchday'),
+      homeScore: _integer(json['home_score'] ?? score['home']),
+      awayScore: _integer(json['away_score'] ?? score['away']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'league': league.toJson(),
+    'home_team': homeTeam.toJson(),
+    'away_team': awayTeam.toJson(),
+    'kickoff': kickoff.toUtc().toIso8601String(),
+    'status': status.name,
+    'venue': venue,
+    'round': round,
+    'home_score': homeScore,
+    'away_score': awayScore,
+  };
+
+  bool get hasScore => homeScore != null && awayScore != null;
+
+  bool get isToday {
+    final now = DateTime.now();
+    return kickoff.year == now.year &&
+        kickoff.month == now.month &&
+        kickoff.day == now.day;
+  }
+
+  bool get isTomorrow {
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    return kickoff.year == tomorrow.year &&
+        kickoff.month == tomorrow.month &&
+        kickoff.day == tomorrow.day;
+  }
+
+  bool get isWeekend => kickoff.weekday >= DateTime.saturday;
+
+  String get label => '${homeTeam.name} vs ${awayTeam.name}';
+}
+
+@immutable
+class Prediction {
+  const Prediction({
+    required this.id,
+    required this.fixtureId,
+    required this.marketCode,
+    required this.marketName,
+    required this.category,
+    required this.outcomeLabel,
+    required this.probability,
+    required this.confidence,
+    required this.recommended,
+    required this.explanation,
+    this.valueEdge,
+    this.isBest = false,
+  });
+
+  final String id;
+  final String fixtureId;
+  final String marketCode;
+  final String marketName;
+  final MarketCategory category;
+  final String outcomeLabel;
+
+  /// 0–100.
+  final double probability;
+  final Confidence confidence;
+  final bool recommended;
+  final String explanation;
+  final bool isBest;
+  final double? valueEdge;
+
+  factory Prediction.fromJson(Map<String, dynamic> json) {
+    final market = _jsonMap(json['market']);
+    final probability = _number(json['probability']);
+    return Prediction(
+      id: _text(
+        json['id'],
+        fallback: '${json['fixture_id'] ?? 'prediction'}-unknown',
+      ),
+      fixtureId: _text(json['fixture_id'] ?? json['fixtureId']),
+      marketCode: _text(
+        json['market_code'] ?? market['code'],
+        fallback: 'market',
+      ),
+      marketName: _text(
+        json['market_name'] ?? market['name'],
+        fallback: 'Prediction market',
+      ),
+      category: _safeEnum(
+        json['category'] ?? market['category'],
+        MarketCategory.values,
+        MarketCategory.specials,
+        camelCase: true,
+      ),
+      outcomeLabel: _text(
+        json['outcome_label'] ?? json['outcome'] ?? json['selection'],
+        fallback: 'Prediction',
+      ),
+      probability: probability <= 1 && probability > 0
+          ? probability * 100
+          : probability,
+      confidence: _safeEnum(
+        json['confidence'],
+        Confidence.values,
+        Confidence.medium,
+      ),
+      recommended: _boolean(json['recommended'] ?? json['is_recommended']),
+      explanation: _text(json['explanation'] ?? json['rationale']),
+      valueEdge: json['value_edge'] == null
+          ? null
+          : _number(json['value_edge']),
+      isBest: _boolean(json['is_best']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'fixture_id': fixtureId,
+    'market_code': marketCode,
+    'market_name': marketName,
+    'category': category.name,
+    'outcome_label': outcomeLabel,
+    'probability': probability,
+    'confidence': confidence.name,
+    'recommended': recommended,
+    'explanation': explanation,
+    'value_edge': valueEdge,
+    'is_best': isBest,
+  };
+
+  bool get hasValue => valueEdge != null && valueEdge! > 0;
+
+  /// Compact market label for dense fixture rows.
+  String get shortMarketName => switch (marketCode) {
+    'btts' => 'BTTS',
+    'over_under_1_5' => 'O/U 1.5',
+    'over_under_2_5' => 'O/U 2.5',
+    'over_under_3_5' => 'O/U 3.5',
+    'draw_no_bet' => 'DNB',
+    'correct_score' => 'CS',
+    'htft' => 'HT/FT',
+    'ht_over_under_1_5' => 'HT O/U',
+    'over_2_5' => 'O2.5',
+    'under_2_5' => 'U2.5',
+    '1x2' => '1X2',
+    'match_result' => '1X2',
+    'double_chance' => 'DC',
+    'ht_result' => 'HT',
+    _ => marketName,
+  };
+}
+
+@immutable
+class FixtureView {
+  const FixtureView({required this.fixture, required this.predictions});
+
+  final Fixture fixture;
+  final List<Prediction> predictions;
+
+  factory FixtureView.fromJson(Map<String, dynamic> json) {
+    final fixture = Fixture.fromJson(
+      _jsonMap(json['fixture']).isEmpty ? json : _jsonMap(json['fixture']),
+    );
+    final predictions =
+        (json['predictions'] is List
+                ? json['predictions'] as List
+                : const <Object?>[])
+            .map((value) {
+              final prediction = _jsonMap(value);
+              return Prediction.fromJson(
+                prediction.containsKey('fixture_id')
+                    ? prediction
+                    : <String, dynamic>{
+                        ...prediction,
+                        'fixture_id': fixture.id,
+                      },
+              );
+            })
+            .toList();
+    return FixtureView(fixture: fixture, predictions: predictions);
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'fixture': fixture.toJson(),
+    'predictions': predictions
+        .map((prediction) => prediction.toJson())
+        .toList(),
+  };
+
+  Prediction? get topPick {
+    if (predictions.isEmpty) {
+      return null;
+    }
+    for (final pick in predictions) {
+      if (pick.isBest) {
+        return pick;
+      }
+    }
+    final recommended = predictions.where((pick) => pick.recommended);
+    final pool = recommended.isNotEmpty ? recommended : predictions;
+    return pool.reduce(
+      (best, pick) => pick.probability > best.probability ? pick : best,
+    );
+  }
+
+  List<Prediction> byCategory(MarketCategory category) =>
+      predictions.where((pick) => pick.category == category).toList();
+
+  /// Market boards ordered for the analysis screen.
+  List<MarketCategory> get categories {
+    final seen = <MarketCategory>[];
+    for (final pick in predictions) {
+      if (!seen.contains(pick.category)) {
+        seen.add(pick.category);
+      }
+    }
+    return seen;
+  }
+}
+
+@immutable
+class HistoryRecord {
+  const HistoryRecord({
+    required this.id,
+    required this.fixtureLabel,
+    required this.leagueName,
+    required this.marketName,
+    required this.outcomeLabel,
+    required this.probability,
+    required this.confidence,
+    required this.status,
+    required this.kickoff,
+    required this.settledAt,
+  });
+
+  final String id;
+  final String fixtureLabel;
+  final String leagueName;
+  final String marketName;
+  final String outcomeLabel;
+  final double probability;
+  final Confidence confidence;
+  final HistoryStatus status;
+  final DateTime kickoff;
+  final DateTime? settledAt;
+
+  factory HistoryRecord.fromJson(Map<String, dynamic> json) {
+    final fixture = _jsonMap(json['fixture']);
+    final prediction = _jsonMap(json['prediction']);
+    return HistoryRecord(
+      id: _text(json['id'], fallback: 'history'),
+      fixtureLabel: _text(
+        json['fixture_label'] ?? json['match'],
+        fallback: fixture.isEmpty
+            ? 'Unknown fixture'
+            : '${_jsonMap(fixture['home_team'])['name'] ?? 'Home'} vs '
+                  '${_jsonMap(fixture['away_team'])['name'] ?? 'Away'}',
+      ),
+      leagueName: _text(
+        json['league_name'] ?? _jsonMap(fixture['league'])['name'],
+        fallback: 'League',
+      ),
+      marketName: _text(
+        json['market_name'] ?? prediction['market_name'],
+        fallback: 'Market',
+      ),
+      outcomeLabel: _text(
+        json['outcome_label'] ?? prediction['outcome_label'],
+        fallback: 'Prediction',
+      ),
+      probability: _number(json['probability'] ?? prediction['probability']),
+      confidence: _safeEnum(
+        json['confidence'] ?? prediction['confidence'],
+        Confidence.values,
+        Confidence.medium,
+      ),
+      status: _safeEnum(
+        json['status'] ?? json['result'],
+        HistoryStatus.values,
+        HistoryStatus.pending,
+      ),
+      kickoff:
+          _date(
+            json['kickoff'] ?? json['kickoff_at'] ?? fixture['kickoff_at'],
+          ) ??
+          DateTime.now(),
+      settledAt: _date(json['settled_at']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'fixture_label': fixtureLabel,
+    'league_name': leagueName,
+    'market_name': marketName,
+    'outcome_label': outcomeLabel,
+    'probability': probability,
+    'confidence': confidence.name,
+    'status': status.name,
+    'kickoff': kickoff.toUtc().toIso8601String(),
+    'settled_at': settledAt?.toUtc().toIso8601String(),
+  };
+}
+
+@immutable
+class ModelStats {
+  const ModelStats({
+    required this.accuracy,
+    required this.settled,
+    required this.pending,
+    required this.averageProbability,
+    required this.currentStreak,
+    required this.weeklyAccuracy,
+  });
+
+  final double accuracy;
+  final int settled;
+  final int pending;
+  final double averageProbability;
+  final int currentStreak;
+
+  /// Oldest to newest, used by the trend sparkline.
+  final List<double> weeklyAccuracy;
+
+  factory ModelStats.fromJson(Map<String, dynamic> json) {
+    final weekly =
+        json['weekly_accuracy_series'] ??
+        json['weekly_accuracy'] ??
+        json['weeklyAccuracy'] ??
+        json['trend'];
+    return ModelStats(
+      accuracy: _number(json['accuracy'] ?? json['settled_accuracy']),
+      settled: _integer(json['settled'] ?? json['settled_count']) ?? 0,
+      pending: _integer(json['pending'] ?? json['pending_count']) ?? 0,
+      averageProbability: _number(
+        json['average_probability'] ?? json['averageProbability'],
+      ),
+      currentStreak: _integer(json['current_streak'] ?? json['streak']) ?? 0,
+      weeklyAccuracy: weekly is List
+          ? weekly.map(_number).toList()
+          : weekly == null
+          ? const <double>[]
+          : <double>[_number(weekly)],
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'accuracy': accuracy,
+    'settled': settled,
+    'pending': pending,
+    'average_probability': averageProbability,
+    'current_streak': currentStreak,
+    'weekly_accuracy': weeklyAccuracy,
+  };
+}
+
+@immutable
+class BuilderSelection {
+  const BuilderSelection({required this.fixture, required this.prediction});
+
+  final Fixture fixture;
+  final Prediction prediction;
+
+  double get probability => prediction.probability;
+}
+
+enum NotificationType {
+  pick('Pick published'),
+  settlement('Settlement'),
+  value('Value alert'),
+  model('Model update'),
+  safety('Safer play');
+
+  const NotificationType(this.label);
+
+  final String label;
+}
+
+@immutable
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.body,
+    required this.createdAt,
+    this.fixtureId,
+    this.read = false,
+  });
+
+  final String id;
+  final NotificationType type;
+  final String title;
+  final String body;
+  final DateTime createdAt;
+
+  /// Links the notification to a fixture the user can open.
+  final String? fixtureId;
+  final bool read;
+
+  factory AppNotification.fromJson(Map<String, dynamic> json) {
+    final data = _jsonMap(json['data']);
+    final body = <String, dynamic>{...data, ...json};
+    final kind = _text(body['kind']);
+    final type = switch (kind) {
+      'pick' => NotificationType.pick,
+      'settlement' => NotificationType.settlement,
+      'value' => NotificationType.value,
+      'model' => NotificationType.model,
+      'safety' => NotificationType.safety,
+      _ => _safeEnum(
+        body['notification_type'] ?? body['type'],
+        NotificationType.values,
+        NotificationType.pick,
+      ),
+    };
+    return AppNotification(
+      id: _text(body['id'], fallback: 'notification'),
+      type: type,
+      title: _text(body['title'], fallback: 'Betly update'),
+      body: _text(body['body'] ?? body['message']),
+      createdAt:
+          _date(body['created_at'] ?? body['createdAt']) ?? DateTime.now(),
+      fixtureId: body['fixture_id'] == null ? null : _text(body['fixture_id']),
+      read: body['read'] == null
+          ? body['read_at'] != null
+          : _boolean(body['read']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'type': type.name,
+    'title': title,
+    'body': body,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'fixture_id': fixtureId,
+    'read': read,
+  };
+
+  AppNotification copyWith({bool? read}) {
+    return AppNotification(
+      id: id,
+      type: type,
+      title: title,
+      body: body,
+      createdAt: createdAt,
+      fixtureId: fixtureId,
+      read: read ?? this.read,
+    );
+  }
+}
+
+@immutable
+class AppUser {
+  const AppUser({
+    required this.id,
+    required this.name,
+    required this.email,
+    this.username = '',
+    this.timezone = 'Africa/Lagos',
+    this.pro = false,
+    this.planName = '',
+  });
+
+  factory AppUser.fromJson(Map<String, dynamic> json) {
+    final profile = _jsonMap(json['profile']);
+    final plan = _jsonMap(json['plan']);
+    return AppUser(
+      id: _text(json['id']),
+      name: _text(json['name'] ?? profile['name'], fallback: 'Betly member'),
+      email: _text(json['email']),
+      username: _text(json['username']),
+      timezone: _text(json['timezone'], fallback: 'Africa/Lagos'),
+      pro: _boolean(
+        json['pro'] ?? json['is_pro'] ?? profile['is_pro'] ?? plan['premium'],
+      ),
+      planName: _text(plan['name'] ?? json['plan_name']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String email;
+  final String username;
+  final String timezone;
+  final bool pro;
+  final String planName;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'name': name,
+    'email': email,
+    'username': username,
+    'timezone': timezone,
+    'is_pro': pro,
+    'plan_name': planName,
+  };
+}
+
+enum Bookmaker {
+  bet9ja('Bet9ja', 'B9', 'bet9ja', 'assets/bookmakers/bet9ja.jpg'),
+  betKing('BetKing', 'BK', 'betking', 'assets/bookmakers/betking.svg'),
+  sportyBet('SportyBet', 'SB', 'sportybet', 'assets/bookmakers/sportybet.jpg');
+
+  const Bookmaker(this.label, this.monogram, this.slug, this.logoAsset);
+
+  final String label;
+  final String monogram;
+  final String slug;
+  final String logoAsset;
+}
+
+enum LegStrength {
+  strong('Strong'),
+  lean('Lean'),
+  weak('Weak'),
+  drop('Drop');
+
+  const LegStrength(this.label);
+
+  final String label;
+}
+
+enum SlipGrade {
+  strong(
+    'Strong',
+    'The model gives this slip a high chance of landing, but no bet is guaranteed.',
+  ),
+  moderate(
+    'Moderate',
+    'A realistic slip with meaningful risk. Consider trimming the weakest leg.',
+  ),
+  risky(
+    'Risky',
+    'Several legs need to fall your way. Keep selections conservative.',
+  ),
+  longShot(
+    'Long shot',
+    'The combined probability is low. Treat this as a long shot, not a plan.',
+  );
+
+  const SlipGrade(this.label, this.note);
+
+  final String label;
+  final String note;
+}
+
+@immutable
+class SlipLeg {
+  const SlipLeg({
+    required this.fixtureId,
+    required this.fixtureLabel,
+    required this.league,
+    required this.marketName,
+    required this.outcomeLabel,
+    required this.probability,
+    required this.confidence,
+  });
+
+  final String fixtureId;
+  final String fixtureLabel;
+  final String league;
+  final String marketName;
+  final String outcomeLabel;
+
+  /// Model probability, 0–100.
+  final double probability;
+  final Confidence confidence;
+
+  LegStrength get strength => switch (probability) {
+    >= 65 => LegStrength.strong,
+    >= 55 => LegStrength.lean,
+    >= 48 => LegStrength.weak,
+    _ => LegStrength.drop,
+  };
+}
+
+@immutable
+class LegSuggestion {
+  const LegSuggestion({
+    required this.fixtureLabel,
+    required this.marketName,
+    required this.outcomeLabel,
+    required this.probability,
+    required this.currentProbability,
+    required this.isCurrent,
+  });
+
+  final String fixtureLabel;
+  final String marketName;
+  final String outcomeLabel;
+  final double probability;
+  final double currentProbability;
+
+  /// True when the suggested market is already the leg on the slip.
+  final bool isCurrent;
+
+  LegStrength get strength => switch (probability) {
+    >= 65 => LegStrength.strong,
+    >= 55 => LegStrength.lean,
+    >= 48 => LegStrength.weak,
+    _ => LegStrength.drop,
+  };
+}
+
+@immutable
+class SlipAnalysis {
+  const SlipAnalysis({
+    required this.bookmaker,
+    required this.code,
+    required this.legs,
+    required this.suggestions,
+    required this.flags,
+    required this.overallProbability,
+    required this.averageLeg,
+    required this.grade,
+    required this.sample,
+  });
+
+  factory SlipAnalysis.fromJson(
+    Map<String, dynamic> json, {
+    required Bookmaker bookmaker,
+    required String requestedCode,
+  }) {
+    double? asDouble(Object? value) => switch (value) {
+      num() => value.toDouble(),
+      _ => double.tryParse('$value'),
+    };
+
+    final rawLegs = json['legs'];
+    final legs = rawLegs is List
+        ? rawLegs.whereType<Map>().map((raw) {
+            final leg = raw.map((key, value) => MapEntry('$key', value));
+            final probability = asDouble(leg['model_probability']) ?? 0;
+            final confidence = Confidence.values.firstWhere(
+              (item) => item.name == '${leg['confidence']}',
+              orElse: () => Confidence.low,
+            );
+
+            return SlipLeg(
+              fixtureId: '${leg['fixture_id'] ?? ''}',
+              fixtureLabel: '${leg['fixture'] ?? 'Unavailable fixture'}',
+              league: '${leg['league'] ?? 'Bookmaker code'}',
+              marketName: '${leg['market'] ?? 'Unknown market'}',
+              outcomeLabel: '${leg['outcome'] ?? 'Unknown outcome'}',
+              probability: probability,
+              confidence: confidence,
+            );
+          }).toList()
+        : const <SlipLeg>[];
+    final overall = asDouble(json['combined_probability']) ?? 0;
+    final analyzed = legs.where((leg) => leg.probability > 0).toList();
+    final average = analyzed.isEmpty
+        ? 0.0
+        : analyzed.map((leg) => leg.probability).reduce((a, b) => a + b) /
+              analyzed.length;
+    final grade = switch (overall) {
+      >= 60 => SlipGrade.strong,
+      >= 35 => SlipGrade.moderate,
+      >= 15 => SlipGrade.risky,
+      _ => SlipGrade.longShot,
+    };
+    final flags = <String>[];
+    final unavailable = legs.length - analyzed.length;
+
+    if (unavailable > 0) {
+      flags.add(
+        '$unavailable ${unavailable == 1 ? 'leg has' : 'legs have'} no '
+        'accessible model probability.',
+      );
+    }
+    if ('${json['combined_source']}' == 'model_partial') {
+      flags.add(
+        'Only part of the slip could be matched to accessible Betly predictions.',
+      );
+    }
+    if (json['analysis_available'] != true) {
+      flags.add('The bookmaker returned no leg-level data that can be graded.');
+    }
+
+    return SlipAnalysis(
+      bookmaker: bookmaker,
+      code: '${json['code'] ?? requestedCode}'.trim().toUpperCase(),
+      legs: legs,
+      suggestions: const <LegSuggestion>[],
+      flags: flags,
+      overallProbability: overall,
+      averageLeg: average,
+      grade: grade,
+      sample: false,
+    );
+  }
+
+  final Bookmaker bookmaker;
+  final String code;
+  final List<SlipLeg> legs;
+  final List<LegSuggestion> suggestions;
+  final List<String> flags;
+  final double overallProbability;
+  final double averageLeg;
+  final SlipGrade grade;
+  final bool sample;
+
+  int get belowEvenCount => legs.where((leg) => leg.probability < 50).length;
+
+  SlipLeg? get weakestLeg => legs.isEmpty
+      ? null
+      : legs.reduce((a, b) => a.probability <= b.probability ? a : b);
+}
+
+@immutable
+@immutable
+class CheckoutSession {
+  const CheckoutSession({
+    required this.reference,
+    required this.authorizationUrl,
+    required this.successUrl,
+    required this.cancelUrl,
+    required this.amount,
+    required this.currency,
+    required this.planName,
+  });
+
+  final String reference;
+  final String authorizationUrl;
+  final String successUrl;
+  final String cancelUrl;
+  final double amount;
+  final String currency;
+  final String planName;
+
+  factory CheckoutSession.fromJson(Map<String, dynamic> json) {
+    final plan = _jsonMap(json['plan']);
+    return CheckoutSession(
+      reference: _text(json['reference']),
+      authorizationUrl: _text(json['authorization_url']),
+      successUrl: _text(json['success_url']),
+      cancelUrl: _text(json['cancel_url']),
+      amount: _number(json['amount']),
+      currency: _text(json['currency'], fallback: 'NGN'),
+      planName: _text(plan['name']),
+    );
+  }
+}
+
+@immutable
+class CheckoutResult {
+  const CheckoutResult({
+    required this.successful,
+    required this.pending,
+    required this.status,
+    required this.message,
+    this.user,
+  });
+
+  final bool successful;
+  final bool pending;
+  final String status;
+  final String message;
+  final AppUser? user;
+
+  factory CheckoutResult.fromJson(Map<String, dynamic> json) {
+    final rawUser = json['user'];
+    return CheckoutResult(
+      successful: _boolean(json['successful']),
+      pending: _boolean(json['pending']),
+      status: _text(json['status']),
+      message: _text(json['message'], fallback: 'Payment status unknown.'),
+      user: rawUser is Map
+          ? AppUser.fromJson(_jsonMap(rawUser))
+          : null,
+    );
+  }
+}
+
+class Plan {
+  const Plan({
+    required this.name,
+    required this.slug,
+    required this.description,
+    required this.price,
+    required this.currency,
+    required this.period,
+    required this.features,
+    required this.maxSelections,
+    required this.isDefault,
+  });
+
+  final String name;
+  final String slug;
+  final String description;
+  final double price;
+  final String currency;
+  final String period;
+  final Map<String, dynamic> features;
+  final int maxSelections;
+  final bool isDefault;
+
+  factory Plan.fromJson(Map<String, dynamic> json) {
+    return Plan(
+      name: _text(json['name'], fallback: 'Plan'),
+      slug: _text(json['slug']),
+      description: _text(json['description']),
+      price: _number(json['price']),
+      currency: _text(json['currency'], fallback: 'NGN'),
+      period: _text(json['period'], fallback: 'forever'),
+      features: _jsonMap(json['features']),
+      maxSelections: _integer(json['max_selections']) ?? 3,
+      isDefault: _boolean(json['is_default']),
+    );
+  }
+
+  bool get isFree => price <= 0;
+
+  String get priceLabel => isFree
+      ? 'Free'
+      : '$currency ${_numberFormat(price)} / $period';
+
+  static String _numberFormat(double value) {
+    final rounded = value.round().toString();
+    final buffer = StringBuffer();
+    for (var index = 0; index < rounded.length; index++) {
+      if (index > 0 && (rounded.length - index) % 3 == 0) {
+        buffer.write(',');
+      }
+      buffer.write(rounded[index]);
+    }
+    return buffer.toString();
+  }
+}
+
+@immutable
+class RemoteSlip {
+  const RemoteSlip({
+    required this.id,
+    required this.shareToken,
+    required this.shareUrl,
+    required this.bookmaker,
+    required this.stake,
+    required this.selectionsCount,
+    required this.combinedProbability,
+    required this.fairOdds,
+    required this.potentialReturn,
+    required this.code,
+    required this.codeStatus,
+    required this.codeLabel,
+    required this.codeMessage,
+    required this.manualInstructions,
+  });
+
+  final int id;
+  final String shareToken;
+  final String shareUrl;
+  final String bookmaker;
+  final double stake;
+  final int selectionsCount;
+  final double combinedProbability;
+  final double? fairOdds;
+  final double? potentialReturn;
+  final String? code;
+  final String codeStatus;
+  final String codeLabel;
+  final String? codeMessage;
+  final String? manualInstructions;
+
+  factory RemoteSlip.fromJson(Map<String, dynamic> json) {
+    final bookmaker = _jsonMap(json['bookmaker']);
+    final code = _text(json['code']);
+    final codeMessage = _text(json['code_message']);
+    final manualInstructions = _text(json['manual_instructions']);
+
+    return RemoteSlip(
+      id: _integer(json['id']) ?? 0,
+      shareToken: _text(json['share_token']),
+      shareUrl: _text(json['share_url']),
+      bookmaker: _text(bookmaker['name'], fallback: 'Bookmaker'),
+      stake: _number(json['stake']),
+      selectionsCount: _integer(json['selections_count']) ?? 0,
+      combinedProbability: _number(json['combined_probability']),
+      fairOdds: json['fair_odds'] == null ? null : _number(json['fair_odds']),
+      potentialReturn: json['potential_return'] == null
+          ? null
+          : _number(json['potential_return']),
+      code: code.isEmpty ? null : code,
+      codeStatus: _text(json['code_status'], fallback: 'unavailable'),
+      codeLabel: _text(json['code_label'], fallback: 'Not available'),
+      codeMessage: codeMessage.isEmpty ? null : codeMessage,
+      manualInstructions: manualInstructions.isEmpty
+          ? null
+          : manualInstructions,
+    );
+  }
+
+  bool get hasConfirmedCode =>
+      codeStatus == 'confirmed' && (code ?? '').isNotEmpty;
+}

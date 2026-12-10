@@ -39,7 +39,7 @@
                             <span class="flex h-9 items-center justify-center rounded-lg bg-[#eef3eb] text-[10px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">Current plan</span>
                         @elseif ($plan->isFree())
                             <a href="{{ auth()->check() ? route('home') : route('register') }}" class="btn-secondary btn-sm w-full">Use Free</a>
-                        @elseif (auth()->check() && $paystackConfigured)
+                        @elseif (auth()->check() && $checkoutConfigured)
                             <form method="POST" action="{{ route('billing.checkout', $plan) }}" data-ajax="false">@csrf<button class="btn-primary btn-sm w-full">Upgrade</button></form>
                         @elseif (auth()->check())
                             <span class="btn-secondary btn-sm w-full cursor-default">Checkout not configured</span>
@@ -51,8 +51,8 @@
             @endforeach
         </div>
 
-        @if (! $paystackConfigured)
-            <p class="mt-3 rounded-lg border border-[#e8dcc1] bg-[#faf6ec] px-3 py-2 text-[10px] text-[#8a6b2a]">Online card checkout needs Paystack keys. An administrator can activate a plan manually.</p>
+        @if (! $checkoutConfigured)
+            <p class="mt-3 rounded-lg border border-[#e8dcc1] bg-[#faf6ec] px-3 py-2 text-[10px] text-[#8a6b2a]">Online checkout needs a payment gateway key (Paystack or Bachs). An administrator can activate a plan manually.</p>
         @endif
     </div>
 @endsection

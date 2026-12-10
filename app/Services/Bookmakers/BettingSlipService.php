@@ -130,6 +130,24 @@ class BettingSlipService
             throw ValidationException::withMessages(['selections' => 'This slip has no selections.']);
         }
 
+        if (! $this->access->hasPremium($slip->user)) {
+            $message = 'A Pro plan is required to request a bookmaker code. '
+                .'Copy the selections manually or upgrade to Pro for an automatic code.';
+
+            $slip->update([
+                'status' => BettingSlipStatus::Unsupported,
+                'code_status' => BookingCodeStatus::Manual,
+                'code_generated_at' => now(),
+                'meta' => array_merge($slip->meta ?? [], [
+                    'booking_message' => $message,
+                    'manual_instructions' => 'Use the copied selections in the bookmaker app, or upgrade to Pro to request a code automatically.',
+                    'plan_gate' => 'pro_required',
+                ]),
+            ]);
+
+            return new BookingResult(BookingCodeStatus::Manual, null, $message);
+        }
+
         $execution = $this->idempotency->execute(
             'bookmaker:generate-code',
             $slip->uuid,

@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Models\BettingSlip;
 use App\Models\BettingSlipSelection;
 use App\Models\Fixture;
+use App\Models\Plan;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\User;
+use App\Services\Billing\SubscriptionService;
 use App\Services\Bookmakers\BettingSlipService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -98,6 +100,11 @@ class BetKingBookingTest extends TestCase
             'outcome_label' => 'Home Win',
             'probability' => 55,
         ]);
+
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
 
         $slip = app(BettingSlipService::class)->create($user, 'betking', [$prediction->id]);
 

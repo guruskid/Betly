@@ -1,0 +1,487 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Fixture;
+use App\Models\MobileAccessToken;
+use App\Models\Plan;
+use App\Models\Prediction;
+use App\Models\PredictionHistory;
+use App\Models\PredictionMarket;
+use App\Models\User;
+use App\Services\Billing\SubscriptionService;
+use App\Services\TwoFactorAuthenticationService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Mockery\MockInterface;
+use Tests\TestCase;
+
+class MobileApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_bootstrap_has_the_mobile_contract_and_does_not_expose_premium_predictions(): void
+    {
+        $this->seed();
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $freeMarket = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $premiumMarket = PredictionMarket::where('code', 'correct_score')->firstOrFail();
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $freeMarket->id,
+            'outcome_label' => 'Home Win',
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $premiumMarket->id,
+            'outcome_label' => '2-1',
+        ]);
+        PredictionHistory::create([
+            'fixture_id' => $fixture->id,
+            'league_id' => $fixture->league_id,
+            'fixture_label' => $fixture->fixtureLabel(),
+            'league_name' => $fixture->league->name,
+            'market_name' => $freeMarket->name,
+            'market_category' => $freeMarket->category,
+            'outcome_label' => 'Home Win',
+            'probability' => 72,
+            'confidence' => 'high',
+            'status' => 'won',
+            'kickoff_at' => $fixture->kickoff_at,
+            'settled_at' => now(),
+            'snapshot' => ['market_code' => $freeMarket->code],
+        ]);
+        PredictionHistory::create([
+            'fixture_id' => $fixture->id,
+            'league_id' => $fixture->league_id,
+            'fixture_label' => $fixture->fixtureLabel(),
+            'league_name' => $fixture->league->name,
+            'market_name' => $premiumMarket->name,
+            'market_category' => $premiumMarket->category,
+            'outcome_label' => '2-1',
+            'probability' => 21,
+            'confidence' => 'low',
+            'status' => 'lost',
+            'kickoff_at' => $fixture->kickoff_at,
+            'settled_at' => now()->subDay(),
+            'snapshot' => ['market_code' => $premiumMarket->code],
+        ]);
+
+        $response = $this->getJson('/api/v1/mobile/bootstrap');
+
+        $response->assertOk()
+            ->assertJsonStructure([
+                'data' => [
+                    'fixtures' => [[
+                        'id',
+                        'league' => ['name', 'short_name', 'country'],
+                        'home_team' => ['name', 'short_name', 'form'],
+                        'away_team' => ['name', 'short_name', 'form'],
+                        'kickoff_at',
+                        'status',
+                        'venue',
+                        'round',
+                        'scores',
+                        'predictions' => [[
+                            'id',
+                            'fixture_id',
+                            'market_code',
+                            'market_name',
+                            'category',
+                            'outcome_label',
+                            'probability',
+                            'confidence',
+                            'recommended',
+                            'explanation',
+                        ]],
+                    ]],
+                    'history',
+                    'stats' => [
+                        'accuracy',
+                        'settled',
+                        'pending',
+                        'average_probability',
+                        'current_streak',
+                        'weekly_accuracy',
+                    ],
+                    'model' => ['version', 'data_mode'],
+                    'server_time',
+                ],
+            ])
+            ->assertJsonPath('data.fixtures.0.predictions.0.outcome_label', 'Home Win')
+            ->assertJsonCount(1, 'data.fixtures.0.predictions')
+            ->assertJsonCount(1, 'data.history')
+            ->assertJsonPath('data.history.0.outcome_label', 'Home Win')
+            ->assertJsonPath('data.stats.accuracy', 50)
+            ->assertJsonPath('data.stats.current_streak', 1)
+            ->assertJsonMissing(['outcome_label' => '2-1']);
+    }
+
+    public function test_bearer_login_profile_and_logout_are_secure(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'mobile@example.test',
+            'password' => 'Password123',
+        ]);
+
+        $login = $this->postJson('/api/v1/mobile/auth/login', [
+            'email' => $user->email,
+            'password' => 'Password123',
+            'device_name' => 'Test Phone',
+        ])->assertOk()
+            ->assertJsonStructure([
+                'token_type',
+                'access_token',
+                'expires_at',
+                'user' => ['id', 'name', 'email'],
+            ]);
+
+        $token = $login->json('access_token');
+
+        $this->assertNotSame('Password123', $token);
+        $this->assertDatabaseMissing('mobile_access_tokens', ['token_hash' => $token]);
+        $this->assertDatabaseHas('mobile_access_tokens', [
+            'user_id' => $user->id,
+            'token_hash' => hash('sha256', $token),
+            'name' => 'Test Phone',
+        ]);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/mobile/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.email', $user->email);
+
+        $this->withToken($token)
+            ->postJson('/api/v1/mobile/auth/logout')
+            ->assertOk();
+
+        $this->assertDatabaseMissing('mobile_access_tokens', [
+            'token_hash' => hash('sha256', $token),
+        ]);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/mobile/auth/me')
+            ->assertUnauthorized();
+    }
+
+    public function test_mobile_user_can_update_profile_and_password_and_soft_delete_account(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'settings@example.test',
+            'username' => 'old_name',
+            'password' => 'Password123',
+        ]);
+        $token = $this->tokenFor($user);
+
+        $this->withToken($token)
+            ->patchJson('/api/v1/mobile/auth/me', [
+                'name' => 'Updated Member',
+                'username' => 'updated_name',
+                'email' => 'updated@example.test',
+                'timezone' => 'Africa/Lagos',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Updated Member')
+            ->assertJsonPath('data.username', 'updated_name');
+
+        $this->withToken($token)
+            ->putJson('/api/v1/mobile/auth/password', [
+                'current_password' => 'Password123',
+                'password' => 'NewPassword123',
+                'password_confirmation' => 'NewPassword123',
+            ])
+            ->assertOk();
+
+        $this->assertTrue(Hash::check('NewPassword123', $user->fresh()->password));
+
+        $this->withToken($token)
+            ->deleteJson('/api/v1/mobile/auth/account', [
+                'current_password' => 'NewPassword123',
+                'confirmation' => 'DELETE',
+            ])
+            ->assertOk();
+
+        $this->assertSoftDeleted('users', ['id' => $user->id]);
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
+            'status' => 'inactive',
+        ]);
+        $this->assertDatabaseMissing('mobile_access_tokens', [
+            'user_id' => $user->id,
+        ]);
+        $this->withToken($token)
+            ->getJson('/api/v1/mobile/auth/me')
+            ->assertUnauthorized();
+    }
+
+    public function test_mobile_auth_rejects_missing_and_invalid_bearer_tokens(): void
+    {
+        $this->getJson('/api/v1/mobile/auth/me')
+            ->assertUnauthorized()
+            ->assertJsonPath('message', 'Unauthenticated.');
+
+        $this->withToken('not-a-real-token')
+            ->getJson('/api/v1/mobile/auth/me')
+            ->assertUnauthorized();
+    }
+
+    public function test_two_factor_login_uses_a_short_lived_challenge(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'secure@example.test',
+            'password' => 'Password123',
+        ]);
+        $user->forceFill([
+            'two_factor_secret' => 'JBSWY3DPEHPK3PXP',
+            'two_factor_confirmed_at' => now(),
+        ])->save();
+
+        $login = $this->postJson('/api/v1/mobile/auth/login', [
+            'email' => $user->email,
+            'password' => 'Password123',
+        ])->assertAccepted()
+            ->assertJson([
+                'two_factor_required' => true,
+            ]);
+
+        $challengeId = $login->json('challenge_id');
+
+        $this->assertDatabaseHas('mobile_auth_challenges', [
+            'user_id' => $user->id,
+            'challenge_hash' => hash('sha256', $challengeId),
+        ]);
+        $this->assertDatabaseMissing('mobile_access_tokens', ['user_id' => $user->id]);
+
+        $this->mock(
+            TwoFactorAuthenticationService::class,
+            fn (MockInterface $mock) => $mock
+                ->shouldReceive('verifyCode')->once()->andReturnTrue(),
+        );
+
+        $this->postJson('/api/v1/mobile/auth/two-factor', [
+            'challenge_id' => $challengeId,
+            'code' => '123456',
+        ])->assertOk()
+            ->assertJsonStructure(['access_token']);
+
+        $this->assertDatabaseMissing('mobile_auth_challenges', [
+            'challenge_hash' => hash('sha256', $challengeId),
+        ]);
+    }
+
+    public function test_notifications_are_owned_and_can_be_marked_read(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $token = $this->tokenFor($owner);
+        $notificationId = (string) Str::uuid();
+        $otherNotificationId = (string) Str::uuid();
+
+        DB::table('notifications')->insert([
+            [
+                'id' => $notificationId,
+                'type' => 'test',
+                'notifiable_type' => User::class,
+                'notifiable_id' => $owner->id,
+                'data' => json_encode(['title' => 'Owner notice'], JSON_THROW_ON_ERROR),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'id' => $otherNotificationId,
+                'type' => 'test',
+                'notifiable_type' => User::class,
+                'notifiable_id' => $other->id,
+                'data' => json_encode(['title' => 'Private notice'], JSON_THROW_ON_ERROR),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/mobile/notifications')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $notificationId);
+
+        $this->withToken($token)
+            ->patchJson("/api/v1/mobile/notifications/{$otherNotificationId}/read")
+            ->assertNotFound();
+
+        $this->withToken($token)
+            ->patchJson("/api/v1/mobile/notifications/{$notificationId}/read")
+            ->assertOk();
+
+        $this->assertNotNull(DB::table('notifications')->where('id', $notificationId)->value('read_at'));
+    }
+
+    public function test_authenticated_premium_user_receives_premium_fixture_markets(): void
+    {
+        $this->seed();
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $premium = PredictionMarket::where('code', 'correct_score')->firstOrFail();
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $premium->id,
+            'outcome_label' => '2-1',
+        ]);
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $this->withToken($this->tokenFor($user))
+            ->getJson("/api/v1/mobile/fixtures/{$fixture->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.predictions')
+            ->assertJsonPath('data.predictions.0.outcome_label', '2-1');
+    }
+
+    public function test_saved_prediction_can_be_toggled_and_listed(): void
+    {
+        $this->seed();
+        $user = User::factory()->create();
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'prediction_market_id' => $market->id,
+            'fixture_id' => Fixture::factory()->create(['kickoff_at' => now()->addDay()])->id,
+        ]);
+        $token = $this->tokenFor($user);
+
+        $this->withToken($token)
+            ->postJson("/api/v1/mobile/saved-predictions/{$prediction->id}/toggle")
+            ->assertCreated()
+            ->assertJsonPath('data.saved', true);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/mobile/saved-predictions')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.prediction.id', $prediction->id);
+
+        $this->withToken($token)
+            ->postJson("/api/v1/mobile/saved-predictions/{$prediction->id}/toggle")
+            ->assertOk()
+            ->assertJsonPath('data.saved', false);
+
+        $this->assertDatabaseMissing('saved_predictions', [
+            'user_id' => $user->id,
+            'prediction_id' => $prediction->id,
+        ]);
+    }
+
+    public function test_analyzer_reports_unsupported_codes_without_fabricating_data(): void
+    {
+        $this->postJson('/api/v1/mobile/analyzer', ['code' => 'UNKNOWN-CODE'])
+            ->assertUnprocessable()
+            ->assertJsonPath('error', 'analyzer_not_configured_or_unsupported')
+            ->assertJsonMissingPath('data.legs');
+
+        $this->postJson('/api/v1/mobile/analyzer', [
+            'code' => 'UNKNOWN-CODE',
+            'bookmaker' => 'not-configured',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('bookmaker');
+    }
+
+    public function test_mobile_can_list_bookmakers_and_create_a_slip(): void
+    {
+        $this->seed();
+        $user = User::factory()->create();
+        $token = $this->tokenFor($user);
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'status' => 'scheduled',
+        ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_label' => 'Home Win',
+            'probability' => 64,
+        ]);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/mobile/bookmakers')
+            ->assertOk()
+            ->assertJsonFragment(['slug' => 'bet9ja'])
+            ->assertJsonFragment(['slug' => 'betking'])
+            ->assertJsonFragment(['slug' => 'sportybet']);
+
+        $response = $this->withToken($token)
+            ->postJson('/api/v1/mobile/slips', [
+                'bookmaker' => 'bet9ja',
+                'prediction_ids' => [$prediction->id],
+                'stake' => 3500,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.selections_count', 1)
+            ->assertJsonPath('data.stake', 3500)
+            ->assertJsonPath('data.code_status', 'manual')
+            ->assertJsonStructure([
+                'data' => [
+                    'share_token',
+                    'share_url',
+                    'bookmaker' => ['name', 'slug'],
+                    'combined_probability',
+                    'selections' => [['fixture', 'market', 'outcome']],
+                    'code_label',
+                    'code_message',
+                    'manual_instructions',
+                ],
+            ]);
+
+        $shareToken = $response->json('data.share_token');
+
+        $this->withToken($token)
+            ->getJson('/api/v1/mobile/slips/'.$shareToken)
+            ->assertOk()
+            ->assertJsonPath('data.share_token', $shareToken);
+    }
+
+    public function test_mobile_registration_and_public_plans(): void
+    {
+        $this->seed();
+        $email = 'new-member@example.test';
+
+        $this->postJson('/api/v1/mobile/auth/register', [
+            'name' => 'New Member',
+            'email' => $email,
+            'password' => 'Password123',
+            'password_confirmation' => 'Password123',
+            'device_name' => 'Test Phone',
+        ])
+            ->assertOk()
+            ->assertJsonStructure([
+                'access_token',
+                'expires_at',
+                'user' => ['id', 'name', 'email'],
+            ]);
+
+        $this->assertDatabaseHas('users', ['email' => $email, 'status' => 'active']);
+
+        $this->getJson('/api/v1/mobile/plans')
+            ->assertOk()
+            ->assertJsonFragment(['slug' => 'free'])
+            ->assertJsonFragment(['slug' => 'pro-monthly'])
+            ->assertJsonFragment(['max_selections' => 3]);
+    }
+
+    private function tokenFor(User $user): string
+    {
+        $plain = 'predit_'.Str::random(64);
+
+        MobileAccessToken::create([
+            'user_id' => $user->id,
+            'token_hash' => hash('sha256', $plain),
+            'name' => 'Test',
+            'expires_at' => now()->addDay(),
+        ]);
+
+        return $plain;
+    }
+}

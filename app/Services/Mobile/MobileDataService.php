@@ -1,0 +1,317 @@
+<?php
+
+namespace App\Services\Mobile;
+
+use App\Enums\FixtureStatus;
+use App\Models\Fixture;
+use App\Models\Prediction;
+use App\Models\PredictionHistory;
+use App\Models\SystemSetting;
+use App\Models\User;
+use App\Services\Billing\PlanAccessService;
+use Illuminate\Support\Collection;
+
+class MobileDataService
+{
+    /** @var array<string, bool> */
+    private array $marketAccess = [];
+
+    public function __construct(private readonly PlanAccessService $access) {}
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function fixtures(?User $user, ?int $limit = null): array
+    {
+        $limit = $limit ?? (int) config('mobile.fixture_limit', 50);
+
+        return Fixture::query()
+            ->with([
+                'league',
+                'homeTeam',
+                'awayTeam',
+                'homeTeam.form' => fn ($query) => $query->latest('played_at'),
+                'awayTeam.form' => fn ($query) => $query->latest('played_at'),
+                'predictions.market',
+            ])
+            ->where('kickoff_at', '>=', now()->subHours(3))
+            ->whereIn('status', [
+                FixtureStatus::Scheduled->value,
+                FixtureStatus::Live->value,
+                FixtureStatus::Halftime->value,
+            ])
+            ->orderBy('kickoff_at')
+            ->limit(max(1, min($limit, 100)))
+            ->get()
+            ->map(fn (Fixture $fixture): array => $this->fixture($fixture, $user))
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function fixture(Fixture $fixture, ?User $user): array
+    {
+        $fixture->loadMissing([
+            'league',
+            'homeTeam',
+            'awayTeam',
+            'homeTeam.form' => fn ($query) => $query->latest('played_at'),
+            'awayTeam.form' => fn ($query) => $query->latest('played_at'),
+            'predictions.market',
+        ]);
+
+        $best = $fixture->bestPrediction();
+
+        return [
+            'id' => $fixture->id,
+            'league' => [
+                'name' => $fixture->league->name,
+                'short_name' => $fixture->league->short_name,
+                'country' => $fixture->league->country,
+                'logo_url' => $this->assetUrl($fixture->league->logo_url),
+            ],
+            'home_team' => [
+                'name' => $fixture->homeTeam->name,
+                'short_name' => $fixture->homeTeam->short_name,
+                'logo_url' => $this->assetUrl($fixture->homeTeam->logo_url),
+                'form' => $this->teamForm($fixture->homeTeam->form),
+            ],
+            'away_team' => [
+                'name' => $fixture->awayTeam->name,
+                'short_name' => $fixture->awayTeam->short_name,
+                'logo_url' => $this->assetUrl($fixture->awayTeam->logo_url),
+                'form' => $this->teamForm($fixture->awayTeam->form),
+            ],
+            'kickoff_at' => $fixture->kickoff_at->toIso8601String(),
+            'status' => $fixture->status->value,
+            'venue' => $fixture->venue,
+            'round' => $fixture->round,
+            'scores' => [
+                'home' => $fixture->home_score,
+                'away' => $fixture->away_score,
+                'halftime_home' => $fixture->ht_home_score,
+                'halftime_away' => $fixture->ht_away_score,
+            ],
+            'predictions' => $fixture->predictions
+                ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active === true
+                    && $this->canAccessMarket($prediction, $user))
+                ->sortByDesc('probability')
+                ->values()
+                ->map(fn (Prediction $prediction): array => array_merge(
+                    $this->prediction($prediction),
+                    ['is_best' => $best !== null && $prediction->id === $best->id],
+                ))
+                ->all(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function prediction(Prediction $prediction): array
+    {
+        $prediction->loadMissing('market');
+
+        return [
+            'id' => $prediction->id,
+            'fixture_id' => $prediction->fixture_id,
+            'market_code' => $prediction->market->code,
+            'market_name' => $prediction->market->name,
+            'category' => $prediction->market->category,
+            'outcome_label' => $prediction->outcome_label,
+            'probability' => (float) $prediction->probability,
+            'confidence' => $prediction->confidence->value,
+            'recommended' => $prediction->is_recommended,
+            'explanation' => $prediction->explanation,
+            'odds' => $prediction->odds !== null ? (float) $prediction->odds : null,
+            'implied_probability' => $prediction->implied_probability !== null
+                ? (float) $prediction->implied_probability
+                : null,
+            'value_edge' => $prediction->value_edge !== null
+                ? (float) $prediction->value_edge
+                : null,
+            'model_version' => $prediction->model_version,
+            'generated_at' => $prediction->generated_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function history(?User $user, ?int $limit = null): array
+    {
+        $limit = $limit ?? (int) config('mobile.history_limit', 100);
+
+        $query = PredictionHistory::query()
+            ->with('prediction.market')
+            ->latest('kickoff_at')
+            ->limit(max(1, min($limit, 200)));
+
+        if (! $this->access->hasPremium($user)) {
+            $freeMarkets = config('plans.free_markets', []);
+            $query->where(function ($query) use ($freeMarkets): void {
+                $query->whereIn('snapshot->market_code', $freeMarkets)
+                    ->orWhereHas(
+                        'prediction.market',
+                        fn ($market) => $market->whereIn('code', $freeMarkets),
+                    );
+            });
+        }
+
+        return $query->get()
+            ->filter(fn (PredictionHistory $history): bool => $this->canAccessHistory($history, $user))
+            ->values()
+            ->map(fn (PredictionHistory $history): array => $this->historyItem($history))
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function historyItem(PredictionHistory $history): array
+    {
+        return [
+            'id' => $history->id,
+            'fixture_label' => $history->fixture_label,
+            'league_name' => $history->league_name,
+            'market_name' => $history->market_name,
+            'outcome_label' => $history->outcome_label,
+            'probability' => (float) $history->probability,
+            'confidence' => (string) $history->getRawOriginal('confidence'),
+            'status' => $history->status->value,
+            'kickoff_at' => $history->kickoff_at->toIso8601String(),
+            'settled_at' => $history->settled_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * @return array<string, int|float>
+     */
+    public function stats(): array
+    {
+        $histories = PredictionHistory::query()
+            ->orderByDesc('settled_at')
+            ->orderByDesc('id')
+            ->get();
+        $settled = $histories->filter(
+            fn (PredictionHistory $history): bool => in_array($history->status->value, ['won', 'lost'], true),
+        );
+        $wins = $settled->filter(
+            fn (PredictionHistory $history): bool => $history->status->value === 'won',
+        )->count();
+        $settledCount = $settled->count();
+        $streak = 0;
+
+        foreach ($settled as $history) {
+            if ($history->status->value !== 'won') {
+                break;
+            }
+
+            $streak++;
+        }
+
+        $weeklySeries = [];
+
+        for ($weeksAgo = 7; $weeksAgo >= 1; $weeksAgo--) {
+            $start = now()->subWeeks($weeksAgo)->startOfWeek();
+            $end = $start->copy()->endOfWeek();
+            $week = $settled->filter(
+                fn (PredictionHistory $history): bool => $history->kickoff_at !== null
+                    && $history->kickoff_at->between($start, $end),
+            );
+            $weekWins = $week->filter(
+                fn (PredictionHistory $history): bool => $history->status->value === 'won',
+            )->count();
+
+            $weeklySeries[] = $week->isEmpty()
+                ? 0.0
+                : round(($weekWins / $week->count()) * 100, 1);
+        }
+
+        return [
+            'accuracy' => $settledCount > 0 ? round(($wins / $settledCount) * 100, 1) : 0.0,
+            'settled' => $settledCount,
+            'pending' => $histories->filter(
+                fn (PredictionHistory $history): bool => $history->status->value === 'pending',
+            )->count(),
+            'average_probability' => round((float) $histories->avg('probability'), 1),
+            'current_streak' => $streak,
+            'weekly_accuracy' => end($weeklySeries) ?: 0.0,
+            'weekly_accuracy_series' => $weeklySeries,
+        ];
+    }
+
+    /**
+     * @return array{version: string, data_mode: string}
+     */
+    public function model(): array
+    {
+        $version = SystemSetting::get('ai.last_model_version');
+
+        if (blank($version)) {
+            $version = Prediction::query()->latest('generated_at')->value('model_version') ?? 'unavailable';
+        }
+
+        return [
+            'version' => (string) $version,
+            'data_mode' => (string) SystemSetting::get(
+                'football.data_mode',
+                config('football.active_key') ? 'live' : 'demo',
+            ),
+        ];
+    }
+
+    public function canAccess(Prediction $prediction, ?User $user): bool
+    {
+        return $this->canAccessMarket($prediction, $user);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function teamForm(Collection $forms): array
+    {
+        return $forms->sortByDesc('played_at')
+            ->take(5)
+            ->pluck('result')
+            ->map(fn ($result): string => mb_strtoupper((string) $result))
+            ->values()
+            ->all();
+    }
+
+    private function canAccessMarket(Prediction $prediction, ?User $user): bool
+    {
+        $prediction->loadMissing('market');
+
+        if (! $prediction->market) {
+            return false;
+        }
+
+        $key = ($user?->id ?? 'guest').':'.$prediction->market->code;
+
+        return $this->marketAccess[$key] ??= $this->access->canAccessMarket(
+            $prediction->market->code,
+            $user,
+        );
+    }
+
+    private function assetUrl(?string $path): ?string
+    {
+        if (blank($path)) {
+            return null;
+        }
+
+        return filter_var($path, FILTER_VALIDATE_URL) ? $path : url($path);
+    }
+
+    private function canAccessHistory(PredictionHistory $history, ?User $user): bool
+    {
+        $marketCode = data_get($history->snapshot, 'market_code')
+            ?? $history->prediction?->market?->code;
+
+        return is_string($marketCode)
+            && $marketCode !== ''
+            && $this->access->canAccessMarket($marketCode, $user);
+    }
+}

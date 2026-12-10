@@ -22,6 +22,15 @@ The interface is a clean light sports product: warm cream canvas, crisp white ca
 - Dashboard with saved predictions, builder count, personal record, slips and recommended picks.
 - Saved predictions, personal history, betting slips, profile and password settings.
 
+**Mobile API**
+- Versioned JSON endpoints under `/api/v1/mobile`.
+- Public bootstrap, fixture, prediction history and booking-code analysis payloads.
+- Short-lived two-factor login challenges and expiring bearer tokens stored as SHA-256 hashes.
+- Authenticated profile, notification and saved-prediction endpoints.
+- All prediction responses use `PlanAccessService`, so free clients do not receive premium market data.
+
+Mobile clients should send `Authorization: Bearer <access_token>` for authenticated requests. Login is `POST /api/v1/mobile/auth/login`; accounts with two-factor authentication receive a 202 response containing `challenge_id`, which is submitted with the authenticator or recovery code to `POST /api/v1/mobile/auth/two-factor`. The raw access token is returned only once.
+
 **Admin**
 - Control centre with platform statistics, engine status and charts.
 - User, league, team and fixture management.

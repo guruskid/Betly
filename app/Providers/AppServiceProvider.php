@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Services\Billing\BachsGateway;
+use App\Services\Billing\PaymentGatewayManager;
 use App\Services\Billing\PaystackService;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Football\ApiFootballProvider;
@@ -15,6 +17,7 @@ use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -51,6 +54,16 @@ class AppServiceProvider extends ServiceProvider
             secretKey: config('plans.paystack.secret_key'),
             baseUrl: (string) config('plans.paystack.base_url'),
         ));
+
+        $this->app->singleton(BachsGateway::class, fn (): BachsGateway => new BachsGateway(
+            secretKey: config('plans.bachs.secret_key'),
+            baseUrl: (string) config('plans.bachs.base_url'),
+        ));
+
+        $this->app->singleton(PaymentGatewayManager::class, fn (): PaymentGatewayManager => new PaymentGatewayManager([
+            $this->app->make(PaystackService::class),
+            $this->app->make(BachsGateway::class),
+        ]));
     }
 
     public function boot(): void
@@ -60,6 +73,26 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('prediction-builder', function (Request $request): Limit {
             return Limit::perMinute(30)->by($request->user()?->id ?: $request->ip());
+        });
+
+        RateLimiter::for('mobile-login', function (Request $request): Limit {
+            $email = Str::transliterate(Str::lower((string) $request->input('email')));
+
+            return Limit::perMinute(5)->by($email.'|'.$request->ip());
+        });
+
+        RateLimiter::for('mobile-two-factor', function (Request $request): Limit {
+            return Limit::perMinute(10)->by(
+                hash('sha256', (string) $request->input('challenge_id')).'|'.$request->ip(),
+            );
+        });
+
+        RateLimiter::for('mobile-public', function (Request $request): Limit {
+            return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
+        });
+
+        RateLimiter::for('mobile-sensitive', function (Request $request): Limit {
+            return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
         View::composer('*', function ($view): void {

@@ -55,7 +55,7 @@
         </div>
     </div>
 
-    <header class="site-header sticky top-0 z-50 border-b border-white/[0.07] bg-ink-950/80 backdrop-blur-xl">
+    <header class="site-header sticky top-0 z-50 border-b border-white/[0.07] bg-ink-950">
         <div class="shell flex h-16 items-center justify-between gap-4">
             <div class="flex items-center gap-8">
                 <x-brand />
@@ -143,24 +143,40 @@
             </div>
         </div>
 
-        <div x-data="{ open: false }" @toggle-mobile-nav.window="open = !open" x-show="open" x-cloak x-transition class="mobile-site-nav border-t border-white/[0.07] bg-ink-950/95 lg:hidden">
-            <div class="shell space-y-3 py-4">
-                <nav class="grid gap-1">
+        <div
+            x-data="{ open: false }"
+            @toggle-mobile-nav.window="open = !open"
+            @keydown.escape.window="open = false"
+            x-show="open"
+            x-cloak
+            x-transition.opacity.duration.150ms
+            class="mobile-menu-overlay fixed inset-0 bg-black/60 backdrop-blur-sm lg:hidden"
+            aria-label="Mobile navigation overlay"
+        >
+            <button type="button" @click="open = false" class="absolute inset-0 h-full w-full cursor-default" aria-label="Close navigation"></button>
+            <div x-transition:enter="transition ease-out duration-200" x-transition:enter-start="translate-y-4 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" class="mobile-site-nav absolute left-3 right-3 top-20 rounded-2xl border border-white/10 bg-ink-950 shadow-2xl">
+                <div class="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+                    <p class="text-xs font-semibold text-white">Menu</p>
+                    <button type="button" @click="open = false" class="icon-btn h-10 w-10" aria-label="Close menu"><i data-lucide="x" class="h-5 w-5"></i></button>
+                </div>
+                <div class="space-y-3 p-4">
+                    <nav class="grid gap-1">
                     <a href="{{ route('home') }}" class="admin-link {{ request()->routeIs('home') ? 'admin-link-active' : '' }}"><i data-lucide="home" class="h-4 w-4"></i> Dashboard</a>
                     <a href="{{ route('predictions.index') }}" class="admin-link {{ request()->routeIs('predictions.*') ? 'admin-link-active' : '' }}"><i data-lucide="sparkles" class="h-4 w-4"></i> Predictions</a>
                     <a href="{{ route('analyzer.index') }}" class="admin-link {{ request()->routeIs('analyzer.*') ? 'admin-link-active' : '' }}"><i data-lucide="scan-search" class="h-4 w-4"></i> Analyzer</a>
                     <a href="{{ route('results.index') }}" class="admin-link {{ request()->routeIs('results.*') ? 'admin-link-active' : '' }}"><i data-lucide="bar-chart-3" class="h-4 w-4"></i> Results</a>
                     <a href="{{ route('bookmakers.index') }}" class="admin-link {{ request()->routeIs('bookmakers.*') ? 'admin-link-active' : '' }}"><i data-lucide="wallet" class="h-4 w-4"></i> Bookmakers</a>
                     <a href="{{ route('pricing') }}" class="admin-link {{ request()->routeIs('pricing') ? 'admin-link-active' : '' }}"><i data-lucide="credit-card" class="h-4 w-4"></i> Pricing</a>
-                </nav>
-                <div class="grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-3">
-                    @auth
-                        <a href="{{ route('dashboard') }}" class="btn-secondary btn-sm">Dashboard</a>
-                        <form method="POST" action="{{ route('logout') }}">@csrf<button class="btn-danger btn-sm w-full">Sign out</button></form>
-                    @else
-                        <a href="{{ route('login') }}" class="btn-secondary btn-sm">Sign in</a>
-                        <a href="{{ route('register') }}" class="btn-primary btn-sm">Get started</a>
-                    @endauth
+                    </nav>
+                    <div class="grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-3">
+                        @auth
+                            <a href="{{ route('dashboard') }}" class="btn-secondary btn-sm">Dashboard</a>
+                            <form method="POST" action="{{ route('logout') }}">@csrf<button class="btn-danger btn-sm w-full">Sign out</button></form>
+                        @else
+                            <a href="{{ route('login') }}" class="btn-secondary btn-sm">Sign in</a>
+                            <a href="{{ route('register') }}" class="btn-primary btn-sm">Get started</a>
+                        @endauth
+                    </div>
                 </div>
             </div>
         </div>

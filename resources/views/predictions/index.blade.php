@@ -130,7 +130,7 @@
                                 @endif
                             </div>
 
-                            <div class="flex items-center justify-between gap-2 md:justify-end">
+                            <div class="prediction-row-actions flex items-center justify-between gap-2 md:justify-end">
                                 <a href="{{ route('predictions.show', $fixture) }}" class="text-[10px] font-semibold text-[#1d7047] hover:underline">View</a>
                                 @if ($pick && $fixture->isPredictionOpen())
                                     @if (! $accountHasPremium && ! in_array($pick->market->code, $freeMarkets, true))

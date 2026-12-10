@@ -11,6 +11,8 @@
     $hasSampleLegs = $slip->selections->contains(fn ($selection): bool => $selection->fixture?->isSample() ?? false);
     $directSupported = $bookmaker !== null
         && app(\App\Services\Bookmakers\BookmakerManager::class)->driver($bookmaker)->supportsDirectBooking($bookmaker);
+    $premium = app(\App\Services\Billing\PlanAccessService::class)->hasPremium($slip->user);
+    $manualInstructions = $instructions ?? 'Copy the selections below into the '.($bookmaker?->name ?? 'bookmaker').' app, enter your own stake and place the slip.';
 @endphp
 
 @section('content')
@@ -123,18 +125,6 @@
                                 </div>
                             </div>
 
-                            @if ($instructions)
-                                <div class="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-4">
-                                    <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">How to transfer manually</p>
-                                    <p class="mt-2 text-xs leading-relaxed text-slate-300">{{ $instructions }}</p>
-                                    <div class="mt-3 flex flex-wrap gap-2">
-                                        <button type="button" x-data="copyButton(@js($selectionText))" @click="copy()" class="btn-secondary btn-sm"><i data-lucide="copy" class="h-3.5 w-3.5"></i> <span x-text="copied ? 'Copied' : 'Copy selections'">Copy selections</span></button>
-                                        <a href="{{ route('slips.selections', $slip->share_token) }}" class="btn-ghost btn-sm"><i data-lucide="download" class="h-3.5 w-3.5"></i> Download list</a>
-                                        <a href="{{ $bookmaker->betting_url ?? $bookmaker->website_url }}" target="_blank" rel="noopener noreferrer" class="btn-ghost btn-sm">Open {{ $bookmaker->name }} <i data-lucide="external-link" class="h-3.5 w-3.5"></i></a>
-                                    </div>
-                                </div>
-                            @endif
-
                             @if ($hasSampleLegs)
                                 <div class="mt-4 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4">
                                     <p class="text-[11px] font-semibold text-amber-200">This slip uses sample fixtures</p>
@@ -143,25 +133,56 @@
                                         Build a slip from real fixtures (for example today's Premier League or Serie A games) to generate a BetKing code.
                                     </p>
                                 </div>
+                            @elseif (! $premium)
+                                <div class="mt-4 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4">
+                                    <div class="flex items-center gap-2">
+                                        <i data-lucide="lock" class="h-4 w-4 text-amber-300"></i>
+                                        <p class="text-[11px] font-semibold text-amber-200">Bookmaker codes are a Pro feature</p>
+                                    </div>
+                                    <p class="mt-1.5 text-[10px] leading-relaxed text-amber-100/70">
+                                        Your current plan can keep building slips and copying selections manually. Upgrade to Pro to let Betly request a confirmed code automatically.
+                                    </p>
+                                    <a href="{{ route('pricing') }}" class="btn-primary btn-sm mt-3">Upgrade to Pro</a>
+                                </div>
+                                <div class="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-4">
+                                    <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">How to transfer manually</p>
+                                    <p class="mt-2 text-xs leading-relaxed text-slate-300">{{ $manualInstructions }}</p>
+                                    <div class="mt-3 flex flex-wrap gap-2">
+                                        <button type="button" x-data="copyButton(@js($selectionText))" @click="copy()" class="btn-secondary btn-sm"><i data-lucide="copy" class="h-3.5 w-3.5"></i> <span x-text="copied ? 'Copied' : 'Copy selections'">Copy selections</span></button>
+                                        <a href="{{ route('slips.selections', $slip->share_token) }}" class="btn-ghost btn-sm"><i data-lucide="download" class="h-3.5 w-3.5"></i> Download list</a>
+                                        <a href="{{ $bookmaker->betting_url ?? $bookmaker->website_url }}" target="_blank" rel="noopener noreferrer" class="btn-ghost btn-sm">Open {{ $bookmaker->name }} <i data-lucide="external-link" class="h-3.5 w-3.5"></i></a>
+                                    </div>
+                                </div>
                             @else
-                            <form method="POST" action="{{ route('slips.generate', $slip->share_token) }}" data-ajax="true" class="mt-4">
-                                @csrf
-                                <button type="submit" class="btn-primary w-full" onclick="window.setButtonLoading(this)">
-                                    <i data-lucide="wand-2" class="h-4 w-4"></i>
-                                    @if ($directSupported)
-                                        Generate {{ $bookmaker?->name }} Code
-                                    @else
-                                        Prepare {{ $bookmaker?->name }} Manual Transfer
-                                    @endif
-                                </button>
-                                <p class="mt-2 text-center text-[9px] text-slate-600">
-                                    @if ($directSupported)
-                                        This can take up to 30 seconds while {{ $bookmaker?->name }} checks its live fixture list. It is shown only after {{ $bookmaker?->name }} confirms it.
-                                    @else
-                                        This bookmaker has no public code endpoint. This action confirms the manual fallback — no fake code is returned.
-                                    @endif
-                                </p>
-                            </form>
+                                @if ($instructions)
+                                    <div class="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-4">
+                                        <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">How to transfer manually</p>
+                                        <p class="mt-2 text-xs leading-relaxed text-slate-300">{{ $instructions }}</p>
+                                        <div class="mt-3 flex flex-wrap gap-2">
+                                            <button type="button" x-data="copyButton(@js($selectionText))" @click="copy()" class="btn-secondary btn-sm"><i data-lucide="copy" class="h-3.5 w-3.5"></i> <span x-text="copied ? 'Copied' : 'Copy selections'">Copy selections</span></button>
+                                            <a href="{{ route('slips.selections', $slip->share_token) }}" class="btn-ghost btn-sm"><i data-lucide="download" class="h-3.5 w-3.5"></i> Download list</a>
+                                            <a href="{{ $bookmaker->betting_url ?? $bookmaker->website_url }}" target="_blank" rel="noopener noreferrer" class="btn-ghost btn-sm">Open {{ $bookmaker->name }} <i data-lucide="external-link" class="h-3.5 w-3.5"></i></a>
+                                        </div>
+                                    </div>
+                                @endif
+                                <form method="POST" action="{{ route('slips.generate', $slip->share_token) }}" data-ajax="true" class="mt-4">
+                                    @csrf
+                                    <button type="submit" class="btn-primary w-full" onclick="window.setButtonLoading(this)">
+                                        <i data-lucide="wand-2" class="h-4 w-4"></i>
+                                        @if ($directSupported)
+                                            Generate {{ $bookmaker?->name }} Code
+                                        @else
+                                            Prepare {{ $bookmaker?->name }} Manual Transfer
+                                        @endif
+                                    </button>
+                                    <p class="mt-2 text-center text-[9px] text-slate-600">
+                                        @if ($directSupported)
+                                            This can take up to 30 seconds while {{ $bookmaker?->name }} checks its live fixture list. It is shown only after {{ $bookmaker?->name }} confirms it.
+                                        @else
+                                            This bookmaker has no public code endpoint. This action confirms the manual fallback — no fake code is returned.
+                                        @endif
+                                    </p>
+                                </form>
                             @endif
                         </div>
                     @endif

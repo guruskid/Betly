@@ -2,83 +2,80 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PaymentCheckout;
 use App\Models\Plan;
-use App\Services\Billing\PaystackService;
-use App\Services\Billing\SubscriptionService;
-use App\Services\IdempotencyService;
+use App\Services\Billing\BillingService;
+use App\Services\Billing\PaymentGatewayManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Throwable;
 
 class BillingController extends Controller
 {
-    public function checkout(Request $request, Plan $plan, PaystackService $paystack): RedirectResponse
+    public function __construct(
+        private readonly BillingService $billing,
+        private readonly PaymentGatewayManager $gateways,
+    ) {}
+
+    public function checkout(Request $request, Plan $plan): RedirectResponse
     {
         if ($plan->isFree()) {
             return redirect()->route('pricing')->with('info', 'The Free plan is already available.');
         }
 
-        if (! $paystack->isConfigured()) {
+        if ($this->gateways->available() === []) {
             return back()->with('error', 'Card checkout is not configured yet. Contact support or ask an administrator to activate your plan manually.');
         }
 
         try {
-            $payment = $paystack->initialize($request->user(), $plan);
+            $checkout = $this->billing->start(
+                $request->user(),
+                $plan,
+                route('billing.callback'),
+                route('pricing'),
+            );
         } catch (Throwable $exception) {
+            report($exception);
+
             return back()->with('error', $exception->getMessage());
         }
 
-        return redirect()->away($payment['authorization_url']);
+        return redirect()->away($checkout->authorization_url);
     }
 
-    public function callback(
-        Request $request,
-        PaystackService $paystack,
-        SubscriptionService $subscriptions,
-        IdempotencyService $idempotency,
-    ): RedirectResponse {
+    public function callback(Request $request): RedirectResponse
+    {
         $reference = (string) $request->query('reference');
+        $externalId = (string) $request->query('checkout_id');
 
-        if ($reference === '') {
-            return redirect()->route('pricing')->with('error', 'Payment reference is missing.');
+        $checkout = $reference !== ''
+            ? PaymentCheckout::query()->with('plan')->where('reference', $reference)->first()
+            : ($externalId !== ''
+                ? $this->billing->findByExternalId($externalId)
+                : null);
+
+        if (! $checkout) {
+            return redirect()->route('pricing')->with('error', 'Payment reference is missing or unknown.');
         }
 
-        try {
-            $payment = $paystack->verify($reference);
-        } catch (Throwable $exception) {
-            return redirect()->route('pricing')->with('error', $exception->getMessage());
-        }
-
-        if (($payment['status'] ?? null) !== 'success') {
-            return redirect()->route('pricing')->with('error', 'Payment was not successful. No plan was activated.');
-        }
-
-        $metadata = $payment['metadata'] ?? [];
-        $plan = Plan::find((int) ($metadata['plan_id'] ?? 0));
         $user = $request->user();
 
-        if (! $plan || ! $user || (int) ($metadata['user_id'] ?? 0) !== $user->id) {
+        if (! $user || $checkout->user_id !== $user->id) {
             return redirect()->route('pricing')->with('error', 'Payment verification did not match this account.');
         }
 
-        $expectedAmount = (int) round((float) $plan->price * 100);
-        $paidAmount = (int) ($payment['amount'] ?? 0);
+        try {
+            $result = $this->billing->verify($checkout);
+        } catch (Throwable $exception) {
+            report($exception);
 
-        if ($paidAmount < $expectedAmount || ($payment['currency'] ?? $plan->currency) !== $plan->currency) {
-            return redirect()->route('pricing')->with('error', 'Payment amount did not match the selected plan.');
+            return redirect()->route('pricing')->with('error', $exception->getMessage());
         }
 
-        $idempotency->execute(
-            'billing:paystack-callback',
-            $reference,
-            ['user_id' => $user->id, 'plan_id' => $plan->id, 'amount' => $paidAmount],
-            fn (): int => $subscriptions->activate($user, $plan, 'paystack', $reference, [
-                'payment_reference' => $reference,
-                'amount' => $paidAmount,
-                'currency' => $payment['currency'] ?? $plan->currency,
-            ])->id,
-        );
+        if (! $result->successful) {
+            return redirect()->route('pricing')->with('error', $result->message);
+        }
 
-        return redirect()->route('pricing')->with('success', 'Payment confirmed. Your '.$plan->name.' plan is active.');
+        return redirect()->route('pricing')->with('success', $result->message);
     }
 }

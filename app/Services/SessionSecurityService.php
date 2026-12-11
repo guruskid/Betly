@@ -23,8 +23,8 @@ class SessionSecurityService
         $currentSession = $request->session()->getId();
 
         $revoked = [
-            'web' => $this->revokeWebSessions($user, $currentSession),
-            'mobile' => $this->revokeMobileTokens($user),
+            'web' => $this->revokeWebSessions($user, $currentSession, 'new_login'),
+            'mobile' => $this->revokeMobileTokens($user, null, 'new_login'),
         ];
 
         $this->rotateRememberToken($user);
@@ -44,8 +44,8 @@ class SessionSecurityService
     public function claimMobileSession(Request $request, User $user): array
     {
         $revoked = [
-            'web' => $this->revokeWebSessions($user),
-            'mobile' => $this->revokeMobileTokens($user),
+            'web' => $this->revokeWebSessions($user, null, 'new_login'),
+            'mobile' => $this->revokeMobileTokens($user, null, 'new_login'),
         ];
 
         $this->rotateRememberToken($user);
@@ -56,7 +56,7 @@ class SessionSecurityService
         return $revoked;
     }
 
-    private function revokeWebSessions(User $user, ?string $keepSessionId = null): int
+    private function revokeWebSessions(User $user, ?string $keepSessionId = null, string $reason = 'new_login'): int
     {
         if (config('session.driver') !== 'database') {
             return 0;
@@ -71,18 +71,31 @@ class SessionSecurityService
 
         $query = DB::connection($connection)
             ->table($table)
-            ->where('user_id', $user->id);
+            ->where('user_id', $user->id)
+            ->whereNull('revoked_at');
 
         if ($keepSessionId !== null) {
             $query->where('id', '!=', $keepSessionId);
         }
 
-        return $query->delete();
+        return $query->update([
+            'revoked_at' => now(),
+            'revoked_reason' => $reason,
+        ]);
     }
 
-    private function revokeMobileTokens(User $user): int
+    public function revokeMobileTokens(User $user, ?int $keepTokenId = null, string $reason = 'new_login'): int
     {
-        return $user->mobileAccessTokens()->delete();
+        $query = $user->mobileAccessTokens()->whereNull('revoked_at');
+
+        if ($keepTokenId !== null) {
+            $query->whereKeyNot($keepTokenId);
+        }
+
+        return $query->update([
+            'revoked_at' => now(),
+            'revoked_reason' => $reason,
+        ]);
     }
 
     /**

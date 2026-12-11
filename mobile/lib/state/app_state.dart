@@ -83,6 +83,7 @@ class AppState extends ChangeNotifier {
   bool _notificationsEnabled = true;
   String _dataMode = 'demo';
   String? _errorMessage;
+  String? _sessionNotice;
   DateTime? _lastSyncedAt;
 
   bool get isLoading => _isLoading;
@@ -93,6 +94,7 @@ class AppState extends ChangeNotifier {
   bool get plansLoading => _plansLoading;
   bool get hasError => _errorMessage != null;
   String? get errorMessage => _errorMessage;
+  String? get sessionNotice => _sessionNotice;
   String get dataMode => _dataMode;
   DateTime? get lastSyncedAt => _lastSyncedAt;
   bool get hasAuthenticatedToken => _token != null;
@@ -191,8 +193,11 @@ class AppState extends ChangeNotifier {
       if (_disposed) {
         return;
       }
-      _errorMessage = error.message;
-      if (_dataMode != 'cached') {
+      if (error.sessionRevoked) {
+        await _handleRevokedSession(error.message);
+      }
+      _errorMessage = error.sessionRevoked ? null : error.message;
+      if (!error.sessionRevoked && _dataMode != 'cached') {
         _dataMode = 'demo';
       }
     } catch (_) {
@@ -312,7 +317,12 @@ class AppState extends ChangeNotifier {
         _applyUser(user);
         await _storage.setUserJson(jsonEncode(user.toJson()));
       }
-    } on AppException {
+    } on AppException catch (error) {
+      if (error.sessionRevoked) {
+        await _handleRevokedSession(error.message);
+
+        return;
+      }
       // Public bootstrap remains usable when /auth/me is temporarily unavailable.
     }
     try {
@@ -321,7 +331,12 @@ class AppState extends ChangeNotifier {
         _notifications = notifications;
         _applyNotificationReadState();
       }
-    } on AppException {
+    } on AppException catch (error) {
+      if (error.sessionRevoked) {
+        await _handleRevokedSession(error.message);
+
+        return;
+      }
       // Keep the last known inbox.
     }
     try {
@@ -330,10 +345,45 @@ class AppState extends ChangeNotifier {
         ..clear()
         ..addAll(ids);
       await _storage.setSavedPredictionIds(_savedPredictionIds);
-    } on AppException {
+    } on AppException catch (error) {
+      if (error.sessionRevoked) {
+        await _handleRevokedSession(error.message);
+
+        return;
+      }
       // Keep the locally persisted saved picks.
     }
     await _syncPushToken();
+  }
+
+  Future<void> _handleRevokedSession(String message) async {
+    _token = null;
+    _repository.setAccessToken(null);
+    _autoLoginSuppressed = true;
+    _userName = null;
+    _userEmail = null;
+    _username = '';
+    _isPro = false;
+    _planName = 'Free';
+    _autoRenew = false;
+    _cancelAtPeriodEnd = false;
+    _planEndsAt = null;
+    _slips = const <RemoteSlip>[];
+    _sessionNotice = message;
+
+    try {
+      await _storage.writeToken(null);
+      await _storage.setUserJson(null);
+    } catch (_) {
+      // The popup still appears even when secure storage is unavailable.
+    }
+
+    _notify();
+  }
+
+  Future<void> clearSessionNotice() async {
+    _sessionNotice = null;
+    _notify();
   }
 
   Future<void> _syncPushToken() async {

@@ -10,7 +10,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
-#[Signature('betly:sync-team-logos {--limit=60} {--sleep=2}')]
+#[Signature('betly:sync-team-logos {--limit=60} {--sleep=2} {--upcoming : Only sync teams with upcoming fixtures}')]
 #[Description('Find missing club crests through TheSportsDB and store the badge URL.')]
 class SyncTeamLogos extends Command
 {
@@ -20,6 +20,12 @@ class SyncTeamLogos extends Command
         $sleep = max(1, min(10, (int) $this->option('sleep')));
 
         $teams = Team::query()
+            ->when($this->option('upcoming'), function ($query): void {
+                $query->where(function ($query): void {
+                    $query->whereHas('homeFixtures', fn ($fixture) => $fixture->upcoming()->real())
+                        ->orWhereHas('awayFixtures', fn ($fixture) => $fixture->upcoming()->real());
+                });
+            })
             ->orderBy('id')
             ->limit(1000)
             ->get()
@@ -68,6 +74,7 @@ class SyncTeamLogos extends Command
 
                 if ($badge === '') {
                     $missed++;
+                    $this->line("No crest match: {$team->name}");
 
                     continue;
                 }

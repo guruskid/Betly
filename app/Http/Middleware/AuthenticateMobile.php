@@ -34,11 +34,22 @@ class AuthenticateMobile
         $token = MobileAccessToken::query()
             ->with('user')
             ->where('token_hash', hash('sha256', $matches[1]))
-            ->where('expires_at', '>', now())
             ->first();
 
         if (! $token?->user || $token->user->status !== 'active') {
             return $this->unauthorized();
+        }
+
+        if ($token->expires_at->isPast()) {
+            return $this->unauthorized('session_expired', 'Your session expired. Please sign in again.');
+        }
+
+        if ($token->revoked_at !== null) {
+            $message = $token->revoked_reason === 'password_changed'
+                ? 'Your password was changed. Please sign in again.'
+                : 'Your account was signed in on another device. For security, this device has been signed out.';
+
+            return $this->revoked($token->revoked_reason, $message);
         }
 
         $token->forceFill(['last_used_at' => now()])->saveQuietly();
@@ -49,11 +60,22 @@ class AuthenticateMobile
         return $next($request);
     }
 
-    private function unauthorized(): Response
+    private function unauthorized(string $error = 'unauthenticated', string $message = 'Unauthenticated.'): Response
     {
         return response()->json([
-            'message' => 'Unauthenticated.',
-            'errors' => ['token' => ['A valid bearer token is required.']],
+            'message' => $message,
+            'error' => $error,
+            'errors' => ['token' => [$message]],
+        ], 401);
+    }
+
+    private function revoked(?string $reason, string $message): Response
+    {
+        return response()->json([
+            'message' => $message,
+            'error' => 'session_revoked',
+            'reason' => $reason,
+            'errors' => ['token' => [$message]],
         ], 401);
     }
 }

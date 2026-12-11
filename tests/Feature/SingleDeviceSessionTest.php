@@ -33,9 +33,13 @@ class SingleDeviceSessionTest extends TestCase
         ])->assertOk();
 
         $this->assertNotEmpty($response->json('access_token'));
-        $this->assertDatabaseMissing('sessions', ['user_id' => $user->id]);
-        $this->assertSame(1, MobileAccessToken::whereBelongsTo($user)->count());
-        $this->assertSame('New phone', MobileAccessToken::whereBelongsTo($user)->value('name'));
+        $this->assertDatabaseHas('sessions', [
+            'user_id' => $user->id,
+            'revoked_reason' => 'new_login',
+        ]);
+        $this->assertSame(1, MobileAccessToken::whereBelongsTo($user)->whereNull('revoked_at')->count());
+        $this->assertSame('New phone', MobileAccessToken::whereBelongsTo($user)->whereNull('revoked_at')->value('name'));
+        $this->assertSame(1, MobileAccessToken::whereBelongsTo($user)->whereNotNull('revoked_at')->count());
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $user->id,
             'action' => 'auth.session.claimed',
@@ -60,9 +64,12 @@ class SingleDeviceSessionTest extends TestCase
             'password' => 'Password1234',
         ])->assertRedirect(route('dashboard'));
 
-        $this->assertDatabaseMissing('sessions', ['id' => 'other-browser-session']);
-        $this->assertSame(0, $user->mobileAccessTokens()->count());
-        $this->assertSame(1, DB::table('sessions')->where('user_id', $user->id)->count());
+        $this->assertDatabaseHas('sessions', [
+            'id' => 'other-browser-session',
+            'revoked_reason' => 'new_login',
+        ]);
+        $this->assertSame(1, $user->mobileAccessTokens()->whereNotNull('revoked_at')->count());
+        $this->assertSame(1, DB::table('sessions')->where('user_id', $user->id)->whereNull('revoked_at')->count());
         $this->assertNotSame('old-remember-token', $user->fresh()->remember_token);
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $user->id,
@@ -90,8 +97,9 @@ class SingleDeviceSessionTest extends TestCase
             'device_name' => 'Phone B',
         ])->assertOk();
 
-        $this->assertSame(1, MobileAccessToken::whereBelongsTo($user)->count());
-        $this->assertSame('Phone B', MobileAccessToken::whereBelongsTo($user)->value('name'));
+        $this->assertSame(1, MobileAccessToken::whereBelongsTo($user)->whereNull('revoked_at')->count());
+        $this->assertSame('Phone B', MobileAccessToken::whereBelongsTo($user)->whereNull('revoked_at')->value('name'));
+        $this->assertSame(1, MobileAccessToken::whereBelongsTo($user)->whereNotNull('revoked_at')->count());
     }
 
     private function insertWebSession(User $user, string $id): void

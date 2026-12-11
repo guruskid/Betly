@@ -12,7 +12,7 @@ class AppConfig {
   /// Stable JSON document that contains the current `api_base_url`.
   static const String configUrl = String.fromEnvironment(
     'BETLY_CONFIG_URL',
-    defaultValue: 'https://raw.githubusercontent.com/guruskid/Betly/master/mobile-config.json',
+    defaultValue: 'https://api.github.com/repos/guruskid/Betly/contents/mobile-config.json?ref=master',
   );
 }
 

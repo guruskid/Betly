@@ -25,12 +25,7 @@ class ApiClient {
     String path,
     Map<String, dynamic> body, {
     Duration? requestTimeout,
-  }) => _request(
-    'POST',
-    path,
-    body: body,
-    requestTimeout: requestTimeout,
-  );
+  }) => _request('POST', path, body: body, requestTimeout: requestTimeout);
 
   Future<Map<String, dynamic>> patch(
     String path, [
@@ -71,6 +66,7 @@ class ApiClient {
         throw AppException(
           _errorMessage(decoded, response.statusCode),
           statusCode: response.statusCode,
+          sessionRevoked: decoded['error'] == 'session_revoked',
         );
       }
       return decoded;

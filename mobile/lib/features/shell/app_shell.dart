@@ -22,6 +22,29 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _index = 0;
   int? _shownAnnouncementId;
+  String? _shownSessionNotice;
+
+  Future<void> _showSessionNotice(String message) async {
+    if (!mounted) {
+      return;
+    }
+    final state = AppScope.read(context);
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Signed out'),
+        content: Text(message),
+        actions: <Widget>[
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+    await state.clearSessionNotice();
+  }
 
   Future<void> _showAnnouncement(AppAnnouncement announcement) async {
     if (!mounted) {
@@ -99,6 +122,16 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+
+    if (state.sessionNotice != null &&
+        _shownSessionNotice != state.sessionNotice) {
+      _shownSessionNotice = state.sessionNotice;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && state.sessionNotice != null) {
+          _showSessionNotice(state.sessionNotice!);
+        }
+      });
+    }
 
     final announcement = state.announcements
         .cast<AppAnnouncement?>()

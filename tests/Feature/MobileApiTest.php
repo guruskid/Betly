@@ -200,6 +200,42 @@ class MobileApiTest extends TestCase
             ->assertUnauthorized();
     }
 
+    public function test_second_mobile_login_revokes_the_first_device_with_a_clear_message(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'single-device@example.test',
+            'password' => 'Password123',
+        ]);
+
+        $first = $this->postJson('/api/v1/mobile/auth/login', [
+            'email' => $user->email,
+            'password' => 'Password123',
+            'device_name' => 'First Phone',
+        ])->assertOk()->json('access_token');
+
+        $second = $this->postJson('/api/v1/mobile/auth/login', [
+            'email' => $user->email,
+            'password' => 'Password123',
+            'device_name' => 'Second Phone',
+        ])->assertOk()->json('access_token');
+
+        $this->withToken($first)
+            ->getJson('/api/v1/mobile/auth/me')
+            ->assertUnauthorized()
+            ->assertJsonPath('error', 'session_revoked')
+            ->assertJsonPath('reason', 'new_login');
+
+        $this->withToken($second)
+            ->getJson('/api/v1/mobile/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.email', $user->email);
+
+        $this->assertDatabaseHas('mobile_access_tokens', [
+            'token_hash' => hash('sha256', $first),
+            'revoked_reason' => 'new_login',
+        ]);
+    }
+
     public function test_mobile_user_can_update_profile_and_password_and_soft_delete_account(): void
     {
         $user = User::factory()->create([

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Mobile;
 
 use App\Http\Controllers\Controller;
 use App\Services\Billing\PlanAccessService;
+use App\Services\SessionSecurityService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -78,9 +79,11 @@ class ProfileController extends Controller
         }
 
         $user->update(['password' => $validated['password']]);
-        $user->mobileAccessTokens()->whereKeyNot(
+        app(SessionSecurityService::class)->revokeMobileTokens(
+            $user,
             $request->attributes->get('mobile_access_token')->id,
-        )->delete();
+            'password_changed',
+        );
 
         return response()->json(['message' => 'Password changed successfully.']);
     }

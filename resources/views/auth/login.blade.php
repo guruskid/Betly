@@ -12,6 +12,15 @@
     <form method="POST" action="{{ route('login') }}" class="mt-8 space-y-5" x-data="{ show: false }">
         @csrf
 
+        @if (session('error'))
+            <div class="rounded-xl border border-rose-400/25 bg-rose-500/[0.07] px-4 py-3 text-sm text-rose-200">
+                <div class="flex gap-2">
+                    <i data-lucide="circle-alert" class="mt-0.5 h-4 w-4 shrink-0"></i>
+                    <span>{{ session('error') }}</span>
+                </div>
+            </div>
+        @endif
+
         @if ($errors->any())
             <div class="rounded-xl border border-rose-400/25 bg-rose-500/[0.07] px-4 py-3 text-sm text-rose-200">
                 <div class="flex gap-2">

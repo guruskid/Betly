@@ -120,7 +120,7 @@ Schedule::command('betly:prune-sports-logs --days=30')
     ->onOneServer()
     ->name('sports-log-pruning');
 
-Schedule::command('betly:sync-team-logos --limit=60 --sleep=2')
+Schedule::command('betly:sync-team-logos --limit=60 --sleep=4')
     ->hourlyAt(20)
     ->withoutOverlapping()
     ->onOneServer()

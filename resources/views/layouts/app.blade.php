@@ -24,12 +24,7 @@
 <body data-layout="app" class="min-h-screen font-sans text-slate-100 antialiased">
     <div id="betly-preloader" class="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-[#f5f7f4] transition-opacity duration-500">
         <div class="flex items-center gap-2.5">
-            <span class="grid h-10 w-10 place-items-center rounded-[5px] border border-[#1c1e19]/20">
-                <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" aria-hidden="true">
-                    <path d="M7.5 19V5h6c2.9 0 4.6 1.4 4.6 3.6 0 1.5-.8 2.6-2.1 3.1 1.7.4 2.8 1.7 2.8 3.4 0 2.4-1.9 3.9-5.1 3.9H7.5Z" stroke="#1c1e19" stroke-width="1.3" stroke-linejoin="round"/>
-                    <path d="M10.6 8.2h2.2c1.1 0 1.7.5 1.7 1.3 0 .9-.6 1.3-1.7 1.3h-2.2V8.2Zm0 4.4h2.5c1.2 0 1.9.5 1.9 1.4 0 .9-.7 1.4-1.9 1.4h-2.5v-2.8Z" fill="#1f7a4d"/>
-                </svg>
-            </span>
+            <x-brand-mark class="h-9 w-auto" />
             <span class="font-display text-[24px] font-bold tracking-[-0.04em] text-[#1c1e19]">Betly</span>
         </div>
         <p class="mt-3 text-[9px] font-bold uppercase tracking-[0.18em] text-[#6f7367]">Football intelligence</p>
@@ -300,6 +295,11 @@
                         Betly is an analytics service, not a bookmaker. Probabilities are estimates, not guarantees. Never stake money you cannot afford to lose.
                     </p>
                     <a href="{{ route('responsible-gambling') }}" class="mt-2 inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.12em] text-rose-300 hover:text-rose-200">Support resources <i data-lucide="arrow-right" class="h-3 w-3"></i></a>
+                    <div class="mt-4 flex flex-wrap items-center gap-2">
+                        <img src="{{ asset('assets/badges/google-play.png') }}" alt="Get it on Google Play — coming soon" title="Coming soon" class="h-8 w-auto opacity-90">
+                        <img src="{{ asset('assets/badges/app-store.svg') }}" alt="Download on the App Store — coming soon" title="Coming soon" class="h-8 w-auto opacity-90">
+                    </div>
+                    <p class="mt-2 font-mono text-[8px] uppercase tracking-[0.12em] text-slate-600">Mobile app — coming soon</p>
                 </div>
             </div>
             <div class="mt-10 flex flex-col gap-3 border-t border-white/[0.07] pt-6 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">

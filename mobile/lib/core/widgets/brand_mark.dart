@@ -3,46 +3,65 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 
-/// The Betly monogram — a squared crest with a serif-flavoured B.
+/// The Betly monogram — a rounded stem paired with a solid green orb.
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.size = 40});
 
+  /// Height of the mark. The width follows the original 3352 × 2661 artwork.
   final double size;
+
+  static const double _aspectRatio = 3352 / 2661;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Container(
+    return SizedBox(
       height: size,
-      width: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.26),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[colors.brandDeep, colors.brand],
-        ),
-        border: Border.all(color: colors.brand.withValues(alpha: 0.35)),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: colors.brandDeep.withValues(alpha: 0.24),
-            blurRadius: size * 0.5,
-            offset: Offset(0, size * 0.12),
-          ),
-        ],
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        'B',
-        style: TextStyle(
-          fontFamily: AppTheme.displayFamily,
-          fontWeight: FontWeight.w700,
-          fontSize: size * 0.52,
-          height: 1,
-          color: colors.onBrand,
-        ),
+      width: size * _aspectRatio,
+      child: CustomPaint(
+        painter: _BrandMarkPainter(stem: colors.brandDeep, orb: colors.brand),
       ),
     );
+  }
+}
+
+class _BrandMarkPainter extends CustomPainter {
+  const _BrandMarkPainter({required this.stem, required this.orb});
+
+  final Color stem;
+  final Color orb;
+
+  /// Design-space dimensions of the exported artwork.
+  static const double _designWidth = 3352;
+  static const double _designHeight = 2661;
+  static const double _cornerRadius = 627;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / _designWidth);
+
+    final stemPath = Path()
+      ..moveTo(0, 0)
+      ..lineTo(504, 0)
+      ..arcToPoint(
+        const Offset(1131, 627),
+        radius: const Radius.circular(_cornerRadius),
+      )
+      ..lineTo(1131, _designHeight)
+      ..lineTo(627, _designHeight)
+      ..arcToPoint(
+        const Offset(0, 2034),
+        radius: const Radius.circular(_cornerRadius),
+      )
+      ..close();
+
+    canvas.drawPath(stemPath, Paint()..color = stem);
+    canvas.drawCircle(const Offset(2341, 1650), 1011, Paint()..color = orb);
+  }
+
+  @override
+  bool shouldRepaint(_BrandMarkPainter oldDelegate) {
+    return oldDelegate.stem != stem || oldDelegate.orb != orb;
   }
 }
 
@@ -73,6 +92,7 @@ class BrandLockup extends StatelessWidget {
                 letterSpacing: -0.9,
                 height: 1,
                 color: colors.ink,
+                decoration: TextDecoration.none,
               ),
             ),
             if (showTagline) ...<Widget>[
@@ -85,6 +105,7 @@ class BrandLockup extends StatelessWidget {
                   fontWeight: FontWeight.w500,
                   letterSpacing: 1.1,
                   color: colors.muted,
+                  decoration: TextDecoration.none,
                 ),
               ),
             ],

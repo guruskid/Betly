@@ -53,9 +53,18 @@ class SyncTeamLogos extends Command
 
         foreach ($teams as $team) {
             try {
+                $key = (string) config('football.sportsdb_key');
+                $base = rtrim((string) config('football.sportsdb_base_url', 'https://www.thesportsdb.com/api/v1/json'), '/');
+
+                if ($key === '') {
+                    $this->warn('THESPORTSDB_API_KEY is not configured.');
+
+                    return self::FAILURE;
+                }
+
                 $response = Http::timeout(20)
                     ->acceptJson()
-                    ->get('https://www.thesportsdb.com/api/v1/json/123/searchteams.php', [
+                    ->get($base.'/'.$key.'/searchteams.php', [
                         't' => $team->name,
                     ]);
 

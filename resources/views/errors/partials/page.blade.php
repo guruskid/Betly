@@ -22,7 +22,7 @@
 <body class="min-h-screen bg-ink-950 text-slate-100">
     <div class="shell flex min-h-screen flex-col items-center justify-center py-20 text-center">
         <a href="{{ url('/') }}" class="inline-flex items-center gap-2">
-            <span class="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-electric-400 to-electric-600 font-display text-[18px] font-bold text-ink-950">B</span>
+            <x-brand-mark class="h-8 w-auto" />
             <span class="font-display text-[21px] font-bold text-white">Betly</span>
         </a>
 

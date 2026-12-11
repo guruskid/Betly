@@ -31,22 +31,23 @@ class _BrandedLoadingScreenState extends State<BrandedLoadingScreen>
     return Semantics(
       liveRegion: true,
       label: 'Loading Betly football predictions',
-      child: ColoredBox(
+      child: Material(
         color: colors.canvas,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const BrandLockup(size: 40),
+              const BrandLockup(size: 32),
               const SizedBox(height: 10),
               Text(
                 'FOOTBALL INTELLIGENCE',
                 style: TextStyle(
                   fontFamily: AppTheme.monoFamily,
-                  fontSize: 8.5,
+                  fontSize: 8,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: 1.7,
+                  letterSpacing: 1.6,
                   color: colors.faint,
+                  decoration: TextDecoration.none,
                 ),
               ),
               const SizedBox(height: 22),

@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/bottom_nav.dart';
 import '../../core/widgets/slip_fab.dart';
+import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../account/account_screen.dart';
+import '../account/pricing_screen.dart';
 import '../analyzer/analyzer_screen.dart';
 import '../builder/builder_screen.dart';
 import '../home/home_screen.dart';
@@ -19,6 +21,59 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+  int? _shownAnnouncementId;
+
+  Future<void> _showAnnouncement(AppAnnouncement announcement) async {
+    if (!mounted) {
+      return;
+    }
+    final state = AppScope.read(context);
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(announcement.title),
+        content: Text(announcement.message),
+        actions: <Widget>[
+          if (announcement.actionLabel != null &&
+              announcement.actionUrl != null)
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                _openAnnouncementAction(announcement.actionUrl!);
+              },
+              child: Text(announcement.actionLabel!),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+
+    await state.dismissAnnouncement(announcement.id);
+  }
+
+  void _openAnnouncementAction(String url) {
+    final path = Uri.tryParse(url)?.path ?? url;
+    if (path.contains('pricing')) {
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const PricingScreen()));
+      return;
+    }
+    if (path.contains('predictions')) {
+      _select(1);
+      return;
+    }
+    if (path.contains('analyzer')) {
+      _select(2);
+      return;
+    }
+    if (path.contains('results')) {
+      _select(3);
+    }
+  }
 
   void _select(int index) {
     if (_index == index) {
@@ -44,6 +99,23 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+
+    final announcement = state.announcements
+        .cast<AppAnnouncement?>()
+        .firstWhere(
+          (item) =>
+              item != null &&
+              !state.dismissedAnnouncementIds.contains('${item.id}'),
+          orElse: () => null,
+        );
+    if (announcement != null && _shownAnnouncementId != announcement.id) {
+      _shownAnnouncementId = announcement.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _showAnnouncement(announcement);
+        }
+      });
+    }
 
     return PopScope(
       canPop: _index == 0,

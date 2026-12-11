@@ -93,7 +93,9 @@
                         @endphp
                         <div class="grid gap-2.5 px-4 py-3.5 transition hover:bg-[#fbfcfa] md:grid-cols-[110px_minmax(0,1.25fr)_minmax(0,0.9fr)_110px_140px] md:items-center md:gap-3">
                             <div class="flex items-center justify-between gap-2 md:block">
-                                <p class="text-[11px] font-bold tabular text-slate-200">{{ $fixture->kickoff_at->format('D H:i') }}</p>
+                                <p class="text-[11px] font-bold tabular text-slate-200">
+                                    @include('partials.fixture-clock', ['fixture' => $fixture])
+                                </p>
                                 <p class="truncate text-[9px] text-slate-500">{{ $fixture->league->short_name }}</p>
                             </div>
 

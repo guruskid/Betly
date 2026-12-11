@@ -60,6 +60,7 @@
                 <div>
                     <p class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-600">Platform</p>
                     <a href="{{ route('admin.users.index') }}" class="admin-link {{ request()->routeIs('admin.users.*') ? 'admin-link-active' : '' }}"><i data-lucide="users" class="h-4 w-4"></i> Users</a>
+                    <a href="{{ route('admin.announcements.index') }}" class="admin-link {{ request()->routeIs('admin.announcements.*') ? 'admin-link-active' : '' }}"><i data-lucide="megaphone" class="h-4 w-4"></i> Announcements</a>
                     <a href="{{ route('admin.plans.index') }}" class="admin-link {{ request()->routeIs('admin.plans.*', 'admin.subscriptions.*') ? 'admin-link-active' : '' }}"><i data-lucide="credit-card" class="h-4 w-4"></i> Plans & billing</a>
                     <a href="{{ route('admin.settings.index') }}" class="admin-link {{ request()->routeIs('admin.settings.*') ? 'admin-link-active' : '' }}"><i data-lucide="settings" class="h-4 w-4"></i> Settings</a>
                 </div>

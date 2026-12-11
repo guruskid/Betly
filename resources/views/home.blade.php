@@ -92,11 +92,7 @@
                             <div class="flex items-center justify-between gap-2 text-[9px] text-slate-500">
                                 <span class="truncate">{{ $fixture->league->short_name }}</span>
                                 <span class="shrink-0 font-semibold">
-                                    @if ($fixture->status->isLive())
-                                        <span class="inline-flex items-center gap-1 text-rose-500"><span class="h-1 w-1 rounded-full bg-rose-500"></span> Live{{ $fixture->minute ? ' '.$fixture->minute."'" : '' }}</span>
-                                    @else
-                                        {{ $fixture->kickoff_at->format('D H:i') }}
-                                    @endif
+                                    @include('partials.fixture-clock', ['fixture' => $fixture])
                                 </span>
                             </div>
                             <div class="mt-1.5 flex items-center justify-between gap-2">
@@ -195,9 +191,13 @@
                             <div class="text-center">
                                 @if ($selected->scoreline() && ($selected->status->isLive() || $selected->status->isFinished()))
                                     <p class="font-display text-xl font-bold tabular text-slate-200">{{ $selected->scoreline() }}</p>
-                                    <p class="text-[8px] font-bold uppercase tracking-[0.08em] {{ $selected->status->isLive() ? 'text-rose-500' : 'text-slate-500' }}">{{ $selected->status->label() }}</p>
+                                    <p class="text-[8px] font-bold uppercase tracking-[0.08em]">
+                                        @include('partials.fixture-clock', ['fixture' => $selected, 'withCountdown' => false])
+                                    </p>
                                 @else
-                                    <p class="text-[11px] font-bold tabular text-slate-400">{{ $selected->kickoff_at->format('H:i') }}</p>
+                                    <p class="text-[11px] font-bold tabular text-slate-400">
+                                        @include('partials.fixture-clock', ['fixture' => $selected, 'dateFormat' => 'H:i', 'withCountdown' => false])
+                                    </p>
                                     <p class="text-[8px] uppercase tracking-[0.08em] text-slate-500">Kick-off</p>
                                 @endif
                             </div>

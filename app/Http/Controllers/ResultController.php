@@ -88,6 +88,7 @@ class ResultController extends Controller
             ->when($source === 'live', fn ($query) => $query->where('is_backtest', false))
             ->when($status, fn ($query) => $query->where('status', $status))
             ->when(! $status, fn ($query) => $query->whereIn('status', ['won', 'lost', 'void']))
+            ->where('is_primary', true)
             ->orderByDesc('kickoff_at')
             // The archive is ~125k rows; counting it on every page view cost
             // more than it was worth, and the UI only needs prev/next.

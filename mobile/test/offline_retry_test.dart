@@ -22,7 +22,10 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.textContaining('Sample data — unable to connect'), findsOneWidget);
+    expect(
+      find.textContaining('Sample data — unable to connect'),
+      findsOneWidget,
+    );
     expect(find.text('SAMPLE DATA'), findsOneWidget);
     expect(find.text('LIVE DATA'), findsNothing);
 
@@ -87,6 +90,7 @@ class _MemoryStorage implements AppStorage {
   List<String> storedBuilder = const <String>[];
   Set<String> storedSaved = <String>{};
   Set<String> storedRead = <String>{};
+  Set<String> storedDismissedAnnouncements = <String>{};
   Map<String, dynamic>? storedBootstrap;
   String? storedSyncedAt;
   String? token;
@@ -135,6 +139,12 @@ class _MemoryStorage implements AppStorage {
   @override
   Future<void> setReadNotificationIds(Set<String> ids) async =>
       storedRead = ids;
+
+  @override
+  Set<String> get dismissedAnnouncementIds => storedDismissedAnnouncements;
+  @override
+  Future<void> setDismissedAnnouncementIds(Set<String> ids) async =>
+      storedDismissedAnnouncements = ids;
 
   @override
   Map<String, dynamic>? get cachedBootstrap => storedBootstrap;

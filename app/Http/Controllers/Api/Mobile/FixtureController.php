@@ -27,7 +27,7 @@ class FixtureController extends Controller
     public function show(Request $request, Fixture $fixture, MobileDataService $mobile): JsonResponse
     {
         return response()->json([
-            'data' => $mobile->fixture($fixture, $request->user()),
+            'data' => $mobile->fixture($fixture, $request->user(), true),
         ]);
     }
 }

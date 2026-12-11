@@ -342,5 +342,7 @@ class PredictionSettlementService
             'settled_at' => now(),
             'snapshot' => $snapshot,
         ])->save();
+
+        PredictionHistory::markPrimaryForFixture($fixture);
     }
 }

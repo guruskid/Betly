@@ -134,6 +134,44 @@ Use the **Notifications** switch in Account settings to turn native push on or
 off. The switch is stored on the account, so it follows the member across
 devices; turning it off also removes the device token.
 
+## Over-the-air Dart updates (Shorebird)
+
+Betly Mobile includes the optional `shorebird_code_push` client and checks for
+patches at startup. Shorebird can patch Dart code on Android and iOS without a
+new store review; native code, plugins with native code, assets and manifest
+changes still require a new store release.
+
+One-time setup on the build machine:
+
+```bash
+# Shorebird CLI is installed at ~/.shorebird/bin/shorebird
+shorebird login
+cd mobile
+shorebird init
+```
+
+`shorebird init` creates `shorebird.yaml` and adds it to `pubspec.yaml`.
+
+Create the store release that will receive patches:
+
+```bash
+shorebird release android --dart-define=BETLY_API_URL=https://your-domain/api/v1/mobile
+shorebird release ios --dart-define=BETLY_API_URL=https://your-domain/api/v1/mobile
+```
+
+After uploading that release to Play/App Store, ship Dart-only fixes with:
+
+```bash
+shorebird patch android
+shorebird patch ios
+```
+
+Do not use `flutter build apk`/`flutter build ipa` for a Shorebird-enabled
+store release. The installed base must be built with `shorebird release`.
+
+The current debug APK on the test phone is a normal Flutter build, not a
+Shorebird release, so it cannot receive patches.
+
 ## Run
 
 The mobile client talks to the Laravel mobile API. From the repository root:

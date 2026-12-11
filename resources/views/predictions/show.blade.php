@@ -89,11 +89,17 @@
                         <div class="text-center">
                             @if ($fixture->scoreline())
                                 <p class="font-display text-3xl font-bold tabular text-[#f7f5ee]">{{ $fixture->scoreline() }}</p>
-                                @if ($fixture->ht_home_score !== null)
+                                @if ($fixture->status->isLive() || $fixture->status->isFinished())
+                                    <p class="mt-0.5 text-[9px] font-semibold">
+                                        @include('partials.fixture-clock', ['fixture' => $fixture, 'withCountdown' => false])
+                                    </p>
+                                @elseif ($fixture->ht_home_score !== null)
                                     <p class="mt-0.5 text-[9px] text-[#9ebbaa]">HT {{ $fixture->ht_home_score }}–{{ $fixture->ht_away_score }}</p>
                                 @endif
                             @else
-                                <p class="text-sm font-bold tabular text-[#f7f5ee]">{{ $fixture->kickoff_at->format('H:i') }}</p>
+                                <p class="text-sm font-bold tabular text-[#f7f5ee]">
+                                    @include('partials.fixture-clock', ['fixture' => $fixture, 'dateFormat' => 'H:i', 'withCountdown' => false])
+                                </p>
                                 <p class="mt-0.5 text-[8px] uppercase tracking-[0.08em] text-[#9ebbaa]">{{ $fixture->status->label() }}</p>
                             @endif
                         </div>

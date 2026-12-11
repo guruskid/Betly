@@ -3,12 +3,14 @@
 namespace App\Services\Mobile;
 
 use App\Enums\FixtureStatus;
+use App\Models\Announcement;
 use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
+use App\Services\Football\TeamNameMatcher;
 use Illuminate\Support\Collection;
 
 class MobileDataService
@@ -51,7 +53,7 @@ class MobileDataService
     /**
      * @return array<string, mixed>
      */
-    public function fixture(Fixture $fixture, ?User $user): array
+    public function fixture(Fixture $fixture, ?User $user, bool $withHeadToHead = false): array
     {
         $fixture->loadMissing([
             'league',
@@ -86,6 +88,8 @@ class MobileDataService
             ],
             'kickoff_at' => $fixture->kickoff_at->toIso8601String(),
             'status' => $fixture->status->value,
+            'status_label' => $fixture->status->label(),
+            'minute' => $fixture->minute,
             'venue' => $fixture->venue,
             'round' => $fixture->round,
             'scores' => [
@@ -94,6 +98,18 @@ class MobileDataService
                 'halftime_home' => $fixture->ht_home_score,
                 'halftime_away' => $fixture->ht_away_score,
             ],
+            'head_to_head' => $withHeadToHead
+                ? $fixture->headToHeadMatches(8)->map(fn (Fixture $meeting): array => [
+                    'id' => $meeting->id,
+                    'kickoff_at' => $meeting->kickoff_at->toIso8601String(),
+                    'home_team' => $meeting->homeTeam->name,
+                    'away_team' => $meeting->awayTeam->name,
+                    'home_score' => $meeting->home_score,
+                    'away_score' => $meeting->away_score,
+                    'home_is_current_home' => $meeting->home_team_id === $fixture->home_team_id
+                        || TeamNameMatcher::matches($meeting->homeTeam->name, $fixture->homeTeam->name),
+                ])->all()
+                : [],
             'predictions' => $fixture->predictions
                 ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active === true
                     && $this->canAccessMarket($prediction, $user))
@@ -240,6 +256,7 @@ class MobileDataService
         $query = PredictionHistory::query()
             ->with('prediction.market')
             ->where('is_backtest', false)
+            ->where('is_primary', true)
             ->whereIn('status', ['won', 'lost', 'void'])
             ->latest('kickoff_at')
             ->limit(max(1, min($limit, 1000)));
@@ -339,6 +356,28 @@ class MobileDataService
             'weekly_accuracy' => end($weeklySeries) ?: 0.0,
             'weekly_accuracy_series' => $weeklySeries,
         ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function announcements(?User $user): array
+    {
+        return Announcement::query()
+            ->active()
+            ->forUser($user)
+            ->latest()
+            ->limit(3)
+            ->get()
+            ->map(fn (Announcement $announcement): array => [
+                'id' => $announcement->id,
+                'title' => $announcement->title,
+                'message' => $announcement->message,
+                'level' => $announcement->level,
+                'action_label' => $announcement->action_label,
+                'action_url' => $announcement->action_url,
+            ])
+            ->all();
     }
 
     /**

@@ -250,6 +250,8 @@ class PredictionService
                 'published_at' => now()->toIso8601String(),
             ],
         ])->save();
+
+        PredictionHistory::markPrimaryForFixture($fixture);
     }
 
     /**

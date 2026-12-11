@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\Announcement;
 use App\Services\Billing\BachsGateway;
 use App\Services\Billing\PaymentGatewayManager;
 use App\Services\Billing\PaystackService;
@@ -103,6 +104,13 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        View::composer('layouts.app', function ($view): void {
+            $view->with(
+                'siteAnnouncement',
+                Announcement::query()->active()->forUser(auth()->user())->latest()->first(),
+            );
+        });
+
         Paginator::defaultView('vendor.pagination.betly');
         Paginator::defaultSimpleView('vendor.pagination.betly');
 

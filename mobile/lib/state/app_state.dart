@@ -58,10 +58,12 @@ class AppState extends ChangeNotifier {
   List<FixtureView> _fixtures = const <FixtureView>[];
   List<HistoryRecord> _history = const <HistoryRecord>[];
   List<AppNotification> _notifications = const <AppNotification>[];
+  List<AppAnnouncement> _announcements = const <AppAnnouncement>[];
   ModelStats _stats = SampleData.stats;
   final List<BuilderSelection> _selections = <BuilderSelection>[];
   final Set<String> _savedPredictionIds = <String>{};
   final Set<String> _readNotificationIds = <String>{};
+  final Set<String> _dismissedAnnouncementIds = <String>{};
   List<RemoteSlip> _slips = const <RemoteSlip>[];
   bool _slipsLoading = false;
 
@@ -119,6 +121,10 @@ class AppState extends ChangeNotifier {
   String? get planEndsAt => _planEndsAt;
   int get maxSelections => isPro ? 20 : 3;
   bool get notificationsEnabled => _notificationsEnabled;
+  List<AppAnnouncement> get announcements =>
+      List<AppAnnouncement>.unmodifiable(_announcements);
+  Set<String> get dismissedAnnouncementIds =>
+      Set<String>.unmodifiable(_dismissedAnnouncementIds);
 
   double get combinedProbability {
     if (_selections.isEmpty) {
@@ -224,6 +230,7 @@ class AppState extends ChangeNotifier {
         ..clear()
         ..addAll(_storage.savedPredictionIds);
       _readNotificationIds.addAll(_storage.readNotificationIds);
+      _dismissedAnnouncementIds.addAll(_storage.dismissedAnnouncementIds);
       final userJson = _storage.userJson;
       if (userJson != null) {
         final decoded = jsonDecode(userJson);
@@ -283,6 +290,9 @@ class AppState extends ChangeNotifier {
     }
     if (replace || data.notifications.isNotEmpty) {
       _notifications = List<AppNotification>.of(data.notifications);
+    }
+    if (replace || data.announcements.isNotEmpty) {
+      _announcements = List<AppAnnouncement>.of(data.announcements);
     }
     if (replace || data.savedPredictionIds.isNotEmpty) {
       _savedPredictionIds
@@ -737,6 +747,16 @@ class AppState extends ChangeNotifier {
     if (_storageLoaded) {
       await _storage.setReadNotificationIds(_readNotificationIds);
     }
+  }
+
+  Future<void> dismissAnnouncement(int id) async {
+    if (!_dismissedAnnouncementIds.add('$id')) {
+      return;
+    }
+    if (_storageLoaded) {
+      await _storage.setDismissedAnnouncementIds(_dismissedAnnouncementIds);
+    }
+    _notify();
   }
 
   bool isSaved(Prediction prediction) =>

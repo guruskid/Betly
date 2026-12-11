@@ -6,6 +6,7 @@ class BootstrapData {
     required this.history,
     required this.stats,
     this.notifications = const <AppNotification>[],
+    this.announcements = const <AppAnnouncement>[],
     this.savedPredictionIds = const <String>{},
     this.dataMode = 'demo',
   });
@@ -14,6 +15,7 @@ class BootstrapData {
     final rawFixtures = _asList(json['fixtures']);
     final rawHistory = _asList(json['history']);
     final rawNotifications = _asList(json['notifications']);
+    final rawAnnouncements = _asList(json['announcements']);
     final rawSaved =
         json['saved_prediction_ids'] ??
         json['saved_predictions'] ??
@@ -38,6 +40,10 @@ class BootstrapData {
           .whereType<Object>()
           .map((value) => AppNotification.fromJson(_asMap(value)))
           .toList(),
+      announcements: rawAnnouncements
+          .whereType<Object>()
+          .map((value) => AppAnnouncement.fromJson(_asMap(value)))
+          .toList(),
       savedPredictionIds: _asList(rawSaved)
           .map((value) {
             if (value is Map) {
@@ -54,6 +60,7 @@ class BootstrapData {
   final List<HistoryRecord> history;
   final ModelStats stats;
   final List<AppNotification> notifications;
+  final List<AppAnnouncement> announcements;
   final Set<String> savedPredictionIds;
   final String dataMode;
 
@@ -62,6 +69,7 @@ class BootstrapData {
     'history': history.map((item) => item.toJson()).toList(),
     'stats': stats.toJson(),
     'notifications': notifications.map((item) => item.toJson()).toList(),
+    'announcements': announcements.map((item) => item.toJson()).toList(),
     'saved_prediction_ids': savedPredictionIds.toList()..sort(),
     'model': <String, dynamic>{'data_mode': dataMode},
   };

@@ -103,6 +103,7 @@ class PredictionDeskAndHistoryTest extends TestCase
             'confidence' => 'medium',
             'status' => 'won',
             'is_backtest' => true,
+            'is_primary' => true,
             'kickoff_at' => now()->subDays(3),
             'settled_at' => now()->subDays(3),
             'snapshot' => ['actual_outcome' => 'Home Win'],
@@ -126,6 +127,7 @@ class PredictionDeskAndHistoryTest extends TestCase
             'confidence' => 'medium',
             'status' => 'won',
             'is_backtest' => false,
+            'is_primary' => true,
             'kickoff_at' => now()->subDay(),
             'snapshot' => ['actual_outcome' => 'Home Win'],
         ]);
@@ -140,6 +142,7 @@ class PredictionDeskAndHistoryTest extends TestCase
             'confidence' => 'low',
             'status' => 'lost',
             'is_backtest' => true,
+            'is_primary' => true,
             'kickoff_at' => now()->subDays(2),
             'snapshot' => ['actual_outcome' => 'Home Win'],
         ]);

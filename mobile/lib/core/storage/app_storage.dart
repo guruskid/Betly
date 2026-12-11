@@ -18,6 +18,8 @@ abstract interface class AppStorage {
   Future<void> setSavedPredictionIds(Set<String> ids);
   Set<String> get readNotificationIds;
   Future<void> setReadNotificationIds(Set<String> ids);
+  Set<String> get dismissedAnnouncementIds;
+  Future<void> setDismissedAnnouncementIds(Set<String> ids);
   Map<String, dynamic>? get cachedBootstrap;
   Future<void> setCachedBootstrap(Map<String, dynamic> value);
   String? get lastSyncedAt;
@@ -112,6 +114,19 @@ class PersistentAppStorage implements AppStorage {
   }
 
   @override
+  Set<String> get dismissedAnnouncementIds =>
+      (_prefs.getStringList('dismissedAnnouncementIds') ?? const <String>[])
+          .toSet();
+
+  @override
+  Future<void> setDismissedAnnouncementIds(Set<String> ids) async {
+    await _prefs.setStringList(
+      'dismissedAnnouncementIds',
+      ids.toList()..sort(),
+    );
+  }
+
+  @override
   Map<String, dynamic>? get cachedBootstrap {
     final raw = _prefs.getString('cachedBootstrap');
     if (raw == null) {
@@ -171,6 +186,7 @@ class MemoryAppStorage implements AppStorage {
   List<String> _builder = const <String>[];
   Set<String> _saved = <String>{};
   Set<String> _read = <String>{};
+  Set<String> _dismissedAnnouncements = <String>{};
   Map<String, dynamic>? _bootstrap;
   String? _lastSyncedAt;
   String? _token;
@@ -198,7 +214,8 @@ class MemoryAppStorage implements AppStorage {
   @override
   List<String> get builderPredictionIds => _builder;
   @override
-  Future<void> setBuilderPredictionIds(List<String> ids) async => _builder = ids;
+  Future<void> setBuilderPredictionIds(List<String> ids) async =>
+      _builder = ids;
 
   @override
   Set<String> get savedPredictionIds => _saved;
@@ -209,6 +226,12 @@ class MemoryAppStorage implements AppStorage {
   Set<String> get readNotificationIds => _read;
   @override
   Future<void> setReadNotificationIds(Set<String> ids) async => _read = ids;
+
+  @override
+  Set<String> get dismissedAnnouncementIds => _dismissedAnnouncements;
+  @override
+  Future<void> setDismissedAnnouncementIds(Set<String> ids) async =>
+      _dismissedAnnouncements = ids;
 
   @override
   Map<String, dynamic>? get cachedBootstrap => _bootstrap;

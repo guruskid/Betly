@@ -184,6 +184,45 @@ enum HistoryStatus {
 }
 
 @immutable
+class AppAnnouncement {
+  const AppAnnouncement({
+    required this.id,
+    required this.title,
+    required this.message,
+    this.level = 'info',
+    this.actionLabel,
+    this.actionUrl,
+  });
+
+  factory AppAnnouncement.fromJson(Map<String, dynamic> json) {
+    return AppAnnouncement(
+      id: _integer(json['id']) ?? 0,
+      title: _text(json['title'], fallback: 'Betly update'),
+      message: _text(json['message']),
+      level: _text(json['level'], fallback: 'info'),
+      actionLabel: _optionalText(json['action_label']),
+      actionUrl: _optionalText(json['action_url']),
+    );
+  }
+
+  final int id;
+  final String title;
+  final String message;
+  final String level;
+  final String? actionLabel;
+  final String? actionUrl;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'title': title,
+    'message': message,
+    'level': level,
+    'action_label': actionLabel,
+    'action_url': actionUrl,
+  };
+}
+
+@immutable
 class League {
   const League({
     required this.name,
@@ -257,6 +296,51 @@ class Team {
 }
 
 @immutable
+class HeadToHeadMatch {
+  const HeadToHeadMatch({
+    required this.id,
+    required this.kickoff,
+    required this.homeTeam,
+    required this.awayTeam,
+    required this.homeScore,
+    required this.awayScore,
+    required this.homeIsCurrentHome,
+  });
+
+  factory HeadToHeadMatch.fromJson(Map<String, dynamic> json) {
+    return HeadToHeadMatch(
+      id: _text(json['id'], fallback: 'h2h'),
+      kickoff:
+          _date(json['kickoff_at'] ?? json['kickoff']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      homeTeam: _text(json['home_team'], fallback: 'Home'),
+      awayTeam: _text(json['away_team'], fallback: 'Away'),
+      homeScore: _integer(json['home_score']) ?? 0,
+      awayScore: _integer(json['away_score']) ?? 0,
+      homeIsCurrentHome: _boolean(json['home_is_current_home']),
+    );
+  }
+
+  final String id;
+  final DateTime kickoff;
+  final String homeTeam;
+  final String awayTeam;
+  final int homeScore;
+  final int awayScore;
+  final bool homeIsCurrentHome;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'kickoff_at': kickoff.toUtc().toIso8601String(),
+    'home_team': homeTeam,
+    'away_team': awayTeam,
+    'home_score': homeScore,
+    'away_score': awayScore,
+    'home_is_current_home': homeIsCurrentHome,
+  };
+}
+
+@immutable
 class Fixture {
   const Fixture({
     required this.id,
@@ -269,6 +353,10 @@ class Fixture {
     required this.round,
     this.homeScore,
     this.awayScore,
+    this.htHomeScore,
+    this.htAwayScore,
+    this.minute,
+    this.headToHead = const <HeadToHeadMatch>[],
   });
 
   final String id;
@@ -281,6 +369,10 @@ class Fixture {
   final String round;
   final int? homeScore;
   final int? awayScore;
+  final int? htHomeScore;
+  final int? htAwayScore;
+  final int? minute;
+  final List<HeadToHeadMatch> headToHead;
 
   factory Fixture.fromJson(Map<String, dynamic> json) {
     final homeTeam = _jsonMap(
@@ -307,6 +399,15 @@ class Fixture {
       round: _text(json['round'] ?? json['matchday'], fallback: 'Matchday'),
       homeScore: _integer(json['home_score'] ?? score['home']),
       awayScore: _integer(json['away_score'] ?? score['away']),
+      htHomeScore: _integer(json['ht_home_score'] ?? score['halftime_home']),
+      htAwayScore: _integer(json['ht_away_score'] ?? score['halftime_away']),
+      minute: _integer(json['minute']),
+      headToHead:
+          (json['head_to_head'] is List
+                  ? json['head_to_head'] as List
+                  : const <Object?>[])
+              .map((value) => HeadToHeadMatch.fromJson(_jsonMap(value)))
+              .toList(),
     );
   }
 
@@ -321,9 +422,32 @@ class Fixture {
     'round': round,
     'home_score': homeScore,
     'away_score': awayScore,
+    'ht_home_score': htHomeScore,
+    'ht_away_score': htAwayScore,
+    'minute': minute,
+    'head_to_head': headToHead.map((item) => item.toJson()).toList(),
   };
 
   bool get hasScore => homeScore != null && awayScore != null;
+
+  int? get remainingMinutes =>
+      status.isLive && minute != null ? (90 - minute!).clamp(0, 90) : null;
+
+  String? get liveClockLabel {
+    if (status == FixtureStatus.halftime) {
+      return 'HT';
+    }
+    if (status == FixtureStatus.live) {
+      if (minute == null) {
+        return 'LIVE';
+      }
+      return minute! > 90 ? "90+${minute! - 90}'" : "${minute!}'";
+    }
+    if (status.isFinished) {
+      return 'FT';
+    }
+    return null;
+  }
 
   bool get isToday {
     final now = DateTime.now();

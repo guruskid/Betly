@@ -3,6 +3,7 @@
 use App\Http\Controllers\AccountSecurityController;
 use App\Http\Controllers\Admin\AccuracyController;
 use App\Http\Controllers\Admin\AiSettingsController;
+use App\Http\Controllers\Admin\AnnouncementController as AdminAnnouncementController;
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\BookmakerIntegrationController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
@@ -166,6 +167,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::get('/', AdminDashboardController::class)->name('dashboard');
 
     Route::resource('users', AdminUserController::class)->only(['index', 'edit', 'update', 'destroy']);
+    Route::resource('announcements', AdminAnnouncementController::class)->except(['show']);
     Route::resource('leagues', AdminLeagueController::class)->except(['show']);
     Route::resource('teams', AdminTeamController::class)->except(['show']);
     Route::resource('fixtures', AdminFixtureController::class)->except(['show']);

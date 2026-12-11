@@ -37,6 +37,42 @@
             <div class="betly-preload-bar h-full w-1/2 rounded-full bg-[#1f7a4d]"></div>
         </div>
     </div>
+    @if ($siteAnnouncement ?? null)
+        @php
+            $announcementTone = match ($siteAnnouncement->level) {
+                'success' => 'border-[#b9dbc6] bg-[#edf7f0] text-[#1d7047]',
+                'warning' => 'border-[#e8dcc1] bg-[#fbf6e8] text-[#8a6b2a]',
+                'error' => 'border-[#e3c6c6] bg-[#fbf4f4] text-[#a13b3b]',
+                default => 'border-[#c9dbe7] bg-[#eff6fa] text-[#2f647a]',
+            };
+        @endphp
+        <div
+            x-data="{ open: localStorage.getItem('betly.announcement.{{ $siteAnnouncement->id }}') !== '1' }"
+            x-show="open"
+            x-cloak
+            class="fixed inset-0 z-[240] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="site-announcement-title"
+        >
+            <div class="w-full max-w-md overflow-hidden rounded-2xl border border-white/10 bg-ink-950 shadow-2xl">
+                <div class="border-b px-5 py-4 {{ $announcementTone }}">
+                    <p class="font-mono text-[9px] font-bold uppercase tracking-[0.14em]">{{ ucfirst($siteAnnouncement->level) }}</p>
+                    <h2 id="site-announcement-title" class="mt-1 font-display text-xl font-bold">{{ $siteAnnouncement->title }}</h2>
+                </div>
+                <div class="px-5 py-4">
+                    <p class="whitespace-pre-line text-sm leading-relaxed text-slate-300">{{ $siteAnnouncement->message }}</p>
+                </div>
+                <div class="flex flex-wrap justify-end gap-2 border-t border-white/[0.07] px-5 py-4">
+                    @if ($siteAnnouncement->action_url && $siteAnnouncement->action_label)
+                        <a href="{{ $siteAnnouncement->action_url }}" class="btn-secondary btn-sm" @click="localStorage.setItem('betly.announcement.{{ $siteAnnouncement->id }}', '1')">{{ $siteAnnouncement->action_label }}</a>
+                    @endif
+                    <button type="button" class="btn-primary btn-sm" @click="open = false; localStorage.setItem('betly.announcement.{{ $siteAnnouncement->id }}', '1')">Got it</button>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <div id="betly-route-progress" class="fixed left-0 top-0 z-[210] h-[2px] w-0 bg-[#1f7a4d] opacity-0"></div>
     <div class="border-b border-white/[0.06]">
         <div class="shell flex items-center justify-between gap-4 py-2 font-mono text-[9px] uppercase tracking-[0.14em] text-slate-500">

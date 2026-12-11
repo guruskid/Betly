@@ -171,7 +171,9 @@ class MatchDetailScreen extends StatelessWidget {
                   const SizedBox(height: 20),
                   _SectionTitle(
                     title: 'Head to head',
-                    trailing: 'Last 12 meetings',
+                    trailing: view.fixture.headToHead.isEmpty
+                        ? 'No meetings'
+                        : 'Last ${view.fixture.headToHead.length} meetings',
                   ),
                   const SizedBox(height: 10),
                   _HeadToHeadCard(view: view),
@@ -347,7 +349,10 @@ class _DetailHeader extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      fixture.hasScore
+                      fixture.status.isLive
+                          ? '${fixture.liveClockLabel ?? 'LIVE'}'
+                                '${fixture.remainingMinutes != null ? ' · ${fixture.remainingMinutes} MIN LEFT' : ''}'
+                          : fixture.hasScore
                           ? fixture.status.label.toUpperCase()
                           : fixture.isToday
                           ? 'KICK-OFF TODAY'
@@ -357,7 +362,9 @@ class _DetailHeader extends StatelessWidget {
                         fontSize: 7.5,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 1,
-                        color: const Color(0xFFF6F4EC).withValues(alpha: 0.45),
+                        color: fixture.status.isLive
+                            ? const Color(0xFFF0B7B0)
+                            : const Color(0xFFF6F4EC).withValues(alpha: 0.45),
                       ),
                     ),
                   ],
@@ -750,12 +757,8 @@ class _MarketBoard extends StatelessWidget {
             _MarketRow(
               pick: picks[index],
               selected: state.isSelected(picks[index]),
-              onTap: () => _addOrSwap(
-                context,
-                state,
-                view.fixture,
-                picks[index],
-              ),
+              onTap: () =>
+                  _addOrSwap(context, state, view.fixture, picks[index]),
             ),
           ],
         ],
@@ -850,7 +853,9 @@ class _MarketAddButton extends StatelessWidget {
     final colors = context.colors;
     return Semantics(
       button: true,
-      label: selected ? 'Remove this market from the slip' : 'Add this market to the slip',
+      label: selected
+          ? 'Remove this market from the slip'
+          : 'Add this market to the slip',
       child: Material(
         color: selected ? colors.brand : colors.brandSoft,
         borderRadius: BorderRadius.circular(8),
@@ -962,11 +967,42 @@ class _HeadToHeadCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final seed = view.fixture.id.hashCode.abs();
-    final homeWins = 4 + seed % 4;
-    final draws = 2 + (seed ~/ 5) % 3;
-    final awayWins = 2 + (seed ~/ 11) % 4;
-    final total = homeWins + draws + awayWins;
+    final meetings = view.fixture.headToHead;
+
+    if (meetings.isEmpty) {
+      return AppCard(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          'No previous meetings in the dataset yet.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: AppTheme.bodyFamily,
+            fontSize: 11,
+            color: colors.muted,
+          ),
+        ),
+      );
+    }
+
+    var homeWins = 0;
+    var draws = 0;
+    var awayWins = 0;
+
+    for (final meeting in meetings) {
+      if (meeting.homeScore == meeting.awayScore) {
+        draws++;
+        continue;
+      }
+
+      final homeScoredMore = meeting.homeScore > meeting.awayScore;
+      if (homeScoredMore == meeting.homeIsCurrentHome) {
+        homeWins++;
+      } else {
+        awayWins++;
+      }
+    }
+
+    final total = meetings.length;
 
     return AppCard(
       padding: const EdgeInsets.all(16),
@@ -1016,9 +1052,54 @@ class _HeadToHeadCard extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 14),
+          for (final meeting in meetings.take(5)) ...<Widget>[
+            Row(
+              children: <Widget>[
+                SizedBox(
+                  width: 48,
+                  child: Text(
+                    Fmt.shortDate(meeting.kickoff),
+                    style: TextStyle(
+                      fontFamily: AppTheme.monoFamily,
+                      fontSize: 8,
+                      color: colors.faint,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    '${meeting.homeTeam} vs ${meeting.awayTeam}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFamily,
+                      fontSize: 9.5,
+                      color: colors.muted,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${meeting.homeScore}–${meeting.awayScore}',
+                  style: TextStyle(
+                    fontFamily: AppTheme.monoFamily,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: colors.inkSoft,
+                  ),
+                ),
+              ],
+            ),
+            if (meeting != meetings.take(5).last)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Divider(height: 1, color: colors.line),
+              ),
+          ],
           const SizedBox(height: 10),
           Text(
-            'Across the last $total competitive meetings. Sample history.',
+            'Across $total competitive meetings in the dataset.',
             style: TextStyle(
               fontFamily: AppTheme.bodyFamily,
               fontSize: 10,

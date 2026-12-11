@@ -246,6 +246,7 @@ class PremiumAccessTest extends TestCase
             'confidence' => 'medium',
             'status' => 'won',
             'is_backtest' => true,
+            'is_primary' => true,
             'kickoff_at' => now()->subDay(),
             'settled_at' => now()->subDay(),
             'snapshot' => [],

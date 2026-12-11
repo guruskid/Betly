@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\FixtureStatus;
 use App\Enums\PredictionConfidence;
+use App\Services\Football\TeamNameMatcher;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 
 #[Fillable([
     'provider_id', 'league_id', 'home_team_id', 'away_team_id', 'kickoff_at',
@@ -66,6 +68,11 @@ class Fixture extends Model
         return $this->hasMany(Prediction::class);
     }
 
+    public function predictionHistory(): HasMany
+    {
+        return $this->hasMany(PredictionHistory::class);
+    }
+
     public function recommendedPredictions(): HasMany
     {
         return $this->predictions()->where('is_recommended', true);
@@ -115,6 +122,50 @@ class Fixture extends Model
     public function scopeBetween(Builder $query, mixed $from, mixed $to): Builder
     {
         return $query->whereBetween('kickoff_at', [$from, $to]);
+    }
+
+    /**
+     * Finished meetings between the two sides, including duplicate team
+     * records whose names are aliases of each other.
+     *
+     * @return Collection<int, Fixture>
+     */
+    public function headToHeadMatches(int $limit = 10): Collection
+    {
+        $this->loadMissing(['homeTeam', 'awayTeam']);
+
+        $teams = Team::query()->get(['id', 'name']);
+        $homeIds = $teams
+            ->filter(fn (Team $team): bool => TeamNameMatcher::matches($team->name, $this->homeTeam->name))
+            ->pluck('id')
+            ->push($this->home_team_id)
+            ->unique()
+            ->values();
+        $awayIds = $teams
+            ->filter(fn (Team $team): bool => TeamNameMatcher::matches($team->name, $this->awayTeam->name))
+            ->pluck('id')
+            ->push($this->away_team_id)
+            ->unique()
+            ->values();
+
+        return Fixture::query()
+            ->whereKeyNot($this->id)
+            ->where('status', FixtureStatus::Finished->value)
+            ->whereNotNull('home_score')
+            ->whereNotNull('away_score')
+            ->where(function (Builder $query) use ($homeIds, $awayIds): void {
+                $query->where(function (Builder $inner) use ($homeIds, $awayIds): void {
+                    $inner->whereIn('home_team_id', $homeIds)
+                        ->whereIn('away_team_id', $awayIds);
+                })->orWhere(function (Builder $inner) use ($homeIds, $awayIds): void {
+                    $inner->whereIn('home_team_id', $awayIds)
+                        ->whereIn('away_team_id', $homeIds);
+                });
+            })
+            ->with(['homeTeam', 'awayTeam'])
+            ->latest('kickoff_at')
+            ->limit($limit)
+            ->get();
     }
 
     public function fixtureLabel(): string

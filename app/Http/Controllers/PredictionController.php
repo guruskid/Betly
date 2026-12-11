@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\FixtureStatus;
 use App\Models\Fixture;
 use App\Models\League;
 use App\Models\LeagueStanding;
@@ -129,19 +128,7 @@ class PredictionController extends Controller
         $homeForm = TeamForm::where('team_id', $fixture->home_team_id)->latest('played_at')->limit(5)->get();
         $awayForm = TeamForm::where('team_id', $fixture->away_team_id)->latest('played_at')->limit(5)->get();
 
-        $headToHead = Fixture::query()
-            ->where('status', FixtureStatus::Finished->value)
-            ->where(function ($query) use ($fixture): void {
-                $query->where(function ($inner) use ($fixture): void {
-                    $inner->where('home_team_id', $fixture->home_team_id)->where('away_team_id', $fixture->away_team_id);
-                })->orWhere(function ($inner) use ($fixture): void {
-                    $inner->where('home_team_id', $fixture->away_team_id)->where('away_team_id', $fixture->home_team_id);
-                });
-            })
-            ->orderByDesc('kickoff_at')
-            ->limit(5)
-            ->with(['homeTeam', 'awayTeam'])
-            ->get();
+        $headToHead = $fixture->headToHeadMatches(5);
 
         $standings = LeagueStanding::query()
             ->where('league_id', $fixture->league_id)

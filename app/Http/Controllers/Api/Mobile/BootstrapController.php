@@ -16,6 +16,7 @@ class BootstrapController extends Controller
                 'fixtures' => $mobile->fixtures($request->user()),
                 'history' => $mobile->history($request->user()),
                 'stats' => $mobile->stats(),
+                'announcements' => $mobile->announcements($request->user()),
                 'model' => $mobile->model(),
                 'server_time' => now()->toIso8601String(),
             ],

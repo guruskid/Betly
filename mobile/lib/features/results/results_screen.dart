@@ -30,6 +30,30 @@ class _ResultsScreenState extends State<ResultsScreen> {
     final records = state.history
         .where((record) => _status == null || record.status == _status)
         .toList();
+    final decided = state.history
+        .where(
+          (record) =>
+              record.status == HistoryStatus.won ||
+              record.status == HistoryStatus.lost,
+        )
+        .toList();
+    final wins = decided
+        .where((record) => record.status == HistoryStatus.won)
+        .length;
+    final accuracy = decided.isEmpty ? 0.0 : (wins / decided.length) * 100;
+    final streakSource = List<HistoryRecord>.of(state.history)
+      ..sort(
+        (a, b) =>
+            (b.settledAt ?? b.kickoff).compareTo(a.settledAt ?? a.kickoff),
+      );
+    var winStreak = 0;
+    for (final record in streakSource) {
+      if (record.status == HistoryStatus.won) {
+        winStreak++;
+      } else if (record.status == HistoryStatus.lost) {
+        break;
+      }
+    }
     final trend = stats.weeklyAccuracy;
     final trendDelta = trend.length < 2 ? 0.0 : trend.last - trend.first;
 
@@ -75,7 +99,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
                                 textBaseline: TextBaseline.alphabetic,
                                 children: <Widget>[
                                   Text(
-                                    stats.accuracy.toStringAsFixed(1),
+                                    accuracy.toStringAsFixed(1),
                                     style: TextStyle(
                                       fontFamily: AppTheme.displayFamily,
                                       fontSize: 28,
@@ -168,16 +192,13 @@ class _ResultsScreenState extends State<ResultsScreen> {
                     Row(
                       children: <Widget>[
                         _MiniStat(
-                          value: Fmt.count(stats.settled),
+                          value: Fmt.count(decided.length),
                           label: 'Settled',
                         ),
                         _MiniDivider(),
                         _MiniStat(value: '${stats.pending}', label: 'Pending'),
                         _MiniDivider(),
-                        _MiniStat(
-                          value: '${stats.currentStreak}',
-                          label: 'Win streak',
-                        ),
+                        _MiniStat(value: '$winStreak', label: 'Win streak'),
                       ],
                     ),
                   ],
@@ -456,7 +477,7 @@ class _HistoryCard extends StatelessWidget {
                 Row(
                   children: <Widget>[
                     Text(
-                      Fmt.shortDate(record.kickoff).toUpperCase(),
+                      '${Fmt.shortDate(record.kickoff).toUpperCase()} · ${Fmt.clock(record.kickoff)}',
                       style: TextStyle(
                         fontFamily: AppTheme.monoFamily,
                         fontSize: 8,

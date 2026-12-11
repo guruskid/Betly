@@ -18,7 +18,14 @@
 
 <div {{ $attributes->merge(['class' => 'relative grid '.$sizeClass.' shrink-0 place-items-center overflow-hidden rounded-[4px] bg-white/[0.025] '.($showRing ? 'border border-white/[0.09]' : '')]) }}>
     @if ($team->logo_url)
-        <img src="{{ $team->logo_url }}" alt="{{ $team->name }} crest" class="h-[86%] w-[86%] object-contain" loading="lazy">
+        <img
+            src="{{ $team->logo_url }}"
+            alt="{{ $team->name }} crest"
+            class="h-[86%] w-[86%] object-contain"
+            loading="lazy"
+            onerror="this.style.display='none'; this.nextElementSibling.style.display='block';"
+        >
+        <span class="hidden font-mono font-medium text-slate-400">{{ $initials }}</span>
     @else
         <span class="font-mono font-medium text-slate-400">{{ $initials }}</span>
     @endif

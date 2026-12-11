@@ -1,0 +1,3 @@
+# Copy to shorebird.yaml after running `shorebird init`, or let `shorebird init`
+# create the real file. The app_id is not a secret and is safe to commit.
+app_id: REPLACE_WITH_SHOREBIRD_APP_ID

@@ -83,10 +83,27 @@ class FixtureTile extends StatelessWidget {
               ],
               const Spacer(),
               if (showStatus && fixture.status.isLive)
-                const LivePill()
-              else
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    LivePill(label: fixture.liveClockLabel ?? 'Live'),
+                    if (fixture.remainingMinutes != null) ...<Widget>[
+                      const SizedBox(width: 5),
+                      Text(
+                        "${fixture.remainingMinutes}' left",
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFamily,
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.rose,
+                        ),
+                      ),
+                    ],
+                  ],
+                )
+              else if (showStatus && fixture.status.isFinished)
                 Text(
-                  Fmt.clock(fixture.kickoff),
+                  'FT',
                   style: TextStyle(
                     fontFamily: AppTheme.monoFamily,
                     fontSize: 10,
@@ -94,6 +111,32 @@ class FixtureTile extends StatelessWidget {
                     letterSpacing: 0.2,
                     color: colors.inkSoft,
                   ),
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Text(
+                      Fmt.clock(fixture.kickoff),
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFamily,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.2,
+                        color: colors.inkSoft,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      Fmt.relativeToNow(fixture.kickoff),
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFamily,
+                        fontSize: 8,
+                        fontWeight: FontWeight.w500,
+                        color: colors.faint,
+                      ),
+                    ),
+                  ],
                 ),
               if (onAdd != null) ...<Widget>[
                 const SizedBox(width: 8),

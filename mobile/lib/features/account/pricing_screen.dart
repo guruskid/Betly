@@ -21,6 +21,7 @@ class PricingScreen extends StatefulWidget {
 
 class _PricingScreenState extends State<PricingScreen> {
   bool _paying = false;
+  bool _cancelling = false;
 
   @override
   void initState() {
@@ -37,9 +38,8 @@ class _PricingScreenState extends State<PricingScreen> {
   }
 
   Future<void> _signIn() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const LoginScreen()));
   }
 
   Future<void> _upgrade(Plan plan) async {
@@ -70,7 +70,9 @@ class _PricingScreenState extends State<PricingScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                state.isPro ? 'Switch to ${plan.name}' : 'Upgrade to ${plan.name}',
+                state.isPro
+                    ? 'Switch to ${plan.name}'
+                    : 'Upgrade to ${plan.name}',
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
@@ -90,7 +92,9 @@ class _PricingScreenState extends State<PricingScreen> {
                 text: '${plan.maxSelections} selections on every slip',
               ),
               _FeatureLine(
-                text: plan.isFree ? 'Core prediction markets' : 'All 14 markets',
+                text: plan.isFree
+                    ? 'Core prediction markets'
+                    : 'All 14 markets',
               ),
               const SizedBox(height: 16),
               SizedBox(
@@ -191,6 +195,50 @@ class _PricingScreenState extends State<PricingScreen> {
     }
   }
 
+  Future<void> _cancelAutoRenew() async {
+    final state = AppScope.read(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Turn off auto-renew?'),
+        content: const Text(
+          'You will keep access until the end of the period you already paid '
+          'for. The card will not be charged again.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep auto-renew'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Turn off'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() => _cancelling = true);
+    try {
+      await state.cancelSubscription();
+      _showMessage(
+        messenger,
+        'Auto-renew is off. Your access continues until the paid period ends.',
+      );
+    } on AppException catch (error) {
+      _showMessage(messenger, error.message);
+    } finally {
+      if (mounted) {
+        setState(() => _cancelling = false);
+      }
+    }
+  }
+
   void _showMessage(ScaffoldMessengerState messenger, String message) {
     messenger
       ..hideCurrentSnackBar()
@@ -227,8 +275,7 @@ class _PricingScreenState extends State<PricingScreen> {
               child: ScreenHeader(
                 eyebrow: 'Membership',
                 title: 'Plans',
-                subtitle:
-                    'Every slip and market is checked against your active plan.',
+                subtitle: 'Every slip and market is checked against your active plan.',
                 padding: EdgeInsets.fromLTRB(20, 18, 20, 0),
               ),
             ),
@@ -301,6 +348,65 @@ class _PricingScreenState extends State<PricingScreen> {
                 ),
               ),
             ),
+            if (state.isSignedIn &&
+                state.isPro &&
+                (state.autoRenew || state.cancelAtPeriodEnd))
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  child: AppCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          state.cancelAtPeriodEnd
+                              ? Icons.event_available_outlined
+                              : Icons.autorenew_rounded,
+                          size: 18,
+                          color: colors.brand,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                state.cancelAtPeriodEnd
+                                    ? 'Auto-renew is off'
+                                    : 'Auto-renew is on',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.bodyFamily,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                state.planEndsAt == null
+                                    ? 'Manage renewal from this screen.'
+                                    : state.cancelAtPeriodEnd
+                                    ? 'Access ends ${state.planEndsAt!.split('T').first}.'
+                                    : 'Next charge ${state.planEndsAt!.split('T').first}.',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.bodyFamily,
+                                  fontSize: 10,
+                                  color: colors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (state.autoRenew && !state.cancelAtPeriodEnd)
+                          TextButton(
+                            onPressed: _cancelling ? null : _cancelAutoRenew,
+                            child: Text(_cancelling ? 'Saving...' : 'Turn off'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (state.plansLoading && state.plans.isEmpty)
               const SliverToBoxAdapter(
                 child: Padding(
@@ -409,7 +515,10 @@ class _PlanCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: <Widget>[
-              _FeatureLine(text: '${plan.maxSelections} selections', compact: true),
+              _FeatureLine(
+                text: '${plan.maxSelections} selections',
+                compact: true,
+              ),
               const SizedBox(width: 12),
               _FeatureLine(
                 text: plan.isFree ? 'Core markets' : 'All 14 markets',

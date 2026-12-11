@@ -65,6 +65,13 @@ Schedule::command('betly:sync-sportapi --backfill-lineups --history-days=14 --li
     ->when($sportApiConfigured)
     ->name('sportapi-lineup-backfill');
 
+Schedule::command('betly:repair-settlements --days=14 --limit=100')
+    ->everyTenMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('settlement-repair');
+
 Schedule::command('betly:delete-past-slips')
     ->everyTenMinutes()
     ->withoutOverlapping()
@@ -112,6 +119,18 @@ Schedule::command('betly:prune-sports-logs --days=30')
     ->withoutOverlapping()
     ->onOneServer()
     ->name('sports-log-pruning');
+
+Schedule::command('betly:sync-payment-plans')
+    ->dailyAt('02:45')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('payment-plan-sync');
+
+Schedule::command('betly:reconcile-payments --minutes=15')
+    ->everyTenMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('payment-reconciliation');
 
 Schedule::command('betly:reconcile-reliability --apply')
     ->dailyAt('03:00')

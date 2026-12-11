@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Prediction;
 use App\Models\User;
 use App\Notifications\DailyPredictionDigestNotification;
+use App\Services\Billing\PlanAccessService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -14,7 +15,7 @@ use Illuminate\Database\Eloquent\Builder;
 #[Description('Send recommended prediction digests at each user’s local digest hour.')]
 class SendDailyPredictionDigest extends Command
 {
-    public function handle(): int
+    public function handle(PlanAccessService $access): int
     {
         $users = User::query()
             ->where('status', 'active')
@@ -23,7 +24,7 @@ class SendDailyPredictionDigest extends Command
 
         $sent = 0;
 
-        $users->chunkById(100, function ($users) use (&$sent): void {
+        $users->chunkById(100, function ($users) use (&$sent, $access): void {
             foreach ($users as $user) {
                 $timezone = $user->timezone ?: (string) config('app.timezone');
 
@@ -64,6 +65,8 @@ class SendDailyPredictionDigest extends Command
                     ->select('predictions.*')
                     ->limit(30)
                     ->get();
+
+                $predictions = $access->accessiblePredictions($predictions, $user);
 
                 if ($predictions->isEmpty()) {
                     continue;

@@ -32,6 +32,12 @@
         <env name="API_FOOTBALL_KEY" value=""/>
         <env name="FOOTBALL_DATA_ORG_KEY" value=""/>
         <env name="SPORTAPI_KEY" value=""/>
+        <env name="PAYSTACK_SECRET_KEY" value=""/>
+        <env name="PAYSTACK_PUBLIC_KEY" value=""/>
+        <env name="PAYSTACK_BASE_URL" value="https://api.paystack.co"/>
+        <env name="BACHS_SECRET_KEY" value=""/>
+        <env name="BACHS_WEBHOOK_SECRET" value=""/>
+        <env name="BACHS_BASE_URL" value="https://api.bachs.io"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

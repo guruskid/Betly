@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'user_id', 'plan_id', 'gateway', 'reference', 'external_id',
+    'user_id', 'plan_id', 'subscription_id', 'gateway', 'reference', 'external_id',
     'authorization_url', 'amount', 'currency', 'status', 'meta',
     'completed_at',
 ])]
@@ -33,5 +33,10 @@ class PaymentCheckout extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    public function subscription(): BelongsTo
+    {
+        return $this->belongsTo(Subscription::class);
     }
 }

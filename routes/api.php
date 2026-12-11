@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\Mobile\AuthController;
 use App\Http\Controllers\Api\Mobile\BillingController;
 use App\Http\Controllers\Api\Mobile\BookmakerController;
 use App\Http\Controllers\Api\Mobile\BootstrapController;
+use App\Http\Controllers\Api\Mobile\DeviceController;
 use App\Http\Controllers\Api\Mobile\FixtureController;
 use App\Http\Controllers\Api\Mobile\HistoryController;
 use App\Http\Controllers\Api\Mobile\NotificationController;
@@ -44,7 +45,11 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
         Route::delete('auth/account', [ProfileController::class, 'destroy'])->name('auth.account.destroy');
         Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
 
+        Route::post('devices', [DeviceController::class, 'store'])->name('devices.store');
+        Route::post('devices/unregister', [DeviceController::class, 'destroy'])->name('devices.destroy');
+
         Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+        Route::patch('notifications/preferences', [NotificationController::class, 'updatePreferences'])->name('notifications.preferences');
         Route::patch('notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
         Route::patch('notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
 
@@ -59,5 +64,6 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
 
         Route::post('billing/checkout', [BillingController::class, 'checkout'])->name('billing.checkout');
         Route::post('billing/checkout/{reference}/verify', [BillingController::class, 'verify'])->name('billing.verify');
+        Route::post('billing/subscription/cancel', [BillingController::class, 'cancelSubscription'])->name('billing.subscription.cancel');
     });
 });

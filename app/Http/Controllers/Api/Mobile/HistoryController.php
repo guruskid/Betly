@@ -12,7 +12,7 @@ class HistoryController extends Controller
     public function __invoke(Request $request, MobileDataService $mobile): JsonResponse
     {
         $validated = $request->validate([
-            'limit' => ['nullable', 'integer', 'min:1', 'max:200'],
+            'limit' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ]);
 
         return response()->json([

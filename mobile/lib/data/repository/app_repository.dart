@@ -95,6 +95,8 @@ abstract interface class AppRepository {
   });
   Future<AuthResult> verifyTwoFactor(String challengeId, String code);
   Future<void> logout();
+  Future<void> registerPushToken(String token, {String platform});
+  Future<void> unregisterPushToken(String token);
   Future<AppUser?> currentUser();
   Future<AppUser> updateProfile({
     required String name,
@@ -126,6 +128,8 @@ abstract interface class AppRepository {
   Future<List<Plan>> fetchPlans();
   Future<CheckoutSession> startCheckout(String planSlug);
   Future<CheckoutResult> verifyCheckout(String reference);
+  Future<AppUser?> cancelSubscription();
+  Future<void> setPushNotifications(bool enabled);
 }
 
 Map<String, dynamic> _asMap(Object? value) {

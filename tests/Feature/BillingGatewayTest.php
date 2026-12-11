@@ -52,7 +52,7 @@ class BillingGatewayTest extends TestCase
         $plan = Plan::where('slug', 'pro-weekly')->firstOrFail();
         $gateway = new PaystackService('sk_test_123', 'https://api.paystack.co');
 
-        $session = $gateway->initialize($user, $plan, 'PREDIT-TEST', 'https://betly.test/success', 'https://betly.test/cancel');
+        $session = $gateway->initialize($user, $plan, 'PREDIT-TEST', 'https://betly.example.com/success', 'https://betly.example.com/cancel');
 
         $this->assertSame('paystack', $session->gateway);
         $this->assertSame('https://checkout.paystack.com/abc', $session->authorizationUrl);
@@ -61,7 +61,7 @@ class BillingGatewayTest extends TestCase
         Http::assertSent(fn ($request): bool => $request->url() === 'https://api.paystack.co/transaction/initialize'
             && $request['amount'] === 500000
             && $request['reference'] === 'PREDIT-TEST'
-            && $request['callback_url'] === 'https://betly.test/success');
+            && $request['callback_url'] === 'https://betly.example.com/success');
 
         $checkout = PaymentCheckout::create([
             'user_id' => $user->id,
@@ -104,7 +104,7 @@ class BillingGatewayTest extends TestCase
         $plan = Plan::where('slug', 'pro-weekly')->firstOrFail();
         $gateway = new BachsGateway('sk_sandbox_test', 'https://api.bachs.io');
 
-        $session = $gateway->initialize($user, $plan, 'PREDIT-BACHS', 'https://betly.test/success', 'https://betly.test/cancel');
+        $session = $gateway->initialize($user, $plan, 'PREDIT-BACHS', 'https://betly.example.com/success', 'https://betly.example.com/cancel');
 
         $this->assertSame('bachs', $session->gateway);
         $this->assertSame('chk_test123', $session->externalId);
@@ -114,7 +114,7 @@ class BillingGatewayTest extends TestCase
             && $request['pricing']['amount'] === '5000.00'
             && $request['pricing']['currency'] === 'NGN'
             && $request['reference'] === 'PREDIT-BACHS'
-            && $request['success_url'] === 'https://betly.test/success');
+            && $request['success_url'] === 'https://betly.example.com/success?reference=PREDIT-BACHS');
 
         $checkout = PaymentCheckout::create([
             'user_id' => $user->id,
@@ -133,6 +133,70 @@ class BillingGatewayTest extends TestCase
         $this->assertTrue($result->successful);
         $this->assertSame('5000.00', $result->amount);
         $this->assertSame('NGN', $result->currency);
+    }
+
+    public function test_bachs_omits_loopback_success_and_cancel_urls(): void
+    {
+        Http::fake([
+            'https://api.bachs.io/v1/checkout-sessions' => Http::response([
+                'checkout_id' => 'chk_local',
+                'checkout_url' => 'https://checkout.bachs.io/c/local',
+                'status' => 'open',
+            ], 201),
+        ]);
+
+        $this->seed();
+        $user = User::factory()->create();
+        $plan = Plan::where('slug', 'pro-weekly')->firstOrFail();
+        $gateway = new BachsGateway('sk_sandbox_test', 'https://api.bachs.io');
+
+        $gateway->initialize(
+            $user,
+            $plan,
+            'PREDIT-LOCAL',
+            'http://127.0.0.1:8000/billing/callback',
+            'http://localhost:8000/pricing',
+        );
+
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://api.bachs.io/v1/checkout-sessions'
+            && ! array_key_exists('success_url', $request->data())
+            && ! array_key_exists('cancel_url', $request->data()));
+    }
+
+    public function test_bachs_uses_a_safe_sandbox_email_for_reserved_demo_addresses(): void
+    {
+        Http::fake([
+            'https://api.bachs.io/v1/checkout-sessions' => Http::response([
+                'checkout_id' => 'chk_demo',
+                'checkout_url' => 'https://checkout.bachs.io/c/demo',
+                'status' => 'open',
+            ], 201),
+        ]);
+
+        config()->set('plans.bachs.sandbox_email', 'qa-sandbox@betly.app');
+
+        $this->seed();
+        $user = User::factory()->create(['email' => 'demo@betly.test']);
+        $plan = Plan::where('slug', 'pro-weekly')->firstOrFail();
+        $gateway = new BachsGateway('sk_sandbox_test', 'https://api.bachs.io');
+
+        $gateway->initialize($user, $plan, 'PREDIT-DEMO', 'https://betly.example.com/success', 'https://betly.example.com/cancel');
+
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://api.bachs.io/v1/checkout-sessions'
+            && $request['customer']['email'] === 'qa-sandbox@betly.app');
+    }
+
+    public function test_bachs_rejects_reserved_emails_on_a_live_key(): void
+    {
+        $this->seed();
+        $user = User::factory()->create(['email' => 'demo@betly.test']);
+        $plan = Plan::where('slug', 'pro-weekly')->firstOrFail();
+        $gateway = new BachsGateway('sk_live_test', 'https://api.bachs.io');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Bachs requires a real email address');
+
+        $gateway->initialize($user, $plan, 'PREDIT-LIVE', 'https://betly.example.com/success', 'https://betly.example.com/cancel');
     }
 
     public function test_the_manager_only_selects_configured_gateways(): void
@@ -170,8 +234,8 @@ class BillingGatewayTest extends TestCase
         $checkout = app(BillingService::class)->start(
             $user,
             $plan,
-            'https://betly.test/success',
-            'https://betly.test/cancel',
+            'https://betly.example.com/success',
+            'https://betly.example.com/cancel',
         );
 
         $this->assertSame('working', $checkout->gateway);
@@ -206,6 +270,26 @@ class BillingGatewayTest extends TestCase
             'status' => 'active',
             'provider' => 'fake',
         ]);
+    }
+
+    public function test_web_checkout_uses_app_url_for_gateway_return_urls(): void
+    {
+        $this->seed();
+        config()->set('app.url', 'https://public.betly.example');
+        $user = User::factory()->create();
+        $plan = Plan::where('slug', 'pro-weekly')->firstOrFail();
+        $this->app->instance(PaymentGatewayManager::class, new PaymentGatewayManager([
+            new FakePaymentGateway('fake', true),
+        ]));
+
+        $this->actingAs($user)
+            ->post(route('billing.checkout', $plan))
+            ->assertRedirect('https://gateway.test/checkout');
+
+        $checkout = PaymentCheckout::query()->firstOrFail();
+
+        $this->assertSame('https://public.betly.example/billing/callback', $checkout->meta['success_url']);
+        $this->assertSame('https://public.betly.example/pricing', $checkout->meta['cancel_url']);
     }
 
     public function test_web_callback_rejects_a_payment_that_belongs_to_another_user(): void

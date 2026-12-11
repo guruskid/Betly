@@ -48,4 +48,11 @@ return [
         'vapid_private_key' => env('VAPID_PRIVATE_KEY'),
     ],
 
+    'firebase' => [
+        'project_id' => env('FIREBASE_PROJECT_ID'),
+        'credentials_path' => env('FIREBASE_CREDENTIALS_PATH', storage_path('app/firebase/service-account.json')),
+        'credentials_json' => env('FIREBASE_CREDENTIALS_JSON'),
+        'timeout' => (int) env('FIREBASE_TIMEOUT', 10),
+    ],
+
 ];

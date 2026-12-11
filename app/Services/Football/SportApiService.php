@@ -221,6 +221,61 @@ class SportApiService
         return $stats;
     }
 
+    public function enrichHalfTime(Fixture $fixture): bool
+    {
+        $id = $this->sportFixtureId($fixture);
+
+        if ($id === null) {
+            return false;
+        }
+
+        $detail = $this->client->fixture($id);
+
+        if ($detail === null) {
+            return false;
+        }
+
+        $updates = [];
+
+        foreach ([
+            'ht_home' => 'ht_home_score',
+            'ht_away' => 'ht_away_score',
+            'home_score' => 'home_score',
+            'away_score' => 'away_score',
+        ] as $source => $target) {
+            if (array_key_exists($source, $detail) && is_numeric($detail[$source])) {
+                $updates[$target] = (int) $detail[$source];
+            }
+        }
+
+        if ($updates === []) {
+            return false;
+        }
+
+        $fixture->forceFill($updates)->save();
+
+        return true;
+    }
+
+    public function enrichStatistics(Fixture $fixture): bool
+    {
+        $id = $this->sportFixtureId($fixture);
+
+        if ($id === null) {
+            return false;
+        }
+
+        $statistics = $this->client->statistics($id);
+
+        if ($statistics === null) {
+            return false;
+        }
+
+        $this->persistStatistics($fixture, $statistics);
+
+        return true;
+    }
+
     private function sportFixtureId(Fixture $fixture): ?int
     {
         $existing = (int) ($fixture->external_payload['sportapi_fixture_id'] ?? 0);

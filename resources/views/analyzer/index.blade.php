@@ -6,6 +6,14 @@
 @section('content')
     @php
         $freeMarkets = config('plans.free_markets', []);
+        $analyzerAccess = $analyzerAccess ?? [
+            'allowed' => false,
+            'can_start' => false,
+            'reason' => 'sign_in',
+            'trial' => false,
+            'days_left' => null,
+        ];
+        $analyzerBlocked = ! ($analyzerAccess['allowed'] ?? false) && ! ($analyzerAccess['can_start'] ?? false);
         $formatProbability = fn ($value) => $value === null
             ? '—'
             : (($value > 0 && $value < 0.1) ? '<0.1%' : number_format((float) $value, 1).'%');
@@ -19,6 +27,39 @@
                 Paste a booking code and Betly pulls the games automatically, then scores each leg with the model probability and the bookmaker-implied probability.
             </p>
         </div>
+
+        @if ($analyzerMessage)
+            <div class="mt-4 rounded-lg border border-[#e8dcc1] bg-[#faf6ec] px-4 py-3">
+                <p class="text-[9px] font-bold uppercase tracking-[0.06em] text-[#8a6b2a]">Analyzer access</p>
+                <p class="mt-1 text-[10px] leading-relaxed text-[#8a6b2a]">{{ $analyzerMessage }}</p>
+            </div>
+        @endif
+
+        @if (($analyzerAccess['reason'] ?? null) === 'trial_active')
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#cfe0d4] bg-[#edf4ee] px-4 py-2.5">
+                <p class="text-[10px] font-semibold text-[#1d7047]">Free Analyzer trial · {{ (int) $analyzerAccess['days_left'] }} day(s) left</p>
+                <a href="{{ route('pricing') }}" class="text-[10px] font-bold text-[#1d7047] underline">Upgrade to Pro</a>
+            </div>
+        @elseif (($analyzerAccess['reason'] ?? null) === 'trial_available')
+            <div class="mt-4 rounded-lg border border-[#cfe0d4] bg-[#edf4ee] px-4 py-2.5">
+                <p class="text-[10px] font-semibold text-[#1d7047]">Your 3-day free Analyzer trial starts when you analyse your first code.</p>
+            </div>
+        @elseif (($analyzerAccess['reason'] ?? null) === 'verify_email')
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e8dcc1] bg-[#faf6ec] px-4 py-2.5">
+                <p class="text-[10px] font-semibold text-[#8a6b2a]">Verify your email address to start the 3-day Analyzer trial.</p>
+                <a href="{{ route('verification.notice') }}" class="text-[10px] font-bold text-[#8a6b2a] underline">Verify email</a>
+            </div>
+        @elseif (($analyzerAccess['reason'] ?? null) === 'trial_expired')
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e2caca] bg-[#fbf4f4] px-4 py-2.5">
+                <p class="text-[10px] font-semibold text-[#a13b3b]">Your 3-day Analyzer trial has ended.</p>
+                <a href="{{ route('pricing') }}" class="text-[10px] font-bold text-[#a13b3b] underline">Upgrade to Pro</a>
+            </div>
+        @elseif (($analyzerAccess['reason'] ?? null) === 'sign_in')
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e8dcc1] bg-[#faf6ec] px-4 py-2.5">
+                <p class="text-[10px] font-semibold text-[#8a6b2a]">Sign in to start your 3-day free Analyzer trial.</p>
+                <a href="{{ route('login') }}" class="text-[10px] font-bold text-[#8a6b2a] underline">Sign in</a>
+            </div>
+        @endif
 
         <form method="POST" action="{{ route('analyzer.analyze') }}" data-ajax="true" class="surface mt-4 p-4">
             @csrf
@@ -47,8 +88,8 @@
                         @endforeach
                     </select>
                 </div>
-                <button type="submit" class="btn-primary h-10">
-                    <i data-lucide="wand-2" class="h-4 w-4"></i> Analyze code
+                <button type="submit" class="btn-primary h-10" @disabled($analyzerBlocked)>
+                    <i data-lucide="wand-2" class="h-4 w-4"></i> {{ $analyzerBlocked ? 'Upgrade to analyse' : 'Analyze code' }}
                 </button>
             </div>
 

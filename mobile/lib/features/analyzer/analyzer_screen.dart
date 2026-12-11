@@ -93,6 +93,17 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
     _analyze();
   }
 
+  Future<void> _clearAnalysis() async {
+    if (_loading) {
+      return;
+    }
+    setState(() {
+      _analysis = null;
+      _code.clear();
+      _showAllSuggestions = false;
+    });
+  }
+
   void _addSuggestion(LegSuggestion suggestion) {
     if (!suggestion.canAdd) {
       _showMessage('That match is no longer open for builder selections.');
@@ -147,247 +158,267 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
 
     return Scaffold(
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: <Widget>[
-            if (!widget.embedded)
+        child: RefreshIndicator(
+          onRefresh: _clearAnalysis,
+          child: CustomScrollView(
+            slivers: <Widget>[
+              if (!widget.embedded)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                    child: Row(
+                      children: <Widget>[
+                        HeaderIconButton(
+                          icon: Icons.arrow_back_rounded,
+                          tooltip: 'Back',
+                          onTap: () => Navigator.of(context).pop(),
+                        ),
+                        const Spacer(),
+                        const BrandLockup(size: 30),
+                      ],
+                    ),
+                  ),
+                ),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                  child: Row(
-                    children: <Widget>[
-                      HeaderIconButton(
-                        icon: Icons.arrow_back_rounded,
-                        tooltip: 'Back',
-                        onTap: () => Navigator.of(context).pop(),
-                      ),
-                      const Spacer(),
-                      const BrandLockup(size: 30),
-                    ],
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    widget.embedded ? 10 : 16,
+                    20,
+                    0,
+                  ),
+                  child: BrandBand(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'BET-CODE ANALYZER',
+                          style: TextStyle(
+                            fontFamily: AppTheme.monoFamily,
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1.2,
+                            color: const Color(0xFFF6F4EC)
+                                .withValues(alpha: 0.5),
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          'Check a code. See every leg.',
+                          style: TextStyle(
+                            fontFamily: AppTheme.displayFamily,
+                            fontSize: 22,
+                            height: 1.1,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.9,
+                            color: const Color(0xFFF6F4EC),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Paste a Bet9ja, BetKing or SportyBet booking code. '
+                          'Every leg is graded against the model and the '
+                          'bookmaker price.',
+                          style: TextStyle(
+                            fontFamily: AppTheme.bodyFamily,
+                            fontSize: 10.5,
+                            height: 1.5,
+                            color: const Color(0xFFF6F4EC)
+                                .withValues(alpha: 0.58),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  widget.embedded ? 10 : 16,
-                  20,
-                  0,
-                ),
-                child: BrandBand(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        'BET-CODE ANALYZER',
-                        style: TextStyle(
-                          fontFamily: AppTheme.monoFamily,
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.2,
-                          color: const Color(0xFFF6F4EC).withValues(alpha: 0.5),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  child: AppCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'BOOKMAKER',
+                          style: TextStyle(
+                            fontFamily: AppTheme.monoFamily,
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1,
+                            color: colors.muted,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 7),
-                      Text(
-                        'Check a code. See every leg.',
-                        style: TextStyle(
-                          fontFamily: AppTheme.displayFamily,
-                          fontSize: 22,
-                          height: 1.1,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.9,
-                          color: const Color(0xFFF6F4EC),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: <Widget>[
+                            for (
+                              var index = 0;
+                              index < Bookmaker.values.length;
+                              index++
+                            ) ...<Widget>[
+                              Expanded(
+                                child: BookmakerOption(
+                                  bookmaker: Bookmaker.values[index],
+                                  selected:
+                                      _bookmaker == Bookmaker.values[index],
+                                  onTap: () =>
+                                      _selectBookmaker(Bookmaker.values[index]),
+                                ),
+                              ),
+                              if (index < Bookmaker.values.length - 1)
+                                const SizedBox(width: 7),
+                            ],
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Paste a Bet9ja, BetKing or SportyBet booking code. '
-                        'Every leg is graded against the model and the '
-                        'bookmaker price.',
-                        style: TextStyle(
-                          fontFamily: AppTheme.bodyFamily,
-                          fontSize: 10.5,
-                          height: 1.5,
-                          color: const Color(0xFFF6F4EC)
-                              .withValues(alpha: 0.58),
+                        const SizedBox(height: 14),
+                        Text(
+                          'BOOKING CODE',
+                          style: TextStyle(
+                            fontFamily: AppTheme.monoFamily,
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1,
+                            color: colors.muted,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: AppCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        'BOOKMAKER',
-                        style: TextStyle(
-                          fontFamily: AppTheme.monoFamily,
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1,
-                          color: colors.muted,
+                        const SizedBox(height: 8),
+                        TextField(
+                          key: const Key('analyzer-code'),
+                          controller: _code,
+                          textInputAction: TextInputAction.search,
+                          textCapitalization: TextCapitalization.characters,
+                          onSubmitted: (_) => _analyze(),
+                          inputFormatters: <TextInputFormatter>[
+                            FilteringTextInputFormatter.allow(
+                              RegExp('[a-zA-Z0-9-]'),
+                            ),
+                            LengthLimitingTextInputFormatter(20),
+                          ],
+                          style: TextStyle(
+                            fontFamily: AppTheme.monoFamily,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1.6,
+                            color: colors.ink,
+                          ),
+                          decoration: InputDecoration(
+                            hintText:
+                                'e.g. ${SampleData.sampleCodes[_bookmaker]}',
+                            prefixIcon: const Icon(
+                              Icons.confirmation_number_outlined,
+                              size: 18,
+                            ),
+                            suffixIcon: _code.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 16,
+                                    ),
+                                    onPressed: () {
+                                      _code.clear();
+                                      setState(() {});
+                                    },
+                                  ),
+                          ),
+                          onChanged: (_) => setState(() {}),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: <Widget>[
-                          for (
-                            var index = 0;
-                            index < Bookmaker.values.length;
-                            index++
-                          ) ...<Widget>[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: <Widget>[
+                            Icon(
+                              Icons.info_outline_rounded,
+                              size: 12,
+                              color: colors.faint,
+                            ),
+                            const SizedBox(width: 5),
                             Expanded(
-                              child: BookmakerOption(
-                                bookmaker: Bookmaker.values[index],
-                                selected: _bookmaker == Bookmaker.values[index],
-                                onTap: () =>
-                                    _selectBookmaker(Bookmaker.values[index]),
+                              child: Text(
+                                AppScope.of(context).dataMode == 'live'
+                                    ? 'Live lookup — the bookmaker must expose authorised code data.'
+                                    : 'Offline/demo mode — sample analysis is used and clearly labelled.',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.bodyFamily,
+                                  fontSize: 9.5,
+                                  height: 1.4,
+                                  color: colors.faint,
+                                ),
                               ),
                             ),
-                            if (index < Bookmaker.values.length - 1)
-                              const SizedBox(width: 7),
+                            GestureDetector(
+                              onTap: _useSample,
+                              child: Text(
+                                'Use ${_bookmaker.monogram} sample',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.bodyFamily,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.brand,
+                                ),
+                              ),
+                            ),
+                            if (analysis != null) ...<Widget>[
+                              const SizedBox(width: 12),
+                              GestureDetector(
+                                onTap: _clearAnalysis,
+                                child: Text(
+                                  'Clear',
+                                  style: TextStyle(
+                                    fontFamily: AppTheme.bodyFamily,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'BOOKING CODE',
-                        style: TextStyle(
-                          fontFamily: AppTheme.monoFamily,
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1,
-                          color: colors.muted,
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        key: const Key('analyzer-code'),
-                        controller: _code,
-                        textInputAction: TextInputAction.search,
-                        textCapitalization: TextCapitalization.characters,
-                        onSubmitted: (_) => _analyze(),
-                        inputFormatters: <TextInputFormatter>[
-                          FilteringTextInputFormatter.allow(
-                            RegExp('[a-zA-Z0-9-]'),
-                          ),
-                          LengthLimitingTextInputFormatter(20),
-                        ],
-                        style: TextStyle(
-                          fontFamily: AppTheme.monoFamily,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.6,
-                          color: colors.ink,
-                        ),
-                        decoration: InputDecoration(
-                          hintText:
-                              'e.g. ${SampleData.sampleCodes[_bookmaker]}',
-                          prefixIcon: const Icon(
-                            Icons.confirmation_number_outlined,
-                            size: 18,
-                          ),
-                          suffixIcon: _code.text.isEmpty
-                              ? null
-                              : IconButton(
-                                  icon: const Icon(
-                                    Icons.close_rounded,
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            key: const Key('analyze-code'),
+                            onPressed: _loading ? null : _analyze,
+                            icon: _loading
+                                ? const SizedBox(
+                                    height: 13,
+                                    width: 13,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.auto_awesome_rounded,
                                     size: 16,
                                   ),
-                                  onPressed: () {
-                                    _code.clear();
-                                    setState(() {});
-                                  },
-                                ),
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: <Widget>[
-                          Icon(
-                            Icons.info_outline_rounded,
-                            size: 12,
-                            color: colors.faint,
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              AppScope.of(context).dataMode == 'live'
-                                  ? 'Live lookup — the bookmaker must expose authorised code data.'
-                                  : 'Offline/demo mode — sample analysis is used and clearly labelled.',
-                              style: TextStyle(
-                                fontFamily: AppTheme.bodyFamily,
-                                fontSize: 9.5,
-                                height: 1.4,
-                                color: colors.faint,
-                              ),
+                            label: Text(
+                              _loading ? 'Reading the slip' : 'Analyze code',
                             ),
                           ),
-                          GestureDetector(
-                            onTap: _useSample,
-                            child: Text(
-                              'Use ${_bookmaker.monogram} sample',
-                              style: TextStyle(
-                                fontFamily: AppTheme.bodyFamily,
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w600,
-                                color: colors.brand,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          key: const Key('analyze-code'),
-                          onPressed: _loading ? null : _analyze,
-                          icon: _loading
-                              ? const SizedBox(
-                                  height: 13,
-                                  width: 13,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.auto_awesome_rounded,
-                                  size: 16,
-                                ),
-                          label: Text(
-                            _loading ? 'Reading the slip' : 'Analyze code',
-                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (_loading)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
-                  child: _AnalyzingCard(),
-                ),
-              )
-            else if (analysis != null)
-              ..._resultSlivers(context, analysis)
-            else
-              ..._emptySlivers(context),
-            const SliverToBoxAdapter(child: SizedBox(height: 30)),
-          ],
+              if (_loading)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: _AnalyzingCard(),
+                  ),
+                )
+              else if (analysis != null)
+                ..._resultSlivers(context, analysis)
+              else
+                ..._emptySlivers(context),
+              const SliverToBoxAdapter(child: SizedBox(height: 30)),
+            ],
+          ),
         ),
       ),
     );
@@ -462,9 +493,8 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
                 ) ...<Widget>[
                   _SuggestionRow(
                     suggestion: suggestions[index],
-                    inSlip: AppScope.of(
-                      context,
-                    ).isFixtureInSlip(suggestions[index].fixture.id),
+                    inSlip: AppScope.of(context)
+                        .isFixtureInSlip(suggestions[index].fixture.id),
                     onAdd: () => _addSuggestion(suggestions[index]),
                   ),
                   if (index < suggestions.length - 1)
@@ -1049,9 +1079,7 @@ class _SuggestionRow extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 foregroundColor: colors.brand,
                 backgroundColor: colors.brandSoft,
-                side: BorderSide(
-                  color: colors.brand.withValues(alpha: 0.22),
-                ),
+                side: BorderSide(color: colors.brand.withValues(alpha: 0.22)),
                 padding: const EdgeInsets.symmetric(horizontal: 7),
                 minimumSize: const Size(0, 28),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,

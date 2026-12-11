@@ -6,6 +6,8 @@ use App\Enums\PredictionConfidence;
 use App\Models\BettingSlip;
 use App\Models\Fixture;
 use App\Models\SavedPrediction;
+use App\Services\Billing\PlanAccessService;
+use App\Services\NotificationAccessService;
 use App\Services\Prediction\PredictionAnalyticsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Session;
@@ -13,13 +15,21 @@ use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request, PredictionAnalyticsService $analytics): View
-    {
+    public function index(
+        Request $request,
+        PredictionAnalyticsService $analytics,
+        PlanAccessService $access,
+        NotificationAccessService $notifications,
+    ): View {
         $user = $request->user();
 
         $saved = SavedPrediction::query()
             ->with(['prediction.fixture.homeTeam', 'prediction.fixture.awayTeam', 'prediction.market', 'prediction.result'])
             ->where('user_id', $user->id)
+            ->when(! $access->hasPremium($user), fn ($query) => $query->whereHas(
+                'prediction.market',
+                fn ($market) => $market->whereIn('code', config('plans.free_markets', [])),
+            ))
             ->latest()
             ->limit(6)
             ->get();
@@ -41,7 +51,9 @@ class DashboardController extends Controller
             ->limit(3)
             ->get();
 
-        $unreadNotifications = $user->unreadNotifications()->latest()->limit(3)->get();
+        $unreadNotifications = $notifications
+            ->filter($user->unreadNotifications()->latest()->limit(20)->get(), $user)
+            ->take(3);
 
         $followedTeamIds = $user->followedTeams()->pluck('teams.id');
         $followedLeagueIds = $user->followedLeagues()->pluck('leagues.id');
@@ -80,7 +92,7 @@ class DashboardController extends Controller
             ->orderBy('kickoff_at')
             ->limit(40)
             ->get()
-            ->map(fn (Fixture $fixture) => $fixture->bestPrediction())
+            ->map(fn (Fixture $fixture) => $access->bestAccessiblePrediction($fixture, $user))
             ->filter(fn ($prediction) => $prediction !== null && $prediction->confidence === PredictionConfidence::High)
             ->take(4)
             ->values();
@@ -90,7 +102,9 @@ class DashboardController extends Controller
             'slips' => $slips,
             'watchlist' => $watchlist,
             'unreadNotifications' => $unreadNotifications,
-            'unreadNotificationsCount' => $user->unreadNotifications()->count(),
+            'unreadNotificationsCount' => $notifications
+                ->filter($user->unreadNotifications()->get(), $user)
+                ->count(),
             'personal' => $personal,
             'recommendations' => $recommendations,
             'platform' => $analytics->platformStats(),
@@ -98,13 +112,17 @@ class DashboardController extends Controller
         ]);
     }
 
-    public function history(Request $request): View
+    public function history(Request $request, PlanAccessService $access): View
     {
         $user = $request->user();
 
         $saved = SavedPrediction::query()
             ->with(['prediction.fixture.league', 'prediction.fixture.homeTeam', 'prediction.fixture.awayTeam', 'prediction.market', 'prediction.result'])
             ->where('user_id', $user->id)
+            ->when(! $access->hasPremium($user), fn ($query) => $query->whereHas(
+                'prediction.market',
+                fn ($market) => $market->whereIn('code', config('plans.free_markets', [])),
+            ))
             ->when($request->input('status'), function ($query, $status): void {
                 $query->whereHas('prediction.result', fn ($result) => $result->where('status', $status));
             })

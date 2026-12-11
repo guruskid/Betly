@@ -124,6 +124,9 @@
                                     @if ($pick)
                                         <p class="text-[12px] font-bold tabular text-[#1d7047]">{{ number_format((float) $pick->probability, 0) }}%</p>
                                         <p class="max-w-[90px] truncate text-[8px] text-slate-500">{{ $pick->market->name }}</p>
+                                    @elseif ($fixture->has_premium_pick ?? false)
+                                        <a href="{{ route('pricing') }}" class="text-[9px] font-bold text-[#1d7047]">Pro pick</a>
+                                        <p class="text-[8px] text-slate-500">Unlock</p>
                                     @else
                                         <p class="text-[9px] text-slate-500">Pending</p>
                                     @endif
@@ -148,6 +151,12 @@
                                         </button>
                                     </form>
                                 @endif
+                            </div>
+                        @elseif (($fixture->has_premium_pick ?? false) && $fixture->isPredictionOpen())
+                            <div class="flex shrink-0 items-center pr-2">
+                                <a href="{{ route('pricing') }}" class="grid h-7 w-7 place-items-center rounded-md border border-[#d9ded7] bg-[#f7f7f2] text-[#1d7047]" title="Unlock this market with Pro" aria-label="Unlock this market with Pro">
+                                    <i data-lucide="lock" class="h-3 w-3"></i>
+                                </a>
                             </div>
                         @endif
                         </div>
@@ -224,6 +233,12 @@
                                     @endif
                                     <span class="text-[9px] text-slate-500">{{ $selectedPrediction->confidence->label() }} confidence</span>
                                 </div>
+                            </div>
+                        @elseif ($selected->has_premium_pick ?? false)
+                            <div class="rounded-xl border border-[#dce7dd] bg-[#edf4ee] p-5 text-center">
+                                <p class="text-xs font-semibold text-[#1d7047]">Premium analysis available</p>
+                                <p class="mt-1 text-[10px] text-slate-500">Unlock Pro to see the model's pick for this match.</p>
+                                <a href="{{ route('pricing') }}" class="btn-primary btn-sm mt-3">Upgrade to Pro</a>
                             </div>
                         @else
                             <div class="rounded-xl border border-dashed border-[#d9ded7] p-5 text-center">

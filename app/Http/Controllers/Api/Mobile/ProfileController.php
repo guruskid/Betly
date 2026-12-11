@@ -15,30 +15,12 @@ class ProfileController extends Controller
 {
     public function __invoke(Request $request, PlanAccessService $access): JsonResponse
     {
-        $user = $request->user();
-        $plan = $access->currentPlan($user);
-
         return response()->json([
-            'data' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'username' => $user->username,
-                'email' => $user->email,
-                'avatar_url' => $user->avatar_url,
-                'timezone' => $user->timezone,
-                'status' => $user->status,
-                'email_verified' => $user->hasVerifiedEmail(),
-                'two_factor_enabled' => $user->hasTwoFactorEnabled(),
-                'plan' => [
-                    'name' => $plan?->name ?? 'Free',
-                    'slug' => $plan?->slug,
-                    'premium' => $access->hasPremium($user),
-                ],
-            ],
+            'data' => $this->profilePayload($request->user(), $access),
         ]);
     }
 
-    public function update(Request $request): JsonResponse
+    public function update(Request $request, PlanAccessService $access): JsonResponse
     {
         $user = $request->user();
         $validated = $request->validate([
@@ -77,7 +59,7 @@ class ProfileController extends Controller
             'message' => $emailChanged
                 ? 'Profile updated. Check your new email address for a verification link.'
                 : 'Profile updated.',
-            'data' => $this->profilePayload($user),
+            'data' => $this->profilePayload($user, $access),
         ]);
     }
 
@@ -128,8 +110,11 @@ class ProfileController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function profilePayload($user): array
+    private function profilePayload($user, PlanAccessService $access): array
     {
+        $plan = $access->currentPlan($user);
+        $subscription = $access->activeSubscription($user);
+
         return [
             'id' => $user->id,
             'name' => $user->name,
@@ -139,6 +124,16 @@ class ProfileController extends Controller
             'timezone' => $user->timezone,
             'status' => $user->status,
             'email_verified' => $user->hasVerifiedEmail(),
+            'two_factor_enabled' => $user->hasTwoFactorEnabled(),
+            'push_enabled' => (bool) ($user->notificationPreferences?->push_predictions ?? false),
+            'plan' => [
+                'name' => $plan?->name ?? 'Free',
+                'slug' => $plan?->slug,
+                'premium' => $access->hasPremium($user),
+                'auto_renew' => (bool) $subscription?->auto_renew,
+                'cancel_at_period_end' => (bool) $subscription?->cancel_at_period_end,
+                'ends_at' => $subscription?->ends_at?->toIso8601String(),
+            ],
         ];
     }
 }

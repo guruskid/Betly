@@ -6,6 +6,8 @@ use App\Enums\PredictionConfidence;
 use App\Models\BookmakerIntegration;
 use App\Models\Fixture;
 use App\Models\Prediction;
+use App\Models\User;
+use App\Services\Billing\PlanAccessService;
 use App\Services\Bookmakers\BookingCodeResolver;
 use App\Services\Bookmakers\PredictionMatcher;
 use App\Services\Bookmakers\SlipTextParser;
@@ -19,16 +21,9 @@ class BetAnalyzerController extends Controller
     /**
      * Show the code-first analyzer.
      */
-    public function index(): View
+    public function index(Request $request, PlanAccessService $access): View
     {
-        return view('analyzer.index', [
-            'bookmakers' => BookmakerIntegration::query()->where('is_enabled', true)->orderBy('name')->get(),
-            'result' => null,
-            'unmatched' => [],
-            'code' => null,
-            'source' => null,
-            'lookupMessage' => null,
-        ]);
+        return view('analyzer.index', $this->viewData($request->user(), $access));
     }
 
     /**
@@ -43,7 +38,27 @@ class BetAnalyzerController extends Controller
         BookingCodeResolver $resolver,
         PredictionMatcher $matcher,
         SlipTextParser $parser,
+        PlanAccessService $access,
     ): View|RedirectResponse {
+        $user = $request->user();
+        $analyzerAccess = $access->analyzerAccess($user);
+
+        if (! $analyzerAccess['allowed'] && $analyzerAccess['can_start'] && $user) {
+            $access->startAnalyzerTrial($user);
+            $user->refresh();
+            $analyzerAccess = $access->analyzerAccess($user);
+        }
+
+        if (! $analyzerAccess['allowed']) {
+            if ($analyzerAccess['reason'] === 'sign_in') {
+                return redirect()->route('login')->with('error', 'Sign in to start your 3-day Analyzer trial.');
+            }
+
+            return view('analyzer.index', $this->viewData($user, $access, [
+                'analyzerMessage' => $this->analyzerLockMessage($analyzerAccess),
+            ]));
+        }
+
         $validated = $request->validate([
             'code' => ['nullable', 'required_without:slip_text', 'string', 'max:120'],
             'bookmaker' => ['nullable', 'string', 'max:40'],
@@ -65,14 +80,10 @@ class BetAnalyzerController extends Controller
         }
 
         if ($selections === []) {
-            return view('analyzer.index', [
-                'bookmakers' => BookmakerIntegration::query()->where('is_enabled', true)->orderBy('name')->get(),
-                'result' => null,
-                'unmatched' => [],
+            return view('analyzer.index', $this->viewData($user, $access, [
                 'code' => $code,
-                'source' => null,
                 'lookupMessage' => $resolved['message'],
-            ]);
+            ]));
         }
 
         [$rows, $unmatched] = $this->rows($selections, $matcher);
@@ -83,14 +94,44 @@ class BetAnalyzerController extends Controller
                 ->with('error', 'We found the games but could not match them to the current model dataset. Try another code or paste the slip text.');
         }
 
-        return view('analyzer.index', [
-            'bookmakers' => BookmakerIntegration::query()->where('is_enabled', true)->orderBy('name')->get(),
+        return view('analyzer.index', $this->viewData($user, $access, [
             'result' => $this->buildResult($rows),
             'unmatched' => $unmatched,
             'code' => $code,
             'source' => $source,
             'lookupMessage' => $lookupMessage,
-        ]);
+        ]));
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function viewData(?User $user, PlanAccessService $access, array $data = []): array
+    {
+        return array_merge([
+            'bookmakers' => BookmakerIntegration::query()->where('is_enabled', true)->orderBy('name')->get(),
+            'result' => null,
+            'unmatched' => [],
+            'code' => null,
+            'source' => null,
+            'lookupMessage' => null,
+            'analyzerMessage' => null,
+            'analyzerAccess' => $access->analyzerAccess($user),
+        ], $data);
+    }
+
+    /**
+     * @param  array<string, mixed>  $analyzerAccess
+     */
+    private function analyzerLockMessage(array $analyzerAccess): string
+    {
+        return match ($analyzerAccess['reason'] ?? null) {
+            'verify_email' => 'Verify your email address to start your 3-day Analyzer trial.',
+            'trial_expired' => 'Your 3-day Analyzer trial has ended. Upgrade to Pro to keep analysing booking codes.',
+            'sign_in' => 'Sign in to start your 3-day Analyzer trial.',
+            default => 'The Analyzer is available on Pro.',
+        };
     }
 
     private function extractCode(string $code): string

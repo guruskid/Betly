@@ -9,11 +9,14 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\PredictionPublishedNotification;
 use App\Notifications\PredictionSettledNotification;
+use App\Services\Billing\PlanAccessService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class PredictionNotificationDispatcher
 {
+    public function __construct(private readonly PlanAccessService $access) {}
+
     public function published(Prediction $prediction): void
     {
         $prediction->loadMissing(['fixture.league', 'fixture.homeTeam', 'fixture.awayTeam', 'market']);
@@ -23,6 +26,10 @@ class PredictionNotificationDispatcher
             $fixture->home_team_id,
             $fixture->away_team_id,
         ])->each(function (User $user) use ($prediction, $fixture): void {
+            if (! $this->access->canAccessPrediction($prediction, $user)) {
+                return;
+            }
+
             $user->notify(new PredictionPublishedNotification($prediction));
             SendPushNotificationJob::dispatch($user->id, [
                 'title' => 'New Betly prediction',
@@ -48,6 +55,10 @@ class PredictionNotificationDispatcher
         )->unique('id')->values();
 
         $users->each(function (User $user) use ($prediction, $fixture): void {
+            if (! $this->access->canAccessPrediction($prediction, $user)) {
+                return;
+            }
+
             $user->notify(new PredictionSettledNotification($prediction));
             SendPushNotificationJob::dispatch($user->id, [
                 'title' => 'Prediction settled',

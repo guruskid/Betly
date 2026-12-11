@@ -4,6 +4,7 @@ namespace App\Services\Billing;
 
 use App\Models\PaymentCheckout;
 use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Services\IdempotencyService;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,10 @@ class BillingService
 
     public function start(User $user, Plan $plan, string $successUrl, string $cancelUrl): PaymentCheckout
     {
+        if (! $plan->is_active) {
+            throw new RuntimeException('That plan is no longer available.');
+        }
+
         if ($plan->isFree()) {
             throw new RuntimeException('The Free plan does not need a payment.');
         }
@@ -62,6 +67,25 @@ class BillingService
         throw new RuntimeException($lastException?->getMessage() ?? 'Could not start a payment. Please try again.');
     }
 
+    public function cancelAtPeriodEnd(User $user): ?Subscription
+    {
+        $subscription = $this->subscriptions->activeForUser($user);
+
+        if ($subscription === null) {
+            return null;
+        }
+
+        $gateway = $this->gateways->find($subscription->provider);
+
+        if ($gateway instanceof SubscriptionCancellationGateway) {
+            $gateway->cancelSubscription($subscription);
+        }
+
+        $this->subscriptions->scheduleCancellation($subscription);
+
+        return $subscription->refresh();
+    }
+
     public function findForUser(User $user, string $reference): ?PaymentCheckout
     {
         return PaymentCheckout::query()
@@ -91,7 +115,7 @@ class BillingService
             );
         }
 
-        if (! $checkout->plan) {
+        if (! $checkout->plan || ! $checkout->plan->is_active || $checkout->plan->isFree()) {
             return PaymentResult::failure(
                 'failed',
                 (string) $checkout->amount,
@@ -124,7 +148,7 @@ class BillingService
         }
 
         DB::transaction(function () use ($checkout, $result): void {
-            $this->idempotency->execute(
+            $idempotent = $this->idempotency->execute(
                 'billing:checkout',
                 $checkout->reference,
                 [
@@ -133,24 +157,43 @@ class BillingService
                     'gateway' => $checkout->gateway,
                     'amount' => $result->amount,
                 ],
-                fn (): int => $this->subscriptions->activate(
-                    $checkout->user,
-                    $checkout->plan,
-                    $checkout->gateway,
-                    $checkout->reference,
-                    array_merge($checkout->meta ?? [], [
-                        'payment_reference' => $checkout->reference,
-                        'payment_gateway' => $checkout->gateway,
-                        'amount' => (float) $result->amount,
-                        'currency' => $result->currency,
-                        'gateway_status' => $result->status,
-                    ]),
-                )->id,
+                function () use ($checkout, $result): array {
+                    $subscription = $this->subscriptions->activate(
+                        $checkout->user,
+                        $checkout->plan,
+                        $checkout->gateway,
+                        $checkout->reference,
+                        array_merge($checkout->meta ?? [], [
+                            'payment_reference' => $checkout->reference,
+                            'payment_gateway' => $checkout->gateway,
+                            'amount' => (float) $result->amount,
+                            'currency' => $result->currency,
+                            'gateway_status' => $result->status,
+                        ]),
+                    );
+
+                    $this->subscriptions->applyProviderDetails(
+                        $subscription,
+                        array_merge($result->meta, [
+                            'auto_renew' => array_key_exists('auto_renew', $result->meta)
+                                ? (bool) $result->meta['auto_renew']
+                                : false,
+                        ]),
+                    );
+
+                    return ['subscription_id' => $subscription->id];
+                },
             );
+
+            $value = $idempotent['value'] ?? null;
+            $subscriptionId = is_array($value)
+                ? ($value['subscription_id'] ?? $checkout->subscription_id)
+                : $checkout->subscription_id;
 
             $checkout->update([
                 'status' => 'completed',
                 'completed_at' => now(),
+                'subscription_id' => $subscriptionId,
                 'meta' => array_merge($checkout->meta ?? [], [
                     'gateway_reference' => $result->externalId,
                     'gateway_status' => $result->status,

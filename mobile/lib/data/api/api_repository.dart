@@ -88,6 +88,23 @@ class ApiAppRepository implements AppRepository {
       _client.post('auth/logout', const <String, dynamic>{});
 
   @override
+  Future<void> registerPushToken(
+    String token, {
+    String platform = 'android',
+  }) async {
+    await _client.post('devices', <String, dynamic>{
+      'token': token,
+      'platform': platform,
+      'device_name': 'Betly Mobile',
+    });
+  }
+
+  @override
+  Future<void> unregisterPushToken(String token) async {
+    await _client.post('devices/unregister', <String, dynamic>{'token': token});
+  }
+
+  @override
   Future<AppUser?> currentUser() async {
     final json = await _client.get('auth/me');
     final body = _unwrap(json);
@@ -139,8 +156,8 @@ class ApiAppRepository implements AppRepository {
   @override
   Future<List<AppNotification>> fetchNotifications() async {
     final json = await _tryPreferred(
-      () => _client.get('me/notifications'),
       () => _client.get('notifications'),
+      () => _client.get('me/notifications'),
     );
     return _list(
       json,
@@ -150,21 +167,21 @@ class ApiAppRepository implements AppRepository {
 
   @override
   Future<void> markNotificationRead(String id) => _tryPreferred(
-    () => _client.patch('me/notifications/$id'),
     () => _client.patch('notifications/$id/read'),
+    () => _client.patch('me/notifications/$id'),
   );
 
   @override
   Future<void> markAllNotificationsRead() => _tryPreferred(
-    () => _client.patch('me/notifications/read-all'),
     () => _client.patch('notifications/read-all'),
+    () => _client.patch('me/notifications/read-all'),
   );
 
   @override
   Future<List<String>> fetchSavedPredictionIds() async {
     final json = await _tryPreferred(
-      () => _client.get('me/saved-predictions'),
       () => _client.get('saved-predictions'),
+      () => _client.get('me/saved-predictions'),
     );
     return _list(json, 'saved_predictions')
         .map((value) {
@@ -180,23 +197,24 @@ class ApiAppRepository implements AppRepository {
 
   @override
   Future<void> savePrediction(String id) => _tryPreferred(
-    () => _client.post('me/saved-predictions/$id', const <String, dynamic>{}),
     () =>
         _client.post('saved-predictions/$id/toggle', const <String, dynamic>{}),
+    () => _client.post('me/saved-predictions/$id', const <String, dynamic>{}),
   );
 
   @override
   Future<void> removeSavedPrediction(String id) => _tryPreferred(
-    () => _client.delete('me/saved-predictions/$id'),
     () => _client.delete('saved-predictions/$id'),
+    () => _client.delete('me/saved-predictions/$id'),
   );
 
   @override
   Future<List<Plan>> fetchPlans() async {
     final json = await _client.get('plans');
-    return _list(json, 'plans')
-        .map((value) => Plan.fromJson(_map(value)))
-        .toList();
+    return _list(
+      json,
+      'plans',
+    ).map((value) => Plan.fromJson(_map(value))).toList();
   }
 
   @override
@@ -217,18 +235,31 @@ class ApiAppRepository implements AppRepository {
   }
 
   @override
+  Future<void> setPushNotifications(bool enabled) async {
+    await _client.patch('notifications/preferences', <String, dynamic>{
+      'push_enabled': enabled,
+    });
+  }
+
+  @override
+  Future<AppUser?> cancelSubscription() async {
+    final json = await _client.post(
+      'billing/subscription/cancel',
+      const <String, dynamic>{},
+    );
+    final user = _unwrap(json)['user'];
+    return user is Map ? AppUser.fromJson(_map(user)) : null;
+  }
+
+  @override
   Future<RemoteSlip> createSlip({
     required String bookmaker,
     required List<int> predictionIds,
   }) async {
-    final json = await _client.post(
-      'slips',
-      <String, dynamic>{
-        'bookmaker': bookmaker,
-        'prediction_ids': predictionIds,
-      },
-      requestTimeout: const Duration(seconds: 90),
-    );
+    final json = await _client.post('slips', <String, dynamic>{
+      'bookmaker': bookmaker,
+      'prediction_ids': predictionIds,
+    }, requestTimeout: const Duration(seconds: 90));
     return RemoteSlip.fromJson(_unwrap(json));
   }
 
@@ -245,9 +276,10 @@ class ApiAppRepository implements AppRepository {
   @override
   Future<List<RemoteSlip>> fetchSlips() async {
     final json = await _client.get('slips');
-    return _list(json, 'slips')
-        .map((value) => RemoteSlip.fromJson(_map(value)))
-        .toList();
+    return _list(
+      json,
+      'slips',
+    ).map((value) => RemoteSlip.fromJson(_map(value))).toList();
   }
 
   @override

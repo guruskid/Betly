@@ -29,6 +29,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'analyzer_trial_started_at' => 'datetime',
             'last_login_at' => 'datetime',
             'two_factor_secret' => 'encrypted',
             'two_factor_recovery_codes' => 'encrypted:array',
@@ -117,6 +118,11 @@ class User extends Authenticatable implements MustVerifyEmail
     public function mobileAuthChallenges(): HasMany
     {
         return $this->hasMany(MobileAuthChallenge::class);
+    }
+
+    public function mobileDevices(): HasMany
+    {
+        return $this->hasMany(MobileDevice::class);
     }
 
     public function hasTwoFactorEnabled(): bool

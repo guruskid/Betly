@@ -21,7 +21,7 @@ class PredictionSettlementService
      * Settle every open prediction for a finished fixture. Existing results are
      * immutable: once settled, a prediction is never rewritten.
      */
-    public function settleFixture(Fixture $fixture): int
+    public function settleFixture(Fixture $fixture, bool $notify = true): int
     {
         if ($fixture->status !== FixtureStatus::Finished || $fixture->home_score === null || $fixture->away_score === null) {
             return 0;
@@ -71,7 +71,9 @@ class PredictionSettlementService
             }
         });
 
-        $settledPredictions->each(fn (Prediction $prediction) => $this->notifications->settled($prediction));
+        if ($notify) {
+            $settledPredictions->each(fn (Prediction $prediction) => $this->notifications->settled($prediction));
+        }
 
         return $settled;
     }
@@ -128,12 +130,19 @@ class PredictionSettlementService
                 $code === "{$home}_{$away}" ? PredictionStatus::Won : PredictionStatus::Lost,
                 "{$home}-{$away}",
             ],
-            'corners_over_under' => $this->evaluateStatisticLine($code, $statistics->sum('corners'), 'corners', $statistics->isEmpty()),
+            'corners_over_under' => $this->evaluateStatisticLine(
+                $code,
+                (int) $statistics->sum('corners'),
+                'corners',
+                $statistics->count() < 2 || $statistics->contains(fn (MatchStatistic $stat): bool => $stat->corners === null),
+            ),
             'cards_over_under' => $this->evaluateStatisticLine(
                 $code,
-                $statistics->sum(fn (MatchStatistic $stat): int => (int) ($stat->yellow_cards ?? 0) + (int) ($stat->red_cards ?? 0)),
+                (int) $statistics->sum(fn (MatchStatistic $stat): int => (int) ($stat->yellow_cards ?? 0) + (int) ($stat->red_cards ?? 0)),
                 'cards',
-                $statistics->isEmpty(),
+                $statistics->count() < 2 || $statistics->contains(
+                    fn (MatchStatistic $stat): bool => $stat->yellow_cards === null && $stat->red_cards === null,
+                ),
             ),
             default => [PredictionStatus::Void, 'Unsupported settlement market'],
         };

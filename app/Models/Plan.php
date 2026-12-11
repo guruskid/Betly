@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'name', 'slug', 'description', 'price', 'currency', 'billing_period',
     'features', 'is_active', 'is_default', 'sort_order', 'provider_price_id',
+    'gateway_price_ids',
 ])]
 class Plan extends Model
 {
@@ -20,6 +21,7 @@ class Plan extends Model
         return [
             'price' => 'decimal:2',
             'features' => 'array',
+            'gateway_price_ids' => 'array',
             'is_active' => 'boolean',
             'is_default' => 'boolean',
         ];
@@ -43,5 +45,20 @@ class Plan extends Model
     public function isFree(): bool
     {
         return (float) $this->price <= 0;
+    }
+
+    public function gatewayPriceId(string $gateway): ?string
+    {
+        $ids = $this->gateway_price_ids ?? [];
+        $value = $ids[$gateway] ?? null;
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    public function setGatewayPriceId(string $gateway, ?string $priceId): void
+    {
+        $ids = $this->gateway_price_ids ?? [];
+        $ids[$gateway] = $priceId;
+        $this->gateway_price_ids = $ids;
     }
 }

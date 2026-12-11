@@ -318,7 +318,7 @@ class _StatusFilter extends StatelessWidget {
       ('All', null),
       ('Won', HistoryStatus.won),
       ('Lost', HistoryStatus.lost),
-      ('Pending', HistoryStatus.pending),
+      ('Void', HistoryStatus.void_),
     ];
 
     return Container(

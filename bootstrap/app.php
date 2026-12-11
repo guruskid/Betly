@@ -23,6 +23,14 @@ return Application::configure(basePath: dirname(__DIR__))
             'not-self-excluded' => EnsureNotSelfExcluded::class,
         ]);
         $middleware->append(SecurityHeaders::class);
+        // ngrok and production load balancers terminate TLS and forward the
+        // original scheme in X-Forwarded-* headers. Trust them so generated
+        // asset and route URLs use https instead of mixed-content http.
+        $middleware->trustProxies(at: '*');
+        $middleware->validateCsrfTokens(except: [
+            'webhooks/paystack',
+            'webhooks/bachs',
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

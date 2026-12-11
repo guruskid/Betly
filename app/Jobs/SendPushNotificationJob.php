@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\User;
+use App\Services\FcmNotificationService;
 use App\Services\PushNotificationService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -22,7 +23,7 @@ class SendPushNotificationJob implements ShouldQueue
         public string $preference,
     ) {}
 
-    public function handle(PushNotificationService $push): void
+    public function handle(PushNotificationService $push, FcmNotificationService $fcm): void
     {
         $user = User::query()->with('notificationPreferences')->find($this->userId);
 
@@ -31,5 +32,6 @@ class SendPushNotificationJob implements ShouldQueue
         }
 
         $push->send($user, $this->payload);
+        $fcm->send($user, $this->payload);
     }
 }

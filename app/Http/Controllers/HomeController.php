@@ -9,6 +9,8 @@ use App\Models\League;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
+use App\Models\User;
+use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\PredictionAnalyticsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -18,8 +20,9 @@ use Illuminate\View\View;
 
 class HomeController extends Controller
 {
-    public function __invoke(Request $request, PredictionAnalyticsService $analytics): View
+    public function __invoke(Request $request, PredictionAnalyticsService $analytics, PlanAccessService $access): View
     {
+        $user = $request->user();
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
             'league' => ['nullable', 'integer', 'exists:leagues,id'],
@@ -150,6 +153,16 @@ class HomeController extends Controller
             ->get()
             ->sortBy(fn (Fixture $fixture): int => array_search($fixture->id, $ids, true) ?: 0)
             ->values();
+
+        $filterFixture = function (Fixture $fixture) use ($access, $user): void {
+            $allRecommended = $fixture->recommendedPredictions;
+            $accessible = $access->accessiblePredictions($allRecommended, $user);
+            $fixture->setAttribute('has_premium_pick', $allRecommended->isNotEmpty() && $accessible->isEmpty());
+            $fixture->setRelation('recommendedPredictions', $accessible);
+        };
+
+        $fixtures->each($filterFixture);
+
         $selected = $fixtures->firstWhere('id', (int) ($filters['fixture'] ?? 0)) ?? $fixtures->first();
 
         if (! $selected && ! empty($filters['fixture'])) {
@@ -163,18 +176,27 @@ class HomeController extends Controller
                 ->find($filters['fixture']);
         }
 
+        if ($selected) {
+            $selected->loadMissing([
+                'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
+            ]);
+            $filterFixture($selected);
+        }
+
         $markets = PredictionMarket::query()->active()->get();
         $builderIds = collect((array) session('builder.selections', []))->map(fn ($id): int => (int) $id);
         $slipSelections = Prediction::query()
             ->with(['fixture.homeTeam', 'fixture.awayTeam', 'fixture.league', 'market'])
             ->whereIn('id', $builderIds)
-            ->get();
+            ->get()
+            ->filter(fn (Prediction $prediction): bool => $access->canAccessPrediction($prediction, $user))
+            ->values();
 
         return view('home', [
             'fixtures' => $fixtures,
             'selected' => $selected,
-            'selectedMarkets' => $this->selectedMarkets($selected),
-            'selectedPrediction' => $selected?->bestPrediction(),
+            'selectedMarkets' => $this->selectedMarkets($selected, $user, $access),
+            'selectedPrediction' => $selected ? $access->bestAccessiblePrediction($selected, $user) : null,
             'slipSelections' => $slipSelections,
             'leagues' => League::active()->get(['id', 'name', 'country', 'logo_url']),
             'bookmakers' => BookmakerIntegration::where('is_enabled', true)->orderBy('name')->get(),
@@ -189,7 +211,7 @@ class HomeController extends Controller
     /**
      * @return Collection<int, Collection<int, Prediction>>
      */
-    private function selectedMarkets(?Fixture $fixture): Collection
+    private function selectedMarkets(?Fixture $fixture, ?User $user, PlanAccessService $access): Collection
     {
         if (! $fixture) {
             return collect();
@@ -199,9 +221,12 @@ class HomeController extends Controller
             'predictions' => fn ($query) => $query->with('market')->orderByDesc('probability'),
         ]);
 
+        $predictions = $access->accessiblePredictions($fixture->predictions, $user);
+        $fixture->setRelation('predictions', $predictions);
+
         $preferred = ['match_result', 'double_chance', 'btts', 'over_under_2_5', 'over_under_3_5', 'ht_result', 'htft'];
 
-        $groups = $fixture->predictions
+        $groups = $predictions
             ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active)
             ->groupBy('prediction_market_id')
             ->sortBy(fn (Collection $group) => $group->first()->market->sort_order);

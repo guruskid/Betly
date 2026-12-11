@@ -54,8 +54,8 @@ class BillingController extends Controller
             $checkout = $this->billing->start(
                 $request->user(),
                 $plan,
-                route('billing.mobile.success'),
-                route('billing.mobile.cancel'),
+                $this->publicUrl('billing.mobile.success'),
+                $this->publicUrl('billing.mobile.cancel'),
             );
         } catch (Throwable $exception) {
             report($exception);
@@ -67,8 +67,8 @@ class BillingController extends Controller
             'data' => [
                 'reference' => $checkout->reference,
                 'authorization_url' => $checkout->authorization_url,
-                'success_url' => route('billing.mobile.success'),
-                'cancel_url' => route('billing.mobile.cancel'),
+                'success_url' => $this->publicUrl('billing.mobile.success'),
+                'cancel_url' => $this->publicUrl('billing.mobile.cancel'),
                 'amount' => (float) $checkout->amount,
                 'currency' => $checkout->currency,
                 'plan' => [
@@ -77,6 +77,37 @@ class BillingController extends Controller
                 ],
             ],
         ], 201);
+    }
+
+    private function publicUrl(string $route): string
+    {
+        return rtrim((string) config('app.url'), '/').route($route, [], false);
+    }
+
+    public function cancelSubscription(Request $request, PlanAccessService $access): JsonResponse
+    {
+        try {
+            $subscription = $this->billing->cancelAtPeriodEnd($request->user());
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return response()->json([
+                'message' => 'Could not turn off auto-renew. Please try again or contact support.',
+            ], 503);
+        }
+
+        if (! $subscription) {
+            return response()->json(['message' => 'There is no active paid subscription to cancel.'], 404);
+        }
+
+        return response()->json([
+            'data' => [
+                'cancel_at_period_end' => true,
+                'ends_at' => $subscription->ends_at?->toIso8601String(),
+                'message' => 'Auto-renew is off. Your access continues until the end of the paid period.',
+                'user' => $this->userPayload($request->user()->fresh(), $access),
+            ],
+        ]);
     }
 
     public function verify(
@@ -115,6 +146,7 @@ class BillingController extends Controller
     private function userPayload(User $user, PlanAccessService $access): array
     {
         $plan = $access->currentPlan($user);
+        $subscription = $access->activeSubscription($user);
 
         return [
             'id' => $user->id,
@@ -126,10 +158,14 @@ class BillingController extends Controller
             'status' => $user->status,
             'email_verified' => $user->hasVerifiedEmail(),
             'two_factor_enabled' => $user->hasTwoFactorEnabled(),
+            'push_enabled' => (bool) ($user->notificationPreferences?->push_predictions ?? false),
             'plan' => [
                 'name' => $plan?->name ?? 'Free',
                 'slug' => $plan?->slug,
                 'premium' => $access->hasPremium($user),
+                'auto_renew' => (bool) $subscription?->auto_renew,
+                'cancel_at_period_end' => (bool) $subscription?->cancel_at_period_end,
+                'ends_at' => $subscription?->ends_at?->toIso8601String(),
             ],
         ];
     }

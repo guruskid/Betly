@@ -79,6 +79,8 @@ class PlanController extends Controller
             'advanced_markets' => ['nullable', 'boolean'],
             'value_bets' => ['nullable', 'boolean'],
             'full_history' => ['nullable', 'boolean'],
+            'paystack_plan_code' => ['nullable', 'string', 'max:191'],
+            'bachs_product_id' => ['nullable', 'string', 'max:191'],
         ]);
 
         if ($request->boolean('is_default')) {
@@ -95,7 +97,29 @@ class PlanController extends Controller
             'max_builder_selections' => (int) $data['max_builder_selections'],
         ];
 
-        unset($data['advanced_markets'], $data['value_bets'], $data['full_history'], $data['max_builder_selections']);
+        $gatewayPriceIds = $plan?->gateway_price_ids ?? [];
+
+        foreach (['paystack' => 'paystack_plan_code', 'bachs' => 'bachs_product_id'] as $gateway => $field) {
+            $value = $data[$field] ?? null;
+
+            if (is_string($value) && trim($value) !== '') {
+                $gatewayPriceIds[$gateway] = trim($value);
+            } else {
+                unset($gatewayPriceIds[$gateway]);
+            }
+        }
+
+        $data['gateway_price_ids'] = $gatewayPriceIds;
+        $data['provider_price_id'] = $gatewayPriceIds['paystack'] ?? null;
+
+        unset(
+            $data['advanced_markets'],
+            $data['value_bets'],
+            $data['full_history'],
+            $data['max_builder_selections'],
+            $data['paystack_plan_code'],
+            $data['bachs_product_id'],
+        );
 
         return $data;
     }

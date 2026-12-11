@@ -2,9 +2,13 @@
 
 namespace App\Services\Billing;
 
+use App\Models\Fixture;
 use App\Models\Plan;
+use App\Models\Prediction;
 use App\Models\Subscription;
 use App\Models\User;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 class PlanAccessService
 {
@@ -83,5 +87,136 @@ class PlanAccessService
     public function planLabel(?User $user): string
     {
         return $this->currentPlan($user)?->name ?? 'Free';
+    }
+
+    /**
+     * Server-side analyzer access: Pro/admins always, free users for the
+     * configured trial window only. Guests must sign in.
+     *
+     * @return array{
+     *     allowed: bool,
+     *     trial: bool,
+     *     can_start: bool,
+     *     reason: string,
+     *     started_at: ?string,
+     *     ends_at: ?string,
+     *     days_left: ?int
+     * }
+     */
+    public function analyzerAccess(?User $user): array
+    {
+        if ($user?->isAdmin() || $this->hasPremium($user)) {
+            return [
+                'allowed' => true,
+                'trial' => false,
+                'can_start' => false,
+                'reason' => 'premium',
+                'started_at' => null,
+                'ends_at' => null,
+                'days_left' => null,
+            ];
+        }
+
+        if (! $user) {
+            return [
+                'allowed' => false,
+                'trial' => false,
+                'can_start' => false,
+                'reason' => 'sign_in',
+                'started_at' => null,
+                'ends_at' => null,
+                'days_left' => null,
+            ];
+        }
+
+        $startedAt = $user->analyzer_trial_started_at;
+
+        if ($startedAt === null) {
+            $requiresVerification = (bool) config('plans.analyzer_trial_requires_verified_email', true);
+
+            return [
+                'allowed' => false,
+                'trial' => false,
+                'can_start' => ! $requiresVerification || $user->hasVerifiedEmail(),
+                'reason' => ! $requiresVerification || $user->hasVerifiedEmail() ? 'trial_available' : 'verify_email',
+                'started_at' => null,
+                'ends_at' => null,
+                'days_left' => null,
+            ];
+        }
+
+        $endsAt = $startedAt->copy()->addDays(max(1, (int) config('plans.analyzer_trial_days', 3)));
+
+        if ($endsAt->isFuture()) {
+            return [
+                'allowed' => true,
+                'trial' => true,
+                'can_start' => false,
+                'reason' => 'trial_active',
+                'started_at' => $startedAt->toIso8601String(),
+                'ends_at' => $endsAt->toIso8601String(),
+                'days_left' => max(0, (int) ceil(now()->diffInHours($endsAt, false) / 24)),
+            ];
+        }
+
+        return [
+            'allowed' => false,
+            'trial' => false,
+            'can_start' => false,
+            'reason' => 'trial_expired',
+            'started_at' => $startedAt->toIso8601String(),
+            'ends_at' => $endsAt->toIso8601String(),
+            'days_left' => 0,
+        ];
+    }
+
+    public function startAnalyzerTrial(User $user): bool
+    {
+        if ($user->analyzer_trial_started_at !== null) {
+            return false;
+        }
+
+        if ((bool) config('plans.analyzer_trial_requires_verified_email', true) && ! $user->hasVerifiedEmail()) {
+            return false;
+        }
+
+        $user->forceFill(['analyzer_trial_started_at' => Carbon::now()])->save();
+
+        return true;
+    }
+
+    public function canAccessPrediction(Prediction $prediction, ?User $user): bool
+    {
+        $prediction->loadMissing('market');
+
+        return $prediction->market?->is_active === true
+            && $this->canAccessMarket((string) $prediction->market->code, $user);
+    }
+
+    /**
+     * @param  Collection<int, Prediction>  $predictions
+     * @return Collection<int, Prediction>
+     */
+    public function accessiblePredictions(Collection $predictions, ?User $user): Collection
+    {
+        return $predictions
+            ->filter(fn (Prediction $prediction): bool => $this->canAccessPrediction($prediction, $user))
+            ->values();
+    }
+
+    public function bestAccessiblePrediction(Fixture $fixture, ?User $user): ?Prediction
+    {
+        $fixture->loadMissing(['predictions.market', 'recommendedPredictions.market']);
+
+        $best = $fixture->bestPrediction();
+
+        if ($best && $this->canAccessPrediction($best, $user)) {
+            return $best;
+        }
+
+        $accessible = $this->accessiblePredictions($fixture->predictions, $user);
+
+        return $accessible->where('is_recommended', true)->sortByDesc('probability')->first()
+            ?? $accessible->sortByDesc('probability')->first();
     }
 }

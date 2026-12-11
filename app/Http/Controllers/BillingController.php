@@ -19,6 +19,10 @@ class BillingController extends Controller
 
     public function checkout(Request $request, Plan $plan): RedirectResponse
     {
+        if (! $plan->is_active) {
+            return redirect()->route('pricing')->with('error', 'That plan is no longer available.');
+        }
+
         if ($plan->isFree()) {
             return redirect()->route('pricing')->with('info', 'The Free plan is already available.');
         }
@@ -31,8 +35,8 @@ class BillingController extends Controller
             $checkout = $this->billing->start(
                 $request->user(),
                 $plan,
-                route('billing.callback'),
-                route('pricing'),
+                $this->publicUrl('billing.callback'),
+                $this->publicUrl('pricing'),
             );
         } catch (Throwable $exception) {
             report($exception);
@@ -41,6 +45,37 @@ class BillingController extends Controller
         }
 
         return redirect()->away($checkout->authorization_url);
+    }
+
+    /**
+     * Build gateway return URLs from APP_URL rather than the current request
+     * host, so a checkout opened through localhost still redirects to the
+     * public tunnel or production domain.
+     */
+    private function publicUrl(string $route): string
+    {
+        return rtrim((string) config('app.url'), '/').route($route, [], false);
+    }
+
+    public function cancelSubscription(Request $request): RedirectResponse
+    {
+        try {
+            $subscription = $this->billing->cancelAtPeriodEnd($request->user());
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return back()->with('error', 'Could not turn off auto-renew. Please try again or contact support.');
+        }
+
+        if (! $subscription) {
+            return back()->with('info', 'There is no active paid subscription to cancel.');
+        }
+
+        $endsAt = $subscription->ends_at?->format('d M Y H:i');
+
+        return back()->with('success', $endsAt
+            ? "Auto-renew is off. Your {$subscription->plan?->name} access continues until {$endsAt}."
+            : 'Auto-renew is off.');
     }
 
     public function callback(Request $request): RedirectResponse

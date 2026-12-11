@@ -10,6 +10,7 @@
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
         "minishlink/web-push": "^11.0",
+        "opcodesio/log-viewer": "^3.24",
         "predis/predis": "^3.8"
     },
     "require-dev": {

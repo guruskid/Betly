@@ -10,6 +10,7 @@ use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Models\TeamForm;
+use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\PredictionQualityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -18,7 +19,7 @@ use Illuminate\View\View;
 
 class PredictionController extends Controller
 {
-    public function index(Request $request, PredictionQualityService $qualityService): View
+    public function index(Request $request, PredictionQualityService $qualityService, PlanAccessService $access): View
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
@@ -73,18 +74,28 @@ class PredictionController extends Controller
         $this->applyFollowedPriority($query, $request);
 
         $fixtures = $query->orderBy('kickoff_at')->paginate(20)->withQueryString();
+        $user = $request->user();
+
+        $fixtures->getCollection()->each(function (Fixture $fixture) use ($access, $user): void {
+            $allRecommended = $fixture->recommendedPredictions;
+            $accessible = $access->accessiblePredictions($allRecommended, $user);
+            $fixture->setAttribute('has_premium_pick', $allRecommended->isNotEmpty() && $accessible->isEmpty());
+            $fixture->setRelation('recommendedPredictions', $accessible);
+        });
 
         return view('predictions.index', [
             'fixtures' => $fixtures,
             'qualityByFixture' => $qualityService->forFixtures($fixtures->getCollection()),
             'leagues' => League::active()->get(['id', 'name', 'country', 'logo_url']),
-            'markets' => PredictionMarket::active()->get(),
+            'markets' => PredictionMarket::active()
+                ->when(! $access->hasPremium($user), fn ($query) => $query->whereIn('code', config('plans.free_markets', [])))
+                ->get(),
             'filters' => $filters,
             'marketFilter' => $filters['market'] ?? null,
         ]);
     }
 
-    public function show(Fixture $fixture, PredictionQualityService $qualityService): View
+    public function show(Fixture $fixture, PredictionQualityService $qualityService, PlanAccessService $access): View
     {
         $fixture->load([
             'league',
@@ -94,13 +105,23 @@ class PredictionController extends Controller
             'predictions' => fn ($query) => $query->with('market', 'result')->orderByDesc('probability'),
         ]);
 
-        $predictionsByMarket = $fixture->predictions
+        $user = request()->user();
+        $fixture->loadMissing(['predictions.market', 'recommendedPredictions.market']);
+
+        $accessiblePredictions = $access->accessiblePredictions($fixture->predictions, $user);
+        $fixture->setRelation('predictions', $accessiblePredictions);
+        $fixture->setRelation(
+            'recommendedPredictions',
+            $access->accessiblePredictions($fixture->recommendedPredictions, $user),
+        );
+
+        $predictionsByMarket = $accessiblePredictions
             ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active)
             ->groupBy('prediction_market_id')
             ->sortBy(fn (Collection $group) => $group->first()->market->sort_order);
 
-        $bestPrediction = $fixture->bestPrediction();
-        $valuePredictions = $fixture->predictions
+        $bestPrediction = $access->bestAccessiblePrediction($fixture, $user);
+        $valuePredictions = $accessiblePredictions
             ->filter(fn (Prediction $prediction): bool => $prediction->value_edge !== null && (float) $prediction->value_edge > 0)
             ->sortByDesc('value_edge')
             ->take(3);

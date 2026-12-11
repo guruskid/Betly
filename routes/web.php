@@ -28,6 +28,7 @@ use App\Http\Controllers\Auth\TwoFactorChallengeController;
 use App\Http\Controllers\BetAnalyzerController;
 use App\Http\Controllers\BettingSlipController;
 use App\Http\Controllers\BillingController;
+use App\Http\Controllers\BillingWebhookController;
 use App\Http\Controllers\BookmakerController;
 use App\Http\Controllers\BuilderController;
 use App\Http\Controllers\DashboardController;
@@ -66,6 +67,13 @@ Route::post('/analyzer', [BetAnalyzerController::class, 'analyze'])->name('analy
 Route::get('/results', [ResultController::class, 'index'])->name('results.index');
 Route::get('/bookmakers', [BookmakerController::class, 'index'])->name('bookmakers.index');
 Route::get('/pricing', PricingController::class)->name('pricing');
+
+Route::post('/webhooks/paystack', [BillingWebhookController::class, 'paystack'])
+    ->middleware('throttle:300,1')
+    ->name('webhooks.paystack');
+Route::post('/webhooks/bachs', [BillingWebhookController::class, 'bachs'])
+    ->middleware('throttle:300,1')
+    ->name('webhooks.bachs');
 
 Route::view('/billing/mobile/success', 'billing.mobile-result', ['successful' => true])
     ->name('billing.mobile.success');
@@ -113,6 +121,7 @@ Route::middleware('auth')->group(function (): void {
 Route::middleware('auth')->group(function (): void {
     Route::post('/billing/checkout/{plan}', [BillingController::class, 'checkout'])->name('billing.checkout')->middleware('not-self-excluded');
     Route::get('/billing/callback', [BillingController::class, 'callback'])->name('billing.callback');
+    Route::post('/billing/subscription/cancel', [BillingController::class, 'cancelSubscription'])->name('billing.subscription.cancel');
 });
 
 Route::middleware(['auth', 'verified'])->group(function (): void {

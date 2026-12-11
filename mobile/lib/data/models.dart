@@ -22,6 +22,11 @@ String _text(Object? value, {String fallback = ''}) {
   return text == null || text.isEmpty ? fallback : text;
 }
 
+String? _optionalText(Object? value) {
+  final text = value?.toString().trim();
+  return text == null || text.isEmpty ? null : text;
+}
+
 double _number(Object? value, {double fallback = 0}) {
   if (value is num) {
     return value.toDouble();
@@ -44,6 +49,23 @@ bool _boolean(Object? value) {
     return value != 0;
   }
   return <String>{'true', '1', 'yes'}.contains(_text(value).toLowerCase());
+}
+
+bool? _optionalBoolean(Object? value) {
+  if (value == null) {
+    return null;
+  }
+  if (value is bool) {
+    return value;
+  }
+  if (value is num) {
+    return value != 0;
+  }
+  final text = _text(value);
+  if (text.isEmpty) {
+    return null;
+  }
+  return <String>{'true', '1', 'yes'}.contains(text.toLowerCase());
 }
 
 DateTime? _date(Object? value) {
@@ -216,7 +238,8 @@ class Team {
         fallback: '—',
       ),
       form: _text(form is List ? form.join(' ') : form),
-      logoUrl: _text(json['logo_url'] ?? json['logoUrl'] ?? json['crest']).isEmpty
+      logoUrl:
+          _text(json['logo_url'] ?? json['logoUrl'] ?? json['crest']).isEmpty
           ? null
           : _text(json['logo_url'] ?? json['logoUrl'] ?? json['crest']),
     );
@@ -745,6 +768,10 @@ class AppUser {
     this.timezone = 'Africa/Lagos',
     this.pro = false,
     this.planName = '',
+    this.autoRenew = false,
+    this.cancelAtPeriodEnd = false,
+    this.planEndsAt,
+    this.pushEnabled,
   });
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
@@ -760,6 +787,12 @@ class AppUser {
         json['pro'] ?? json['is_pro'] ?? profile['is_pro'] ?? plan['premium'],
       ),
       planName: _text(plan['name'] ?? json['plan_name']),
+      autoRenew: _boolean(plan['auto_renew'] ?? json['auto_renew']),
+      cancelAtPeriodEnd: _boolean(
+        plan['cancel_at_period_end'] ?? json['cancel_at_period_end'],
+      ),
+      planEndsAt: _optionalText(plan['ends_at'] ?? json['plan_ends_at']),
+      pushEnabled: _optionalBoolean(json['push_enabled']),
     );
   }
 
@@ -770,6 +803,10 @@ class AppUser {
   final String timezone;
   final bool pro;
   final String planName;
+  final bool autoRenew;
+  final bool cancelAtPeriodEnd;
+  final String? planEndsAt;
+  final bool? pushEnabled;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
@@ -779,6 +816,10 @@ class AppUser {
     'timezone': timezone,
     'is_pro': pro,
     'plan_name': planName,
+    'auto_renew': autoRenew,
+    'cancel_at_period_end': cancelAtPeriodEnd,
+    'plan_ends_at': planEndsAt,
+    'push_enabled': pushEnabled,
   };
 }
 
@@ -1001,9 +1042,7 @@ class SlipAnalysis {
     final rawSuggestions = json['suggestions'];
     final suggestions = rawSuggestions is List
         ? rawSuggestions.whereType<Map>().map((raw) {
-            final suggestion = raw.map(
-              (key, value) => MapEntry('$key', value),
-            );
+            final suggestion = raw.map((key, value) => MapEntry('$key', value));
             return LegSuggestion.fromJson(suggestion);
           }).toList()
         : const <LegSuggestion>[];
@@ -1096,9 +1135,7 @@ class CheckoutResult {
       pending: _boolean(json['pending']),
       status: _text(json['status']),
       message: _text(json['message'], fallback: 'Payment status unknown.'),
-      user: rawUser is Map
-          ? AppUser.fromJson(_jsonMap(rawUser))
-          : null,
+      user: rawUser is Map ? AppUser.fromJson(_jsonMap(rawUser)) : null,
     );
   }
 }
@@ -1142,9 +1179,8 @@ class Plan {
 
   bool get isFree => price <= 0;
 
-  String get priceLabel => isFree
-      ? 'Free'
-      : '$currency ${_numberFormat(price)} / $period';
+  String get priceLabel =>
+      isFree ? 'Free' : '$currency ${_numberFormat(price)} / $period';
 
   static String _numberFormat(double value) {
     final rounded = value.round().toString();

@@ -99,7 +99,7 @@ void main() {
       final requests = <http.BaseRequest>[];
       final client = MockClient((request) async {
         requests.add(request);
-        if (request.url.path.endsWith('/me/notifications')) {
+        if (request.url.path.endsWith('/notifications')) {
           return http.Response(
             jsonEncode(<String, Object?>{'data': <Object?>[]}),
             200,
@@ -207,11 +207,13 @@ void main() {
       final paths = <String>[];
       final client = MockClient((request) async {
         paths.add('${request.method} ${request.url.path}');
-        if (request.url.path.endsWith('/me/saved-predictions')) {
+        if (request.method == 'GET' &&
+            request.url.path.endsWith('/saved-predictions') &&
+            !request.url.path.endsWith('/me/saved-predictions')) {
           return http.Response(jsonEncode(<String, Object?>{}), 404);
         }
         if (request.method == 'GET' &&
-            request.url.path.endsWith('/saved-predictions')) {
+            request.url.path.endsWith('/me/saved-predictions')) {
           return http.Response(
             jsonEncode(<String, Object?>{
               'data': <Object?>[
@@ -227,7 +229,7 @@ void main() {
         if (request.method == 'DELETE') {
           return http.Response(
             jsonEncode(<String, Object?>{}),
-            request.url.path.contains('/me/') ? 404 : 200,
+            request.url.path.endsWith('/me/saved-predictions/99') ? 200 : 404,
           );
         }
         return http.Response(jsonEncode(<String, Object?>{}), 200);
@@ -238,10 +240,10 @@ void main() {
 
       expect(await repository.fetchSavedPredictionIds(), <String>['99']);
       await repository.removeSavedPrediction('99');
-      expect(paths, contains('GET /mobile/me/saved-predictions'));
       expect(paths, contains('GET /mobile/saved-predictions'));
-      expect(paths, contains('DELETE /mobile/me/saved-predictions/99'));
+      expect(paths, contains('GET /mobile/me/saved-predictions'));
       expect(paths, contains('DELETE /mobile/saved-predictions/99'));
+      expect(paths, contains('DELETE /mobile/me/saved-predictions/99'));
     },
   );
 }

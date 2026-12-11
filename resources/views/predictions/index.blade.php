@@ -113,6 +113,9 @@
                                     <p class="truncate text-[11px] font-medium text-slate-300">{{ $pick->outcome_label }}</p>
                                     <p class="truncate text-[9px] text-slate-500">{{ $pick->market->name }}</p>
                                     @include('partials.prediction-quality', ['quality' => $qualityByFixture[$fixture->id], 'compact' => true])
+                                @elseif ($fixture->has_premium_pick ?? false)
+                                    <p class="text-[10px] font-semibold text-[#1d7047]">Premium pick available</p>
+                                    <p class="text-[9px] text-slate-500">Unlock Pro to see the model's call.</p>
                                 @else
                                     <p class="text-[10px] text-slate-500">Analysis pending</p>
                                 @endif
@@ -145,6 +148,10 @@
                                             </button>
                                         </form>
                                     @endif
+                                @elseif (($fixture->has_premium_pick ?? false) && $fixture->isPredictionOpen())
+                                    <a href="{{ route('pricing') }}" class="inline-flex items-center gap-1 rounded-md border border-[#d9ded7] bg-[#f7f7f2] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047]" title="Unlock this market">
+                                        <i data-lucide="lock" class="h-2.5 w-2.5"></i> Pro
+                                    </a>
                                 @endif
                             </div>
                         </div>

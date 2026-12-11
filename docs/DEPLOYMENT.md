@@ -330,12 +330,20 @@ PAYSTACK_PUBLIC_KEY=REPLACE_PAYSTACK_PUBLIC_KEY
 PAYSTACK_SECRET_KEY=REPLACE_PAYSTACK_SECRET_KEY
 PAYSTACK_BASE_URL=https://api.paystack.co
 BACHS_SECRET_KEY=REPLACE_BACHS_SECRET_KEY
+BACHS_WEBHOOK_SECRET=REPLACE_BACHS_WEBHOOK_SIGNING_SECRET
+BACHS_SANDBOX_EMAIL=sandbox@your-domain.com
 BACHS_BASE_URL=https://api.bachs.io
 
 # Browser push notifications — generate with betly:generate-vapid-keys
 VAPID_SUBJECT=mailto:support@betly.example.com
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
+
+# Native mobile push (Firebase Cloud Messaging HTTP v1)
+FIREBASE_PROJECT_ID=REPLACE_FIREBASE_PROJECT_ID
+FIREBASE_CREDENTIALS_PATH=/var/www/betly/storage/app/firebase/service-account.json
+FIREBASE_CREDENTIALS_JSON=
+FIREBASE_TIMEOUT=10
 
 # Admin account used by the seeder
 ADMIN_NAME="Betly Administrator"
@@ -365,6 +373,20 @@ sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan betly:generate-vapid
 ```
 
 Copy the printed public/private keys into `.env`, then clear config.
+
+Download the Firebase service account JSON from **Firebase → Project settings → Service accounts** and store it outside the web root:
+
+```bash
+sudo mkdir -p /var/www/betly/storage/app/firebase
+sudo chown betly:www-data /var/www/betly/storage/app/firebase
+sudo chmod 750 /var/www/betly/storage/app/firebase
+sudo -u betly -H bash -lc 'cat > /var/www/betly/storage/app/firebase/service-account.json' <<'JSON'
+{ ...downloaded service account JSON... }
+JSON
+sudo chmod 600 /var/www/betly/storage/app/firebase/service-account.json
+```
+
+Alternatively put the whole JSON (base64 encoded) in `FIREBASE_CREDENTIALS_JSON` and leave `FIREBASE_CREDENTIALS_PATH` empty.
 
 ### Migrate and seed
 
@@ -660,12 +682,15 @@ The scheduler runs:
 - Full fixture sync hourly
 - Predictions every 30 minutes
 - Settlement every 10 minutes
+- Settlement data repair every 10 minutes (ESPN/SportAPI half-time and match stats)
 - Market odds every 30 minutes
 - SportAPI lineups every 30 minutes and statistics every 3 hours
 - Daily historical lineup backfill at 04:15
 - **Daily model training at 04:30**
 - **Weekly walk-forward backtest every Monday at 05:00**
 - Daily log pruning and reliability reconciliation
+- Pending payment reconciliation every 10 minutes
+- Payment plan sync daily at 02:45
 
 Add one cron entry for the `betly` user:
 
@@ -686,6 +711,53 @@ sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan schedule:list'
 ```
 
 You should see `ai-model-training` and `ai-model-backtest` in the list.
+
+---
+
+## 11.1 Payment webhooks and native push
+
+### Payment webhooks
+
+The app exposes two unauthenticated, signature-verified endpoints:
+
+| Gateway | URL | Verification |
+| --- | --- | --- |
+| Paystack | `https://betly.example.com/webhooks/paystack` | `x-paystack-signature` = HMAC-SHA512 of the raw body using `PAYSTACK_SECRET_KEY` |
+| Bachs | `https://betly.example.com/webhooks/bachs` | Optional `X-Bachs-Signature-V2` HMAC-SHA256 when a webhook secret is set; state is always re-fetched from the Bachs API |
+
+Register both URLs in each provider dashboard and subscribe Paystack to `charge.success`, `subscription.create`, `subscription.not_renew`, `subscription.disable` and `invoice.payment_failed`. Subscribe Bachs to `checkout.completed`, `checkout.expired`, `collection.succeeded`, `collection.failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`.
+
+A webhook never trusts its payload as proof of payment: it only triggers a server-side `verify()` call against the gateway API, checks the amount and currency, and then activates the plan once. Deliveries are idempotent and retried by the provider. `betly:reconcile-payments` re-checks pending checkouts every 10 minutes in case both the callback and webhook are missed.
+
+When you create the Bachs webhook endpoint, copy its signing secret into `BACHS_WEBHOOK_SECRET`. Betly then verifies `X-Bachs-Signature-V2` (`HMAC-SHA256` of `"{timestamp}.{raw_body}"`) and rejects stale or invalid deliveries. Even with signature verification on, the payload is only a trigger: the checkout, subscription and invoice state is re-fetched from the authenticated Bachs API before access changes. If no signing secret is configured, the endpoint still works by treating the payload as a trigger and relying on that API re-fetch. Sandbox keys beginning with `sk_sandbox_` automatically use `https://sandbox-api.bachs.io` unless `BACHS_BASE_URL` is set explicitly.
+
+Bachs rejects reserved email domains such as `.test` and `example.com`. For sandbox testing with the demo accounts, set `BACHS_SANDBOX_EMAIL` to a real inbox you control; Bachs checkout uses it instead of `demo@betly.test`. Live keys still require the member's real email.
+
+Bachs also rejects loopback and private success/cancel URLs. The app omits them automatically when `APP_URL` is local or private, so local sandbox checkouts still work and are confirmed by the webhook or `betly:reconcile-payments` after the customer closes the hosted page. To get an automatic redirect back during local testing, expose the app through a public HTTPS tunnel and set `APP_URL` to that public URL before starting checkout.
+
+### Recurring billing
+
+Create provider-side recurring prices once:
+
+```bash
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan betly:sync-payment-plans'
+```
+
+This creates a Paystack plan for every active weekly/monthly/yearly plan and stores its code in the plan. Bachs products are created only for USD plans because Bachs recurring billing is USD-only. The daily scheduler keeps the mapping up to date.
+
+Paid checkouts then start a provider subscription automatically. Renewals extend the local subscription from signed `charge.success` / `invoice.paid` events, and each renewal is recorded as a completed `payment_checkouts` row for audit. Failed renewals keep access until the current `ends_at` while the provider retries; unpaid/cancelled events revoke it. Users can turn off auto-renew from the Pricing page or the mobile Plans screen. Paystack is disabled through its API and Bachs is cancelled at period end, so no further card charges are attempted.
+
+### Firebase Cloud Messaging
+
+Native push uses FCM HTTP v1 directly, without an extra backend SDK. Set `FIREBASE_PROJECT_ID` and either `FIREBASE_CREDENTIALS_PATH` or `FIREBASE_CREDENTIALS_JSON`, then run:
+
+```bash
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan config:clear'
+```
+
+The mobile app registers its FCM token with `POST /api/v1/mobile/devices` after login and removes it with `POST /api/v1/mobile/devices/unregister` on sign-out. Registration requires the `Authorization: Bearer` mobile token. A token is moved to the latest account that signs in on that device, so pushes cannot leak between accounts. Invalid or unregistered tokens are deleted automatically.
+
+The Flutter build still needs `google-services.json` (Android) and `GoogleService-Info.plist` / an APNs key (iOS) from the Firebase project. Those files must not be committed to the repository. In Xcode, enable the Push Notifications capability and the Remote notifications background mode; in Firebase, upload the APNs key for the iOS app.
 
 ---
 
@@ -772,6 +844,26 @@ It never changes the production model. It stores the aggregate in `ai.last_backt
 sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan schedule:list'
 grep -i "AI model trained" /var/www/betly/storage/logs/laravel.log
 curl -s http://127.0.0.1:8100/model
+```
+
+### Automatic settlement repair
+
+Finished matches can arrive without a half-time score or without corner/card
+statistics. The scheduler runs:
+
+```bash
+php artisan betly:repair-settlements --days=14 --limit=100
+```
+
+every 10 minutes. It enriches missing data from ESPN's public match summaries
+and SportAPI's fixture detail, then re-settles void predictions. Repaired rows
+keep their live/backtest classification and do not send duplicate notifications.
+
+Run it manually after a data import or when a bookmaker/provider result looks
+incomplete:
+
+```bash
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan betly:repair-settlements --days=14 --limit=200'
 ```
 
 If training fails:
@@ -1046,7 +1138,12 @@ tail -f /var/log/betly/worker.log
 - [ ] `betly:backtest-ai` succeeds and results are visible in the admin AI page
 - [ ] Live fixtures, predictions, odds, lineups and statistics are present
 - [ ] Payment checkout succeeds with the configured gateway
+- [ ] Paystack and Bachs webhook endpoints are registered and return `200`
+- [ ] `betly:reconcile-payments` runs without errors
+- [ ] `betly:sync-payment-plans` created Paystack/Bachs recurring prices
+- [ ] Subscription renewal and cancellation events are enabled on both gateways
 - [ ] Push notifications have VAPID keys
+- [ ] `FIREBASE_PROJECT_ID` and service account credentials are set for native push
 - [ ] Queue workers and AI engine restart automatically after `sudo reboot`
 - [ ] Backups run and restore has been tested
 - [ ] SportAPI requests stay below the plan limit

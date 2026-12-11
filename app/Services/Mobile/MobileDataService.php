@@ -113,7 +113,7 @@ class MobileDataService
      * @param  array<int, array<string, mixed>>  $rows
      * @return array<int, array<string, mixed>>
      */
-    public function analyzerSuggestions(array $rows, ?User $user): array
+    public function analyzerSuggestions(array $rows, ?User $user, bool $fullAccess = false): array
     {
         $fixtureIds = collect($rows)
             ->pluck('fixture_id')
@@ -164,7 +164,7 @@ class MobileDataService
             /** @var Prediction $best */
             $best = $group->sortByDesc(fn (Prediction $prediction): float => (float) $prediction->probability)->first();
 
-            if (! $this->canAccess($best, $user) || ! $best->fixture) {
+            if (! $best->fixture || (! $fullAccess && ! $this->canAccess($best, $user))) {
                 continue;
             }
 
@@ -240,13 +240,16 @@ class MobileDataService
         $query = PredictionHistory::query()
             ->with('prediction.market')
             ->where('is_backtest', false)
+            ->whereIn('status', ['won', 'lost', 'void'])
             ->latest('kickoff_at')
-            ->limit(max(1, min($limit, 200)));
+            ->limit(max(1, min($limit, 1000)));
 
         if (! $this->access->hasPremium($user)) {
             $freeMarkets = config('plans.free_markets', []);
-            $query->where(function ($query) use ($freeMarkets): void {
+            $freeMarketNames = config('plans.free_market_names', []);
+            $query->where(function ($query) use ($freeMarkets, $freeMarketNames): void {
                 $query->whereIn('snapshot->market_code', $freeMarkets)
+                    ->orWhereIn('market_name', $freeMarketNames)
                     ->orWhereHas(
                         'prediction.market',
                         fn ($market) => $market->whereIn('code', $freeMarkets),
@@ -406,8 +409,14 @@ class MobileDataService
         $marketCode = data_get($history->snapshot, 'market_code')
             ?? $history->prediction?->market?->code;
 
-        return is_string($marketCode)
-            && $marketCode !== ''
-            && $this->access->canAccessMarket($marketCode, $user);
+        if (is_string($marketCode) && $marketCode !== '') {
+            return $this->access->canAccessMarket($marketCode, $user);
+        }
+
+        if (in_array((string) $history->market_name, config('plans.free_market_names', []), true)) {
+            return true;
+        }
+
+        return $this->access->hasPremium($user);
     }
 }

@@ -14,6 +14,8 @@
             <div><label class="label">Currency</label><input name="currency" value="{{ old('currency',$plan->currency ?? 'NGN') }}" class="input"></div>
             <div><label class="label">Period</label><select name="billing_period" class="select"><option value="forever" @selected($period==='forever')>Forever</option><option value="weekly" @selected($period==='weekly')>Weekly</option><option value="monthly" @selected($period==='monthly')>Monthly</option><option value="yearly" @selected($period==='yearly')>Yearly</option></select></div>
             <div><label class="label">Sort order</label><input name="sort_order" type="number" value="{{ old('sort_order',$plan->sort_order ?? 0) }}" class="input"></div>
+            <div><label class="label">Paystack plan code</label><input name="paystack_plan_code" value="{{ old('paystack_plan_code',$plan->gatewayPriceId('paystack')) }}" placeholder="PLN_..." class="input font-mono text-xs"></div>
+            <div><label class="label">Bachs product ID (USD only)</label><input name="bachs_product_id" value="{{ old('bachs_product_id',$plan->gatewayPriceId('bachs')) }}" placeholder="prod_..." class="input font-mono text-xs"></div>
             <div><label class="label">Max slip selections</label><input name="max_builder_selections" type="number" min="1" max="20" value="{{ old('max_builder_selections',$features['max_builder_selections'] ?? 3) }}" class="input"></div>
             <div class="sm:col-span-2 flex flex-wrap gap-4 border-t border-[#e8ece7] pt-3">
                 @foreach(['advanced_markets'=>'All markets','value_bets'=>'Value indicators','full_history'=>'Full history','is_active'=>'Active','is_default'=>'Default plan'] as $key=>$label)

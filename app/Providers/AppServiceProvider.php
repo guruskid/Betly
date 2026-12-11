@@ -80,10 +80,20 @@ class AppServiceProvider extends ServiceProvider
             baseUrl: (string) config('plans.paystack.base_url'),
         ));
 
-        $this->app->singleton(BachsGateway::class, fn (): BachsGateway => new BachsGateway(
-            secretKey: config('plans.bachs.secret_key'),
-            baseUrl: (string) config('plans.bachs.base_url'),
-        ));
+        $this->app->singleton(BachsGateway::class, function (): BachsGateway {
+            $secretKey = config('plans.bachs.secret_key');
+            $baseUrl = (string) config('plans.bachs.base_url');
+
+            if (is_string($secretKey) && str_starts_with($secretKey, 'sk_sandbox_') && $baseUrl === 'https://api.bachs.io') {
+                $baseUrl = 'https://sandbox-api.bachs.io';
+            }
+
+            return new BachsGateway(
+                secretKey: $secretKey,
+                baseUrl: $baseUrl,
+                sandboxEmail: config('plans.bachs.sandbox_email'),
+            );
+        });
 
         $this->app->singleton(PaymentGatewayManager::class, fn (): PaymentGatewayManager => new PaymentGatewayManager([
             $this->app->make(PaystackService::class),

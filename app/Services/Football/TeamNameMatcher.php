@@ -33,6 +33,12 @@ final class TeamNameMatcher
         'mgladbach' => 'borussia monchengladbach',
         'hamburg' => 'hamburger',
         'schalke' => 'schalke 04',
+        'stade rennais' => 'rennes',
+        'stade rennais fc' => 'rennes',
+        'celta vigo' => 'celta',
+        'az alkmaar' => 'az',
+        'sk sturm graz' => 'sturm graz',
+        'tsg 1899 hoffenheim' => 'hoffenheim',
     ];
 
     public static function matches(string $feed, string $ours): bool

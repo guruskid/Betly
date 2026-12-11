@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Mobile;
 
 use App\Http\Controllers\Controller;
+use App\Services\Billing\PlanAccessService;
 use App\Services\Bookmakers\BookingCodeResolver;
 use App\Services\Bookmakers\PredictionMatcher;
 use App\Services\Mobile\MobileDataService;
@@ -17,7 +18,33 @@ class AnalyzerController extends Controller
         BookingCodeResolver $resolver,
         PredictionMatcher $matcher,
         MobileDataService $mobile,
+        PlanAccessService $access,
     ): JsonResponse {
+        $user = $request->user();
+        $analyzerAccess = $access->analyzerAccess($user);
+
+        if (! $analyzerAccess['allowed'] && $analyzerAccess['can_start'] && $user) {
+            $access->startAnalyzerTrial($user);
+            $user->refresh();
+            $analyzerAccess = $access->analyzerAccess($user);
+        }
+
+        if (! $analyzerAccess['allowed']) {
+            $message = match ($analyzerAccess['reason']) {
+                'verify_email' => 'Verify your email address to start the 3-day Analyzer trial.',
+                'trial_expired' => 'Your 3-day Analyzer trial has ended. Upgrade to Pro to keep analysing codes.',
+                'sign_in' => 'Sign in to start your 3-day Analyzer trial.',
+                default => 'The Analyzer is available on Pro.',
+            };
+
+            return response()->json([
+                'message' => $message,
+                'error' => 'analyzer_trial_required',
+                'reason' => $analyzerAccess['reason'],
+                'upgrade_url' => $analyzerAccess['reason'] === 'trial_expired' ? route('pricing') : null,
+            ], $analyzerAccess['reason'] === 'sign_in' ? 401 : 403);
+        }
+
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:120'],
             'bookmaker' => [
@@ -41,11 +68,9 @@ class AnalyzerController extends Controller
             ], 422);
         }
 
-        $legs = collect($resolved['selections'])->map(function (array $selection) use ($matcher, $mobile, $request): array {
+        $legs = collect($resolved['selections'])->map(function (array $selection) use ($matcher): array {
             $prediction = $matcher->match($selection);
-            $accessiblePrediction = $prediction && $mobile->canAccess($prediction, $request->user())
-                ? $prediction
-                : null;
+            $accessiblePrediction = $prediction;
 
             return [
                 'fixture' => trim(($selection['home'] ?? '').' vs '.($selection['away'] ?? '')),
@@ -87,7 +112,7 @@ class AnalyzerController extends Controller
                     ? 'model'
                     : 'model_partial',
                 'analysis_available' => $legs->contains('analysis_available', true),
-                'suggestions' => $mobile->analyzerSuggestions($legs->all(), $request->user()),
+                'suggestions' => $mobile->analyzerSuggestions($legs->all(), $user, true),
             ],
         ]);
     }

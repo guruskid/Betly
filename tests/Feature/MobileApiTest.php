@@ -120,6 +120,37 @@ class MobileApiTest extends TestCase
             ->assertJsonMissing(['outcome_label' => '2-1']);
     }
 
+    public function test_mobile_history_returns_settled_records_only(): void
+    {
+        $this->seed();
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->subDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        foreach ([['won', 'Settled Home Win'], ['pending', 'Pending Home Win']] as [$status, $outcome]) {
+            PredictionHistory::create([
+                'fixture_id' => $fixture->id,
+                'league_id' => $fixture->league_id,
+                'fixture_label' => $outcome,
+                'league_name' => $fixture->league->name,
+                'market_name' => $market->name,
+                'market_category' => $market->category,
+                'outcome_label' => $outcome,
+                'probability' => 60,
+                'confidence' => 'medium',
+                'status' => $status,
+                'kickoff_at' => $fixture->kickoff_at,
+                'settled_at' => $status === 'won' ? now() : null,
+                'snapshot' => ['market_code' => $market->code],
+            ]);
+        }
+
+        $this->getJson('/api/v1/mobile/history')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.outcome_label', 'Settled Home Win')
+            ->assertJsonPath('data.0.status', 'won');
+    }
+
     public function test_bearer_login_profile_and_logout_are_secure(): void
     {
         $user = User::factory()->create([
@@ -376,15 +407,23 @@ class MobileApiTest extends TestCase
 
     public function test_analyzer_reports_unsupported_codes_without_fabricating_data(): void
     {
-        $this->postJson('/api/v1/mobile/analyzer', ['code' => 'UNKNOWN-CODE'])
+        $user = User::factory()->create([
+            'email_verified_at' => now(),
+            'analyzer_trial_started_at' => now(),
+        ]);
+        $token = $this->tokenFor($user);
+
+        $this->withToken($token)
+            ->postJson('/api/v1/mobile/analyzer', ['code' => 'UNKNOWN-CODE'])
             ->assertUnprocessable()
             ->assertJsonPath('error', 'analyzer_not_configured_or_unsupported')
             ->assertJsonMissingPath('data.legs');
 
-        $this->postJson('/api/v1/mobile/analyzer', [
-            'code' => 'UNKNOWN-CODE',
-            'bookmaker' => 'not-configured',
-        ])->assertUnprocessable()
+        $this->withToken($token)
+            ->postJson('/api/v1/mobile/analyzer', [
+                'code' => 'UNKNOWN-CODE',
+                'bookmaker' => 'not-configured',
+            ])->assertUnprocessable()
             ->assertJsonValidationErrors('bookmaker');
     }
 

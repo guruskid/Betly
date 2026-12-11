@@ -10,6 +10,7 @@ use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -19,6 +20,13 @@ class BetAnalyzerTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->create(['email_verified_at' => now()]));
+    }
+
     public function test_analyzer_page_is_code_first(): void
     {
         $this->get('/analyzer')
@@ -26,6 +34,39 @@ class BetAnalyzerTest extends TestCase
             ->assertSee('Check a code. See every leg.')
             ->assertSee('Booking code')
             ->assertDontSee('Add leg');
+    }
+
+    public function test_first_analyzer_use_starts_the_three_day_trial(): void
+    {
+        $user = User::factory()->create(['email_verified_at' => now()]);
+        $this->actingAs($user);
+
+        $this->post('/analyzer', ['code' => 'TRIAL1'])
+            ->assertOk();
+
+        $this->assertNotNull($user->fresh()->analyzer_trial_started_at);
+    }
+
+    public function test_expired_analyzer_trial_blocks_analysis(): void
+    {
+        $user = User::factory()->create([
+            'email_verified_at' => now(),
+            'analyzer_trial_started_at' => now()->subDays(4),
+        ]);
+        $this->actingAs($user);
+
+        $this->post('/analyzer', ['code' => 'EXPIRED1'])
+            ->assertOk()
+            ->assertSee('trial has ended')
+            ->assertDontSee('Could not fetch this code');
+    }
+
+    public function test_guest_must_sign_in_before_starting_an_analyzer_trial(): void
+    {
+        $this->app['auth']->logout();
+
+        $this->post('/analyzer', ['code' => 'GUEST1'])
+            ->assertRedirect(route('login'));
     }
 
     public function test_analyzer_resolves_a_betly_slip_code_and_scores_every_leg(): void
@@ -585,10 +626,19 @@ class BetAnalyzerTest extends TestCase
             ]),
         ]);
 
-        $response = $this->postJson('/api/v1/mobile/analyzer', [
-            'code' => 'PICK1',
-            'bookmaker' => $bookmaker->slug,
+        $user = User::factory()->create(['email_verified_at' => now()]);
+        $plainToken = 'predit_'.Str::random(40);
+        $user->mobileAccessTokens()->create([
+            'token_hash' => hash('sha256', $plainToken),
+            'name' => 'Test device',
+            'expires_at' => now()->addDay(),
         ]);
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$plainToken)
+            ->postJson('/api/v1/mobile/analyzer', [
+                'code' => 'PICK1',
+                'bookmaker' => $bookmaker->slug,
+            ]);
 
         $response
             ->assertOk()

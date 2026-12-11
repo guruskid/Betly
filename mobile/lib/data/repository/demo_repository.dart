@@ -68,6 +68,15 @@ class DemoAppRepository implements AppRepository {
   Future<void> logout() async {}
 
   @override
+  Future<void> registerPushToken(
+    String token, {
+    String platform = 'android',
+  }) async {}
+
+  @override
+  Future<void> unregisterPushToken(String token) async {}
+
+  @override
   Future<AppUser?> currentUser() async => const AppUser(
     id: 'demo',
     name: 'Ada Okonkwo',
@@ -183,8 +192,12 @@ class DemoAppRepository implements AppRepository {
 
   @override
   Future<CheckoutResult> verifyCheckout(String reference) {
-    throw const AppException(
-      'Connect the Betly API to verify a payment.',
-    );
+    throw const AppException('Connect the Betly API to verify a payment.');
   }
+
+  @override
+  Future<AppUser?> cancelSubscription() async => null;
+
+  @override
+  Future<void> setPushNotifications(bool enabled) async {}
 }

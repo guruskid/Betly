@@ -11,6 +11,31 @@
             <p class="mt-2 max-w-xl text-[12px] leading-relaxed text-[#aec7b8]">Three core markets are free to explore. Pro unlocks the full market board, advanced scorelines and value indicators.</p>
         </div>
 
+        @if ($subscription)
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dce7dd] bg-[#edf4ee] px-4 py-3">
+                <div>
+                    <p class="text-[9px] font-bold uppercase tracking-[0.08em] text-[#1d7047]">Your subscription</p>
+                    <p class="mt-1 text-[11px] text-slate-600">
+                        {{ $subscription->plan?->name }}
+                        @if ($subscription->ends_at)
+                            · {{ $subscription->cancel_at_period_end ? 'access ends' : 'renews' }} {{ $subscription->ends_at->format('d M Y H:i') }}
+                        @endif
+                    </p>
+                    @if ($subscription->auto_renew && ! $subscription->cancel_at_period_end)
+                        <p class="mt-1 text-[10px] text-slate-500">Auto-renew is on. Cancel any time before the renewal date.</p>
+                    @elseif ($subscription->cancel_at_period_end)
+                        <p class="mt-1 text-[10px] text-slate-500">Auto-renew is off. You keep access until the date above.</p>
+                    @endif
+                </div>
+                @if ($subscription->auto_renew && ! $subscription->cancel_at_period_end)
+                    <form method="POST" action="{{ route('billing.subscription.cancel') }}">
+                        @csrf
+                        <button class="btn-secondary btn-sm">Turn off auto-renew</button>
+                    </form>
+                @endif
+            </div>
+        @endif
+
         <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             @foreach ($plans as $plan)
                 @php $current = $currentPlan?->id === $plan->id; @endphp

@@ -4,12 +4,13 @@ namespace App\Services\Billing;
 
 use App\Models\PaymentCheckout;
 use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
-class PaystackService implements PaymentGateway
+class PaystackService implements PaymentGateway, SubscriptionCancellationGateway
 {
     public function __construct(
         private readonly ?string $secretKey = null,
@@ -39,7 +40,7 @@ class PaystackService implements PaymentGateway
 
         $amount = $this->minorUnits((string) $plan->price);
 
-        $response = $this->client()->post('/transaction/initialize', [
+        $payload = [
             'email' => $user->email,
             'amount' => $amount,
             'currency' => $plan->currency,
@@ -51,7 +52,13 @@ class PaystackService implements PaymentGateway
                 'plan' => $plan->slug,
                 'cancel_url' => $cancelUrl,
             ],
-        ]);
+        ];
+
+        if ($plan->gatewayPriceId($this->name()) !== null) {
+            $payload['plan'] = $plan->gatewayPriceId($this->name());
+        }
+
+        $response = $this->client()->post('/transaction/initialize', $payload);
 
         if (! $response->successful() || ! $response->json('status')) {
             throw new RuntimeException($response->json('message') ?? 'Could not start the Paystack payment.');
@@ -106,8 +113,87 @@ class PaystackService implements PaymentGateway
                 'gateway' => $this->name(),
                 'reference' => (string) ($data['reference'] ?? $checkout->reference),
                 'channel' => $data['channel'] ?? null,
+                'provider_subscription_id' => data_get($data, 'subscription.subscription_code')
+                    ?? data_get($data, 'subscription_code'),
+                'gateway_customer_id' => data_get($data, 'customer.customer_code')
+                    ?? (string) data_get($data, 'customer.id'),
+                'plan_code' => data_get($data, 'plan.plan_code'),
+                'current_period_end' => data_get($data, 'subscription.next_payment_date')
+                    ?? data_get($data, 'plan.next_payment_date'),
+                'auto_renew' => filled(data_get($data, 'plan.plan_code')),
             ],
         );
+    }
+
+    public function cancelSubscription(Subscription $subscription): void
+    {
+        if (! $this->isConfigured()) {
+            throw new RuntimeException('Paystack is not configured yet.');
+        }
+
+        $code = (string) $subscription->provider_subscription_id;
+
+        if ($code === '') {
+            return;
+        }
+
+        $token = (string) data_get($subscription->meta, 'email_token', '');
+
+        if ($token === '') {
+            $lookup = $this->client()->get('/subscription/'.rawurlencode($code));
+
+            if (! $lookup->successful() || ! $lookup->json('status')) {
+                throw new RuntimeException($lookup->json('message') ?? 'Could not load the Paystack subscription.');
+            }
+
+            $token = (string) $lookup->json('data.email_token');
+        }
+
+        if ($token === '') {
+            throw new RuntimeException('Paystack did not return an email token for this subscription.');
+        }
+
+        $response = $this->client()->post('/subscription/disable', [
+            'code' => $code,
+            'token' => $token,
+        ]);
+
+        if (! $response->successful() || ! $response->json('status')) {
+            throw new RuntimeException($response->json('message') ?? 'Paystack could not cancel the subscription.');
+        }
+    }
+
+    public function createPlan(Plan $plan): string
+    {
+        if (! $this->isConfigured()) {
+            throw new RuntimeException('Paystack is not configured yet.');
+        }
+
+        $interval = match ($plan->billing_period) {
+            'weekly' => 'weekly',
+            'yearly' => 'annually',
+            default => 'monthly',
+        };
+
+        $response = $this->client()->post('/plan', [
+            'name' => $plan->name,
+            'interval' => $interval,
+            'amount' => $this->minorUnits((string) $plan->price),
+            'currency' => $plan->currency,
+            'description' => $plan->description,
+        ]);
+
+        if (! $response->successful() || ! $response->json('status')) {
+            throw new RuntimeException($response->json('message') ?? 'Paystack could not create the plan.');
+        }
+
+        $code = (string) $response->json('data.plan_code');
+
+        if ($code === '') {
+            throw new RuntimeException('Paystack did not return a plan code.');
+        }
+
+        return $code;
     }
 
     private function client(): PendingRequest

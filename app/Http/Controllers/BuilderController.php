@@ -33,6 +33,10 @@ class BuilderController extends Controller
             'confidence' => ['nullable', 'in:high,medium,low'],
         ]);
 
+        $user = $request->user();
+        $selections = $selections
+            ->filter(fn (Prediction $prediction): bool => $this->access->canAccessPrediction($prediction, $user))
+            ->values();
         $selectedFixtureIds = $selections->pluck('fixture_id')->all();
 
         $fixtures = Fixture::query()
@@ -56,12 +60,15 @@ class BuilderController extends Controller
             ->get();
 
         $available = $fixtures
-            ->map(function (Fixture $fixture) use ($filters): ?Prediction {
+            ->map(function (Fixture $fixture) use ($filters, $user): ?Prediction {
                 if (! empty($filters['market'])) {
-                    return $fixture->recommendedPredictions->first(fn (Prediction $prediction): bool => $prediction->market?->code === $filters['market']);
+                    return $fixture->recommendedPredictions->first(
+                        fn (Prediction $prediction): bool => $prediction->market?->code === $filters['market']
+                            && $this->access->canAccessPrediction($prediction, $user),
+                    );
                 }
 
-                return $fixture->bestPrediction();
+                return $this->access->bestAccessiblePrediction($fixture, $user);
             })
             ->filter()
             ->when($filters['confidence'] ?? null, fn ($predictions, $confidence) => $predictions->filter(fn (Prediction $prediction): bool => $prediction->confidence->value === $confidence))
@@ -74,7 +81,9 @@ class BuilderController extends Controller
             'available' => $available,
             'bookmakers' => BookmakerIntegration::where('is_enabled', true)->get(),
             'leagues' => League::active()->get(['id', 'name']),
-            'markets' => PredictionMarket::active()->get(),
+            'markets' => PredictionMarket::active()
+                ->when(! $this->access->hasPremium($user), fn ($query) => $query->whereIn('code', config('plans.free_markets', [])))
+                ->get(),
             'filters' => $filters,
             'selectedFixtureIds' => $selectedFixtureIds,
             'preferredBookmaker' => $request->string('bookmaker')->toString(),

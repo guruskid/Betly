@@ -81,7 +81,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('chooses a bookmaker and requests a code without a stake', (tester) async {
+  testWidgets('chooses a bookmaker and requests a code without a stake', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -119,7 +121,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('club page adds markets and shows the floating slip', (tester) async {
+  testWidgets('club page adds markets and shows the floating slip', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -174,7 +178,10 @@ void main() {
     expect(find.text('Add'), findsWidgets);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Add').first);
+    final addButton = find.text('Add').first;
+    await tester.ensureVisible(addButton);
+    await tester.pumpAndSettle();
+    await tester.tap(addButton);
     await tester.pump();
     expect(find.textContaining('added'), findsWidgets);
     expect(tester.takeException(), isNull);

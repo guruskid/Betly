@@ -86,12 +86,53 @@ The app icon is at [`design/app-icon.png`](design/app-icon.png).
   secure checkout.
   Add `PAYSTACK_SECRET_KEY` and/or `BACHS_SECRET_KEY` to the Laravel `.env`.
   For local tests, prefer Paystack; Bachs requires public success/cancel URLs.
+- **Pro plans auto-renew** when the gateway supports recurring billing. The
+  Plans screen shows the next charge date and a **Turn off** action that keeps
+  access until the paid period ends. Run `php artisan betly:sync-payment-plans`
+  once after adding gateway keys so each local plan has a Paystack plan code
+  and, for USD plans, a Bachs product ID. Bachs subscriptions are USD-only.
 - **Demo accounts** for testing both sides:
   - Pro: `demo@betly.test` / `Demo@12345`
   - Free: `free@betly.test` / `Free@12345`
 
 Demo credentials are convenience scaffolding for local evaluation; remove or
 disable them before production.
+
+## Native push (FCM)
+
+The app uses Firebase Cloud Messaging for native notifications; browser push
+still uses VAPID on the web.
+
+1. Create a Firebase project and register both apps:
+   - Android package: `app.betly.mobile`
+   - iOS bundle: the Xcode bundle identifier.
+2. Put `google-services.json` in `android/app/` and
+   `GoogleService-Info.plist` in `ios/Runner/`. Both files are git-ignored.
+3. In Xcode, add `GoogleService-Info.plist` to the Runner target. The project
+   already includes `Runner/Runner.entitlements` with `aps-environment`, the
+   *Remote notifications* background mode and a 15.0 deployment target in the
+   Podfile. Confirm the **Push Notifications** capability is enabled for the
+   Runner target, then upload an APNs key in Firebase for iOS.
+4. On the backend, set `FIREBASE_PROJECT_ID` and either
+   `FIREBASE_CREDENTIALS_PATH` or `FIREBASE_CREDENTIALS_JSON`.
+5. Build on macOS with Xcode/CocoaPods:
+   ```bash
+   cd mobile
+   flutter pub get
+   cd ios && pod install && cd ..
+   flutter build ios
+   ```
+
+After sign-in the app calls `POST /api/v1/mobile/devices` with its FCM token
+and the platform, and stores the account-level push preference through
+`PATCH /api/v1/mobile/notifications/preferences`. On sign-out it calls
+`POST /api/v1/mobile/devices/unregister`. If `google-services.json` or the
+Firebase plist is missing, the app still builds and runs normally; push
+registration is simply skipped.
+
+Use the **Notifications** switch in Account settings to turn native push on or
+off. The switch is stored on the account, so it follows the member across
+devices; turning it off also removes the device token.
 
 ## Run
 

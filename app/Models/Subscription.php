@@ -9,7 +9,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'user_id', 'plan_id', 'status', 'provider', 'provider_reference',
-    'starts_at', 'ends_at', 'cancelled_at', 'meta',
+    'provider_subscription_id', 'gateway_customer_id', 'auto_renew',
+    'cancel_at_period_end', 'starts_at', 'ends_at', 'cancelled_at', 'meta',
 ])]
 class Subscription extends Model
 {
@@ -22,6 +23,8 @@ class Subscription extends Model
             'starts_at' => 'datetime',
             'ends_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'auto_renew' => 'boolean',
+            'cancel_at_period_end' => 'boolean',
             'meta' => 'array',
         ];
     }
@@ -45,5 +48,10 @@ class Subscription extends Model
     public function isActive(): bool
     {
         return $this->status === 'active' && ($this->ends_at === null || $this->ends_at->isFuture());
+    }
+
+    public function isPastDue(): bool
+    {
+        return data_get($this->meta, 'payment_status') === 'past_due';
     }
 }

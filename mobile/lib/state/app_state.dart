@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/config/app_config.dart';
+import '../core/notifications/push_notifications.dart';
 import '../core/storage/app_storage.dart';
 import '../data/app_exception.dart';
 import '../data/models.dart';
@@ -29,6 +30,13 @@ class AppState extends ChangeNotifier {
       _isPro = true;
       _planName = 'Pro';
     }
+    if (!_usesDemoRepository) {
+      _pushTokens = PushNotifications.instance.tokens.listen((token) {
+        if (_token != null) {
+          unawaited(_registerPushToken(token));
+        }
+      });
+    }
     if (autoInitialize) {
       unawaited(load());
     }
@@ -45,6 +53,7 @@ class AppState extends ChangeNotifier {
   bool _storageLoaded = false;
   bool _autoLoginSuppressed = false;
   String? _token;
+  StreamSubscription<String>? _pushTokens;
   bool _rememberSignIn = true;
   List<FixtureView> _fixtures = const <FixtureView>[];
   List<HistoryRecord> _history = const <HistoryRecord>[];
@@ -63,6 +72,9 @@ class AppState extends ChangeNotifier {
   String _timezone = 'Africa/Lagos';
   bool _isPro = false;
   String _planName = 'Free';
+  bool _autoRenew = false;
+  bool _cancelAtPeriodEnd = false;
+  String? _planEndsAt;
   bool _onboardingComplete = true;
   List<Plan> _plans = const <Plan>[];
   bool _plansLoading = false;
@@ -102,6 +114,9 @@ class AppState extends ChangeNotifier {
   List<RemoteSlip> get slips => List<RemoteSlip>.unmodifiable(_slips);
   bool get slipsLoading => _slipsLoading;
   String get planName => isSignedIn ? _planName : 'Guest';
+  bool get autoRenew => _autoRenew;
+  bool get cancelAtPeriodEnd => _cancelAtPeriodEnd;
+  String? get planEndsAt => _planEndsAt;
   int get maxSelections => isPro ? 20 : 3;
   bool get notificationsEnabled => _notificationsEnabled;
 
@@ -130,7 +145,10 @@ class AppState extends ChangeNotifier {
       return;
     }
 
-    if (!_usesDemoRepository && _token == null && kDemoAutoLogin && !_autoLoginSuppressed) {
+    if (!_usesDemoRepository &&
+        _token == null &&
+        kDemoAutoLogin &&
+        !_autoLoginSuppressed) {
       try {
         final result = await _repository.login(kDemoEmail, kDemoPassword);
         if (!result.twoFactorRequired) {
@@ -305,6 +323,46 @@ class AppState extends ChangeNotifier {
     } on AppException {
       // Keep the locally persisted saved picks.
     }
+    await _syncPushToken();
+  }
+
+  Future<void> _syncPushToken() async {
+    if (_token == null || _usesDemoRepository || !_notificationsEnabled) {
+      return;
+    }
+    final token = await PushNotifications.instance.currentToken();
+    if (token != null && token.isNotEmpty) {
+      await _registerPushToken(token);
+    }
+  }
+
+  Future<void> _unregisterPushToken() async {
+    if (_token == null || _usesDemoRepository) {
+      return;
+    }
+    final token = PushNotifications.instance.token;
+    if (token == null || token.isEmpty) {
+      return;
+    }
+    try {
+      await _repository.unregisterPushToken(token);
+    } catch (_) {
+      // Token cleanup is retried the next time the user toggles push off.
+    }
+  }
+
+  Future<void> _registerPushToken(String token) async {
+    if (_token == null || _usesDemoRepository) {
+      return;
+    }
+    try {
+      await _repository.registerPushToken(
+        token,
+        platform: PushNotifications.instance.platform,
+      );
+    } catch (_) {
+      // Push registration must never block sign-in or browsing.
+    }
   }
 
   Future<AuthResult> login(
@@ -369,6 +427,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> signOut() async {
     try {
+      await _unregisterPushToken();
       if (_token != null && !_usesDemoRepository) {
         await _repository.logout();
       }
@@ -382,6 +441,9 @@ class AppState extends ChangeNotifier {
       _userEmail = null;
       _isPro = false;
       _planName = 'Free';
+      _autoRenew = false;
+      _cancelAtPeriodEnd = false;
+      _planEndsAt = null;
       _slips = const <RemoteSlip>[];
       try {
         await _storage.writeToken(null);
@@ -430,6 +492,9 @@ class AppState extends ChangeNotifier {
     _userEmail = null;
     _isPro = false;
     _planName = 'Free';
+    _autoRenew = false;
+    _cancelAtPeriodEnd = false;
+    _planEndsAt = null;
     await _storage.writeToken(null);
     await _storage.setUserJson(null);
     _notify();
@@ -452,6 +517,12 @@ class AppState extends ChangeNotifier {
     _planName = user.planName.isNotEmpty
         ? user.planName
         : (user.pro ? 'Pro' : 'Free');
+    _autoRenew = user.autoRenew;
+    _cancelAtPeriodEnd = user.cancelAtPeriodEnd;
+    _planEndsAt = user.planEndsAt;
+    if (!_usesDemoRepository && user.pushEnabled != null) {
+      _notificationsEnabled = user.pushEnabled!;
+    }
   }
 
   Future<void> completeOnboarding() async {
@@ -730,6 +801,19 @@ class AppState extends ChangeNotifier {
     if (_storageLoaded) {
       await _storage.setNotificationsEnabled(value);
     }
+    if (_token == null || _usesDemoRepository) {
+      return;
+    }
+    try {
+      await _repository.setPushNotifications(value);
+      if (value) {
+        await _syncPushToken();
+      } else {
+        await _unregisterPushToken();
+      }
+    } catch (_) {
+      // Keep the local setting; the next authenticated load retries it.
+    }
   }
 
   void clearError() {
@@ -740,6 +824,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_pushTokens?.cancel());
     super.dispose();
   }
 
@@ -915,6 +1000,23 @@ class AppState extends ChangeNotifier {
     return result;
   }
 
+  Future<void> cancelSubscription() async {
+    if (!isSignedIn || _usesDemoRepository) {
+      throw const AppException('Sign in to manage a subscription.');
+    }
+    final user = await _repository.cancelSubscription();
+    if (user != null) {
+      _applyUser(user);
+      try {
+        await _storage.setUserJson(jsonEncode(user.toJson()));
+      } catch (_) {
+        // The server remains the source of truth.
+      }
+    }
+    _notify();
+    await loadPlans(force: true);
+  }
+
   Future<void> refreshProfile() async {
     if (!isSignedIn || _usesDemoRepository) {
       return;
@@ -951,6 +1053,8 @@ class AppState extends ChangeNotifier {
       predictionIds: ids,
     );
     _rememberSlip(slip);
+    _selections.clear();
+    _persistSelections();
     _notify();
     return slip;
   }

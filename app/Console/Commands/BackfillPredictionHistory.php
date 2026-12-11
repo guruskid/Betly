@@ -82,7 +82,7 @@ class BackfillPredictionHistory extends Command
                 $ids = $this->storeRecommended($fixture, $payload);
                 $scored++;
 
-                if ($settlement->settleFixture($fixture) > 0) {
+                if ($settlement->settleFixture($fixture, false) > 0) {
                     $settled++;
                     PredictionHistory::query()->whereIn('prediction_id', $ids)->update(['is_backtest' => true]);
                 }

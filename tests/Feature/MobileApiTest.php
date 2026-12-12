@@ -411,6 +411,29 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.predictions.0.outcome_label', '2-1');
     }
 
+    public function test_fixtures_feed_skips_scheduled_rows_whose_kickoff_has_passed(): void
+    {
+        $this->seed();
+
+        // Provider syncs leave started rows behind with a scheduled status.
+        // They used to fill the limit and leave the app with no addable games.
+        $stale = Fixture::factory()->create([
+            'kickoff_at' => now()->subHour(),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+        $upcoming = Fixture::factory()->create([
+            'kickoff_at' => now()->addHours(2),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+
+        $ids = collect($this->getJson('/api/v1/mobile/fixtures')->assertOk()->json('data'))
+            ->pluck('id')
+            ->all();
+
+        $this->assertContains($upcoming->id, $ids);
+        $this->assertNotContains($stale->id, $ids);
+    }
+
     public function test_live_feed_returns_only_matches_in_play(): void
     {
         $this->seed();

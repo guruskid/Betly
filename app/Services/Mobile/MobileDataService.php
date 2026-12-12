@@ -37,12 +37,24 @@ class MobileDataService
                 'awayTeam.form' => fn ($query) => $query->latest('played_at'),
                 'predictions.market',
             ])
-            ->where('kickoff_at', '>=', now()->subHours(3))
-            ->whereIn('status', [
-                FixtureStatus::Scheduled->value,
-                FixtureStatus::Live->value,
-                FixtureStatus::Halftime->value,
-            ])
+            // Only open fixtures, plus matches actually in play. Scheduled rows
+            // whose kickoff has passed are left behind by provider syncs and
+            // used to fill the limit, leaving the app with nothing it can add
+            // to a slip.
+            ->where(function ($query): void {
+                $query->where(function ($query): void {
+                    $query->where('status', FixtureStatus::Scheduled->value)
+                        ->where('kickoff_at', '>', now());
+                })->orWhere(function ($query): void {
+                    $query->whereIn('status', [
+                        FixtureStatus::Live->value,
+                        FixtureStatus::Halftime->value,
+                    ])->whereBetween('kickoff_at', [
+                        now()->subHours(8),
+                        now()->addMinutes(10),
+                    ]);
+                });
+            })
             ->orderBy('kickoff_at')
             ->limit(max(1, min($limit, 100)))
             ->get()

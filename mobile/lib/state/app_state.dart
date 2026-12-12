@@ -246,6 +246,7 @@ class AppState extends ChangeNotifier {
           (view) => !view.fixture.isInPlay && !liveIds.contains(view.fixture.id),
         ),
       ];
+      _refreshSelectionFixtures();
       _lastSyncedAt = DateTime.now();
       _notify();
     } catch (_) {
@@ -318,6 +319,7 @@ class AppState extends ChangeNotifier {
   void _applyBootstrap(BootstrapData data, {bool replace = false}) {
     if (replace || data.fixtures.isNotEmpty) {
       _fixtures = List<FixtureView>.of(data.fixtures);
+      _refreshSelectionFixtures();
     }
     if (replace || data.history.isNotEmpty) {
       _history = List<HistoryRecord>.of(data.history);
@@ -668,7 +670,7 @@ class AppState extends ChangeNotifier {
   /// Chooses a market for a fixture, replacing any existing market from the
   /// same match. Returns true when an existing selection was swapped out.
   bool selectMarket(Fixture fixture, Prediction prediction) {
-    if (isSelected(prediction)) {
+    if (isSelected(prediction) || !_canAddFixture(fixture)) {
       return false;
     }
     final replaced = isFixtureInSlip(fixture.id);
@@ -680,13 +682,59 @@ class AppState extends ChangeNotifier {
   }
 
   bool addSelection(Fixture fixture, Prediction prediction) {
-    if (isFixtureInSlip(fixture.id)) {
+    if (!_canAddFixture(fixture) || isFixtureInSlip(fixture.id)) {
       return false;
     }
     _selections.add(BuilderSelection(fixture: fixture, prediction: prediction));
     _persistSelections();
     _notify();
     return true;
+  }
+
+  /// Pre-match picks only. A live or already started match can never enter
+  /// the slip because the bookmaker codes are built from pre-match markets.
+  bool _canAddFixture(Fixture fixture) => fixture.isOpenForPredictions;
+
+  /// Drops selections whose match has started while the app was open or
+  /// closed, and refreshes the stored fixture snapshots so the slip shows the
+  /// current status.
+  void _refreshSelectionFixtures() {
+    if (_selections.isEmpty) {
+      return;
+    }
+
+    final byId = <String, Fixture>{
+      for (final view in _fixtures) view.fixture.id: view.fixture,
+    };
+    final next = <BuilderSelection>[];
+    var changed = false;
+
+    for (final selection in _selections) {
+      final current = byId[selection.fixture.id] ?? selection.fixture;
+
+      if (!current.isOpenForPredictions) {
+        changed = true;
+        continue;
+      }
+
+      if (!identical(current, selection.fixture)) {
+        changed = true;
+      }
+
+      next.add(
+        BuilderSelection(fixture: current, prediction: selection.prediction),
+      );
+    }
+
+    if (!changed) {
+      return;
+    }
+
+    _selections
+      ..clear()
+      ..addAll(next);
+    _persistSelections();
+    _notify();
   }
 
   void removeSelection(Prediction prediction) {
@@ -712,6 +760,9 @@ class AppState extends ChangeNotifier {
   void _restoreSelections(List<String> ids) {
     _selections.clear();
     for (final view in _fixtures) {
+      if (!view.fixture.isOpenForPredictions) {
+        continue;
+      }
       for (final prediction in view.predictions) {
         if (ids.contains(prediction.id)) {
           _selections.add(

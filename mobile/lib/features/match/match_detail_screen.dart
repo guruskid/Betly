@@ -217,6 +217,18 @@ void _addOrSwap(
   Fixture fixture,
   Prediction pick,
 ) {
+  if (!fixture.isOpenForPredictions) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('This match has started. Picks are locked.'),
+          duration: Duration(milliseconds: 1800),
+        ),
+      );
+    return;
+  }
+
   if (state.isSelected(pick)) {
     state.removeSelection(pick);
     ScaffoldMessenger.of(context)
@@ -757,6 +769,7 @@ class _MarketBoard extends StatelessWidget {
             _MarketRow(
               pick: picks[index],
               selected: state.isSelected(picks[index]),
+              enabled: view.fixture.isOpenForPredictions,
               onTap: () =>
                   _addOrSwap(context, state, view.fixture, picks[index]),
             ),
@@ -771,11 +784,13 @@ class _MarketRow extends StatelessWidget {
   const _MarketRow({
     required this.pick,
     required this.selected,
+    required this.enabled,
     required this.onTap,
   });
 
   final Prediction pick;
   final bool selected;
+  final bool enabled;
   final VoidCallback onTap;
 
   @override
@@ -831,6 +846,7 @@ class _MarketRow extends StatelessWidget {
         _MarketAddButton(
           key: ValueKey<String>('market-add-${pick.id}'),
           selected: selected,
+          enabled: enabled,
           onTap: onTap,
         ),
       ],
@@ -843,52 +859,67 @@ class _MarketAddButton extends StatelessWidget {
     super.key,
     required this.selected,
     required this.onTap,
+    this.enabled = true,
   });
 
   final bool selected;
+  final bool enabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final foreground = enabled
+        ? (selected ? colors.onBrand : colors.brand)
+        : colors.faint;
+
     return Semantics(
-      button: true,
-      label: selected
+      button: enabled,
+      enabled: enabled,
+      label: !enabled
+          ? 'Match started, this market is locked'
+          : selected
           ? 'Remove this market from the slip'
           : 'Add this market to the slip',
       child: Material(
-        color: selected ? colors.brand : colors.brandSoft,
+        color: !enabled
+            ? colors.surfaceMuted
+            : (selected ? colors.brand : colors.brandSoft),
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
-          onTap: onTap,
+          onTap: enabled ? onTap : null,
           borderRadius: BorderRadius.circular(8),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: selected
-                    ? colors.brand
-                    : colors.brand.withValues(alpha: 0.25),
+                color: !enabled
+                    ? colors.line
+                    : (selected
+                          ? colors.brand
+                          : colors.brand.withValues(alpha: 0.25)),
               ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Icon(
-                  selected ? Icons.check_rounded : Icons.add_rounded,
+                  !enabled
+                      ? Icons.lock_outline_rounded
+                      : (selected ? Icons.check_rounded : Icons.add_rounded),
                   size: 13,
-                  color: selected ? colors.onBrand : colors.brand,
+                  color: foreground,
                 ),
                 const SizedBox(width: 3),
                 Text(
-                  selected ? 'Added' : 'Add',
+                  !enabled ? 'Locked' : (selected ? 'Added' : 'Add'),
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFamily,
                     fontSize: 9.5,
                     height: 1.1,
                     fontWeight: FontWeight.w700,
-                    color: selected ? colors.onBrand : colors.brand,
+                    color: foreground,
                   ),
                 ),
               ],
@@ -1253,6 +1284,7 @@ class _DetailActionBar extends StatelessWidget {
     final colors = context.colors;
     final pick = view.topPick;
     final inSlip = pick != null && state.isSelected(pick);
+    final open = view.fixture.isOpenForPredictions;
 
     return Container(
       decoration: BoxDecoration(
@@ -1266,7 +1298,7 @@ class _DetailActionBar extends StatelessWidget {
           children: <Widget>[
             Expanded(
               child: FilledButton.icon(
-                onPressed: pick == null
+                onPressed: pick == null || !open
                     ? null
                     : () => _addOrSwap(context, state, view.fixture, pick),
                 style: inSlip
@@ -1276,10 +1308,16 @@ class _DetailActionBar extends StatelessWidget {
                       )
                     : null,
                 icon: Icon(
-                  inSlip ? Icons.check_rounded : Icons.add_rounded,
+                  !open
+                      ? Icons.lock_outline_rounded
+                      : (inSlip ? Icons.check_rounded : Icons.add_rounded),
                   size: 18,
                 ),
-                label: Text(inSlip ? 'In your slip · Remove' : 'Add to slip'),
+                label: Text(
+                  !open
+                      ? 'Match started · picks locked'
+                      : (inSlip ? 'In your slip · Remove' : 'Add to slip'),
+                ),
               ),
             ),
             const SizedBox(width: 10),

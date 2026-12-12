@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\FixtureStatus;
 use App\Models\BookmakerIntegration;
 use App\Models\Fixture;
 use App\Models\League;
@@ -38,7 +37,7 @@ class HomeController extends Controller
         // upcoming fixtures so the page is never needlessly blank.
         if (($filters['date'] ?? null) === null) {
             $filters['date'] = Fixture::query()
-                ->upcoming()
+                ->openForPredictions()
                 ->whereDate('kickoff_at', Carbon::today())
                 ->exists()
                     ? 'today'
@@ -47,7 +46,7 @@ class HomeController extends Controller
 
         $buildQuery = function (bool $demo) use ($filters) {
             $query = Fixture::query()
-                ->upcoming()
+                ->openForPredictions()
                 ->when($demo, fn ($query) => $query->demo(), fn ($query) => $query->real())
                 ->with([
                     'league',
@@ -129,12 +128,6 @@ class HomeController extends Controller
 
             return $query
                 ->addSelect(['desk_score' => $deskScore])
-                // In-play matches stay at the top of the desk so they are never
-                // pushed out by a stronger-looking fixture later in the week.
-                ->orderByRaw('CASE WHEN fixtures.status IN (?, ?) THEN 0 ELSE 1 END', [
-                    FixtureStatus::Live->value,
-                    FixtureStatus::Halftime->value,
-                ])
                 ->orderByDesc('desk_score')
                 ->orderBy('kickoff_at')
                 ->limit(60)

@@ -9,7 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings, reload_settings
-from app.mathmodel import build_goal_model, build_markets, calibrate_outcomes, score_matrix
+from app.mathmodel import (
+    _side_rate,
+    build_goal_model,
+    build_markets,
+    calibrate_outcomes,
+    expected_goals_for_side,
+    score_matrix,
+)
 from app.main import app
 from app.model_store import predict_with_bundle
 from app.schemas import FixtureFeatures
@@ -114,6 +121,28 @@ def test_short_samples_do_not_produce_near_certain_outcomes() -> None:
     assert model.home_probability < 0.8
 
 
+def test_defence_rate_uses_the_goals_conceded_in_the_opposite_venue() -> None:
+    """Goal expectancies must not compare home goals against the away base rate."""
+    features = make_features()
+    features.home.xg_against = None
+    features.away.xg_against = None
+    league = {"avg_home_goals": 1.5, "avg_away_goals": 1.1}
+
+    # The away side conceded 7 goals in 5 away matches. Those goals were
+    # scored by home teams, so the rate is judged against the home base rate.
+    _, away_defence = expected_goals_for_side(features.home, features.away, league, "home", features.home)
+    expected = _side_rate(features.away.away_goals_against, features.away.away_matches, 1.5) / 1.5
+
+    assert away_defence == pytest.approx(max(0.5, min(2.0, expected)), rel=1e-6)
+
+    # The home side conceded 3 in 5 at home, which away teams scored, so the
+    # away base rate is the correct denominator.
+    _, home_defence = expected_goals_for_side(features.away, features.home, league, "away", features.away)
+    expected = _side_rate(features.home.home_goals_against, features.home.home_matches, 1.1) / 1.1
+
+    assert home_defence == pytest.approx(max(0.5, min(2.0, expected)), rel=1e-6)
+
+
 def test_outcome_calibration_pulls_extremes_toward_base_rates() -> None:
     calibrated = calibrate_outcomes([0.95, 0.03, 0.02], strength=0.2)
 
@@ -137,6 +166,48 @@ def test_incompatible_bundle_reports_statistical_fallback() -> None:
     assert expected_home > 0
     assert expected_away > 0
     assert outcomes.sum() == pytest.approx(1.0)
+
+
+class _StubClassifier:
+    classes_ = np.asarray([0, 1, 2])
+
+    def predict_proba(self, x: np.ndarray) -> np.ndarray:
+        return np.tile(np.asarray([0.5, 0.3, 0.2]), (len(x), 1))
+
+
+class _StubRegressor:
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def predict(self, x: np.ndarray) -> np.ndarray:
+        return np.full(len(x), self.value)
+
+
+def test_compatible_bundle_uses_the_ml_layer() -> None:
+    """A schema-compatible artifact must actually run the XGBoost blend.
+
+    Regression guard: the blend path previously referenced a feature helper
+    that was never imported, so a broad ``except`` swallowed the NameError and
+    every prediction silently fell back to the Poisson baseline.
+    """
+    from app.features import FEATURE_NAMES
+
+    bundle = {
+        "version": "stub-xgb",
+        "feature_names": FEATURE_NAMES,
+        "classifier": _StubClassifier(),
+        "home_regressor": _StubRegressor(1.8),
+        "away_regressor": _StubRegressor(0.9),
+        "outcome_weight": 0.5,
+        "goals_weight": 0.5,
+    }
+
+    _, _, outcomes, version, ml_used = predict_with_bundle(make_features(), bundle)
+
+    assert ml_used is True
+    assert version == "stub-xgb"
+    assert outcomes.sum() == pytest.approx(1.0)
+    assert outcomes[0] > 0.5
 
 
 def test_markets_are_consistent_with_the_goal_distribution() -> None:

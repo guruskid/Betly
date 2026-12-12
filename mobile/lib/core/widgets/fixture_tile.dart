@@ -33,6 +33,9 @@ class FixtureTile extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final fixture = view.fixture;
     final pick = view.topPick;
+    final showScore =
+        fixture.hasScore &&
+        (fixture.status.isLive || fixture.status.isFinished);
     final confidenceColor = pick == null
         ? colors.muted
         : switch (pick.confidence) {
@@ -152,9 +155,15 @@ class FixtureTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    _TeamLine(team: fixture.homeTeam),
+                    _TeamLine(
+                      team: fixture.homeTeam,
+                      score: showScore ? fixture.homeScore : null,
+                    ),
                     const SizedBox(height: 7),
-                    _TeamLine(team: fixture.awayTeam),
+                    _TeamLine(
+                      team: fixture.awayTeam,
+                      score: showScore ? fixture.awayScore : null,
+                    ),
                   ],
                 ),
               ),
@@ -304,9 +313,10 @@ class _SlipAddButton extends StatelessWidget {
 }
 
 class _TeamLine extends StatelessWidget {
-  const _TeamLine({required this.team});
+  const _TeamLine({required this.team, this.score});
 
   final Team team;
+  final int? score;
 
   @override
   Widget build(BuildContext context) {
@@ -335,6 +345,19 @@ class _TeamLine extends StatelessWidget {
             ),
           ),
         ),
+        if (score != null) ...<Widget>[
+          const SizedBox(width: 8),
+          Text(
+            '$score',
+            style: TextStyle(
+              fontFamily: AppTheme.displayFamily,
+              fontSize: 15,
+              height: 1,
+              fontWeight: FontWeight.w700,
+              color: colors.ink,
+            ),
+          ),
+        ],
       ],
     );
   }

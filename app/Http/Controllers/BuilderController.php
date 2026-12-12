@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\FixtureStatus;
 use App\Models\BookmakerIntegration;
 use App\Models\Fixture;
 use App\Models\League;
@@ -39,8 +40,13 @@ class BuilderController extends Controller
             ->values();
         $selectedFixtureIds = $selections->pluck('fixture_id')->all();
 
+        // Only list fixtures that can actually be added. The public "upcoming"
+        // scope also keeps live and recently started matches so the prediction
+        // desk stays populated, but those predictions are locked and every add
+        // button on the builder produced "That prediction is no longer open."
         $fixtures = Fixture::query()
-            ->upcoming()
+            ->where('status', FixtureStatus::Scheduled->value)
+            ->where('kickoff_at', '>', now())
             ->real()
             ->with([
                 'league',
@@ -72,6 +78,7 @@ class BuilderController extends Controller
             })
             ->filter()
             ->when($filters['confidence'] ?? null, fn ($predictions, $confidence) => $predictions->filter(fn (Prediction $prediction): bool => $prediction->confidence->value === $confidence))
+            ->reject(fn (Prediction $prediction): bool => $prediction->isLocked())
             ->reject(fn (Prediction $prediction): bool => in_array($prediction->fixture_id, $selectedFixtureIds, true))
             ->take(18)
             ->values();

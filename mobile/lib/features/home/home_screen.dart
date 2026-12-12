@@ -56,6 +56,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final query = _search.text.trim().toLowerCase();
     final fixtures = source.where((view) {
       final fixture = view.fixture;
+
+      // Started games belong on the Live tab, not in the prediction desk.
+      if (!fixture.isOpenForPredictions) {
+        return false;
+      }
+
       final matchesQuery =
           query.isEmpty ||
           fixture.homeTeam.name.toLowerCase().contains(query) ||

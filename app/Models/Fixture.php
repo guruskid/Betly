@@ -99,6 +99,32 @@ class Fixture extends Model
         });
     }
 
+    /**
+     * Fixtures that have not started yet. The public prediction tables use
+     * this scope so an in-play or completed match never appears as a pick
+     * that can still be added to a slip.
+     */
+    public function scopeOpenForPredictions(Builder $query): Builder
+    {
+        return $query->where('status', FixtureStatus::Scheduled->value)
+            ->where('kickoff_at', '>', now());
+    }
+
+    /**
+     * Matches currently in play (live or at half-time) for the dedicated
+     * live scoreboard.
+     */
+    public function scopeLiveNow(Builder $query): Builder
+    {
+        return $query->whereIn('status', [
+            FixtureStatus::Live->value,
+            FixtureStatus::Halftime->value,
+        ])->whereBetween('kickoff_at', [
+            now()->subHours(8),
+            now()->addMinutes(10),
+        ]);
+    }
+
     public function scopeFinished(Builder $query): Builder
     {
         return $query->where('status', FixtureStatus::Finished->value);

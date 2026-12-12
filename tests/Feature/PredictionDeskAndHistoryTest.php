@@ -91,6 +91,46 @@ class PredictionDeskAndHistoryTest extends TestCase
             ->assertSee('to builder');
     }
 
+    public function test_builder_only_lists_fixtures_that_are_open_for_predictions(): void
+    {
+        $market = PredictionMarket::factory()->create([
+            'code' => 'match_result',
+            'name' => 'Match Result',
+            'is_active' => true,
+        ]);
+
+        $live = Fixture::factory()->create([
+            'kickoff_at' => now()->subHour(),
+            'status' => FixtureStatus::Live,
+        ]);
+        $livePrediction = Prediction::factory()->create([
+            'fixture_id' => $live->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Closed Pick',
+            'is_recommended' => true,
+        ]);
+
+        $open = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+        $openPrediction = Prediction::factory()->create([
+            'fixture_id' => $open->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Open Pick',
+            'is_recommended' => true,
+        ]);
+
+        $this->get(route('builder.index'))
+            ->assertOk()
+            ->assertSee(route('builder.add', $openPrediction), false)
+            ->assertDontSee(route('builder.add', $livePrediction), false)
+            ->assertSee('Open Pick')
+            ->assertDontSee('Closed Pick');
+    }
+
     public function test_history_falls_back_to_retrospective_results_before_live_results_exist(): void
     {
         PredictionHistory::query()->create([

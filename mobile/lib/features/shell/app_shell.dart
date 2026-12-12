@@ -9,6 +9,7 @@ import '../account/pricing_screen.dart';
 import '../analyzer/analyzer_screen.dart';
 import '../builder/builder_screen.dart';
 import '../home/home_screen.dart';
+import '../live/live_screen.dart';
 import '../matches/matches_screen.dart';
 import '../results/results_screen.dart';
 
@@ -89,12 +90,16 @@ class _AppShellState extends State<AppShell> {
       _select(1);
       return;
     }
-    if (path.contains('analyzer')) {
+    if (path.contains('live')) {
       _select(2);
       return;
     }
-    if (path.contains('results')) {
+    if (path.contains('analyzer')) {
       _select(3);
+      return;
+    }
+    if (path.contains('results')) {
+      _select(4);
     }
   }
 
@@ -165,13 +170,14 @@ class _AppShellState extends State<AppShell> {
             children: <Widget>[
               HomeScreen(onOpenTab: _select, onOpenBuilder: _openBuilder),
               const MatchesScreen(),
+              const LiveScreen(),
               const AnalyzerScreen(embedded: true),
               const ResultsScreen(),
               const AccountScreen(),
             ],
           ),
         ),
-        floatingActionButton: _index == 2
+        floatingActionButton: _index == 3
             ? null
             : SlipFab(
                 key: const Key('slip-fab'),

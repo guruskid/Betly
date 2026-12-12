@@ -497,19 +497,26 @@ class FixtureFeatureBuilder
         // one 8-0 result) and produce a league average the model rejects or
         // over-weights. Fall back to the generic prior until there is enough
         // history, then clamp to a realistic per-match range.
-        if ($sample < 10) {
+        $hasReliableSample = $sample >= 10;
+
+        if (! $hasReliableSample) {
             $averageHome = 0.0;
             $averageAway = 0.0;
         }
 
+        // The outright rates drive the engine's calibration base. A league
+        // with one or two finished fixtures can report a 100% home-win rate
+        // or a 0% draw rate, which would drag every prediction toward that
+        // single result. Send null until the sample is meaningful so the
+        // engine falls back to its long-run base rates.
         return [
             'avg_home_goals' => $this->clampLeagueAverage($averageHome, 1.45),
             'avg_away_goals' => $this->clampLeagueAverage($averageAway, 1.15),
             'avg_total_goals' => round($this->clampLeagueAverage($averageHome, 1.45) + $this->clampLeagueAverage($averageAway, 1.15), 3),
-            'home_win_rate' => $sample > 0 ? round($homeWins / $sample, 3) : null,
-            'draw_rate' => $sample > 0 ? round($draws / $sample, 3) : null,
-            'over_2_5_rate' => $sample > 0 ? round($over25 / $sample, 3) : null,
-            'btts_rate' => $sample > 0 ? round($btts / $sample, 3) : null,
+            'home_win_rate' => $hasReliableSample ? round($homeWins / $sample, 3) : null,
+            'draw_rate' => $hasReliableSample ? round($draws / $sample, 3) : null,
+            'over_2_5_rate' => $hasReliableSample ? round($over25 / $sample, 3) : null,
+            'btts_rate' => $hasReliableSample ? round($btts / $sample, 3) : null,
             'sample_size' => $sample,
         ];
     }

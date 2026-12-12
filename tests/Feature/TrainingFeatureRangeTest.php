@@ -37,6 +37,13 @@ class TrainingFeatureRangeTest extends TestCase
         $this->assertSame(1.45, $features['league']['avg_home_goals']);
         $this->assertSame(1.15, $features['league']['avg_away_goals']);
         $this->assertSame(1, $features['league']['sample_size']);
+
+        // A one-match sample must not leak a 100% home-win rate into the
+        // engine's calibration base.
+        $this->assertNull($features['league']['home_win_rate']);
+        $this->assertNull($features['league']['draw_rate']);
+        $this->assertNull($features['league']['over_2_5_rate']);
+        $this->assertNull($features['league']['btts_rate']);
     }
 
     public function test_extreme_league_averages_are_clamped_to_the_engine_range(): void
@@ -64,6 +71,8 @@ class TrainingFeatureRangeTest extends TestCase
         $this->assertLessThanOrEqual(5, $features['league']['avg_home_goals']);
         $this->assertSame(4.5, $features['league']['avg_home_goals']);
         $this->assertSame(10, $features['league']['sample_size']);
+        $this->assertNotNull($features['league']['home_win_rate']);
+        $this->assertNotNull($features['league']['draw_rate']);
     }
 
     public function test_feature_builder_populates_conceded_h2h_and_consensus_market_data(): void

@@ -16,9 +16,14 @@
                 </div>
                 <h1 class="mt-1 font-display text-[26px] font-bold tracking-[-0.03em] text-[#f7f5ee]">Predictions</h1>
             </div>
-            <a href="{{ route('home') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-[10px] font-semibold text-[#d7e8dc] hover:bg-white/10">
-                <i data-lucide="arrow-left" class="h-3 w-3"></i> Prediction desk
-            </a>
+            <div class="flex items-center gap-2">
+                <a href="{{ route('live.index') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/30 px-3 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/10">
+                    <span class="h-1.5 w-1.5 rounded-full bg-rose-400"></span> Live scores
+                </a>
+                <a href="{{ route('home') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-[10px] font-semibold text-[#d7e8dc] hover:bg-white/10">
+                    <i data-lucide="arrow-left" class="h-3 w-3"></i> Prediction desk
+                </a>
+            </div>
         </div>
 
         {{-- Filters --}}

@@ -47,6 +47,13 @@ class _MatchesScreenState extends State<MatchesScreen> {
     final query = _search.text.trim().toLowerCase();
     return source.where((view) {
       final fixture = view.fixture;
+
+      // Started games live on the dedicated Live tab, never in the
+      // prediction table.
+      if (!fixture.isOpenForPredictions) {
+        return false;
+      }
+
       final matchesQuery =
           query.isEmpty ||
           fixture.homeTeam.name.toLowerCase().contains(query) ||

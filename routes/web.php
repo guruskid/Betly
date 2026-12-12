@@ -63,6 +63,7 @@ Route::get('/privacy', [PageController::class, 'privacy'])->name('privacy');
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 Route::get('/predictions', [PredictionController::class, 'index'])->name('predictions.index');
+Route::get('/live', [PredictionController::class, 'live'])->name('live.index');
 Route::get('/predictions/{fixture}', [PredictionController::class, 'show'])->name('predictions.show');
 Route::get('/teams/{team:slug}', [TeamController::class, 'show'])->name('teams.show');
 Route::get('/leagues/{league}', [LeagueController::class, 'show'])->name('leagues.show');

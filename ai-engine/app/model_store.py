@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import shutil
 import threading
 from datetime import UTC, datetime
@@ -11,13 +12,14 @@ from sklearn.metrics import accuracy_score, log_loss, mean_absolute_error
 from xgboost import XGBClassifier, XGBRegressor
 
 from app.config import Settings, get_settings
-from app.features import FEATURE_NAMES, feature_matrix, ordered_matches
+from app.features import FEATURE_NAMES, feature_matrix, feature_vector, ordered_matches
 from app.mathmodel import build_goal_model
 from app.schemas import BacktestFold, BacktestRequest, FixtureFeatures, TrainRequest, TrainingMatch
 
 
 LOCK = threading.RLock()
 _CACHE: dict[str, object] = {}
+logger = logging.getLogger("betly.ai.model")
 
 
 def _version(settings: Settings) -> str:
@@ -454,6 +456,11 @@ def predict_with_bundle(
         ml_home = float(np.clip(home_regressor.predict(vector)[0], 0.15, 4.5))
         ml_away = float(np.clip(away_regressor.predict(vector)[0], 0.15, 4.5))
     except Exception:
+        # A broken artifact or a programming error in the blend path must not
+        # fail the whole request, but it must be visible in the service logs.
+        # A silent fallback previously hid a missing import and every fixture
+        # was scored by the Poisson baseline despite a trained model.
+        logger.exception("Falling back to the statistical baseline for fixture %s", features.fixture.fixture_id)
         return (
             statistical.expected_home,
             statistical.expected_away,

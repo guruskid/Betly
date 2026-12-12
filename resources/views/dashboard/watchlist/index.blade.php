@@ -59,7 +59,7 @@
                                     <p class="pl-11 text-[10px] text-slate-600 sm:pl-0">No recommendation yet</p>
                                 @endif
                                 <div class="flex items-center justify-end gap-2 pl-11 sm:pl-0">
-                                    @if ($prediction)
+                                    @if ($prediction && $fixture->isPredictionOpen() && ! $prediction->isLocked())
                                         <form method="POST" action="{{ route('builder.add', $prediction) }}">
                                             @csrf
                                             <button type="submit" class="icon-btn h-8 w-8" title="Add to builder"><i data-lucide="plus" class="h-3.5 w-3.5"></i></button>

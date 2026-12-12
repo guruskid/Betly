@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\FixtureStatus;
 use App\Models\Fixture;
 use App\Models\League;
 use App\Models\LeagueStanding;
@@ -30,7 +31,7 @@ class PredictionController extends Controller
         ]);
 
         $query = Fixture::query()
-            ->upcoming()
+            ->openForPredictions()
             ->real()
             ->with([
                 'league',
@@ -91,6 +92,67 @@ class PredictionController extends Controller
                 ->get(),
             'filters' => $filters,
             'marketFilter' => $filters['market'] ?? null,
+        ]);
+    }
+
+    /**
+     * Dedicated scoreboard for matches that have already kicked off. Started
+     * games are removed from the prediction table, so this is where visitors
+     * can still find and search them.
+     */
+    public function live(Request $request, PlanAccessService $access): View
+    {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'league' => ['nullable', 'integer', 'exists:leagues,id'],
+        ]);
+
+        $query = Fixture::query()
+            ->liveNow()
+            ->real()
+            ->with([
+                'league',
+                'homeTeam',
+                'awayTeam',
+                'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
+            ]);
+
+        if (! empty($filters['q'])) {
+            $search = $filters['q'];
+            $query->where(function ($inner) use ($search): void {
+                $inner->whereHas('homeTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('awayTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('league', fn ($league) => $league->where('name', 'like', "%{$search}%"));
+            });
+        }
+
+        if (! empty($filters['league'])) {
+            $query->where('league_id', $filters['league']);
+        }
+
+        $summary = (clone $query)->toBase()->selectRaw(
+            'count(*) as matches, '
+            .'coalesce(sum(coalesce(home_score, 0) + coalesce(away_score, 0)), 0) as goals, '
+            .'count(distinct league_id) as leagues, '
+            .'sum(case when status = ? then 1 else 0 end) as halftime',
+            [FixtureStatus::Halftime->value],
+        )->first();
+
+        $fixtures = $query->orderBy('kickoff_at')->paginate(30)->withQueryString();
+        $user = $request->user();
+
+        $fixtures->getCollection()->each(function (Fixture $fixture) use ($access, $user): void {
+            $allRecommended = $fixture->recommendedPredictions;
+            $accessible = $access->accessiblePredictions($allRecommended, $user);
+            $fixture->setAttribute('has_premium_pick', $allRecommended->isNotEmpty() && $accessible->isEmpty());
+            $fixture->setRelation('recommendedPredictions', $accessible);
+        });
+
+        return view('live.index', [
+            'fixtures' => $fixtures,
+            'summary' => $summary,
+            'leagues' => League::active()->get(['id', 'name', 'country', 'logo_url']),
+            'filters' => $filters,
         ]);
     }
 

@@ -465,6 +465,14 @@ class Fixture {
 
   bool get isWeekend => kickoff.weekday >= DateTime.saturday;
 
+  /// A match only belongs on the prediction table while it is still scheduled
+  /// and has not kicked off. Once it is live, at half-time or finished it moves
+  /// to the dedicated live scoreboard.
+  bool get isOpenForPredictions =>
+      status == FixtureStatus.scheduled && kickoff.isAfter(DateTime.now());
+
+  bool get isInPlay => status.isLive;
+
   String get label => '${homeTeam.name} vs ${awayTeam.name}';
 }
 

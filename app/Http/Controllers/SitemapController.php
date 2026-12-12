@@ -14,6 +14,7 @@ class SitemapController extends Controller
         $urls = collect([
             route('home'),
             route('predictions.index'),
+            route('live.index'),
             route('bookmakers.index'),
             route('results.index'),
             route('how-it-works'),

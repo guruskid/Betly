@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\FixtureStatus;
 use App\Enums\PredictionConfidence;
 use App\Models\BettingSlip;
 use App\Models\Fixture;
@@ -58,8 +59,12 @@ class DashboardController extends Controller
         $followedTeamIds = $user->followedTeams()->pluck('teams.id');
         $followedLeagueIds = $user->followedLeagues()->pluck('leagues.id');
 
+        // The dashboard "add" buttons only work for fixtures that are still
+        // open. The upcoming scope also contains live matches, which would
+        // render an add button that always fails with "no longer open".
         $recommendationsQuery = Fixture::query()
-            ->upcoming()
+            ->where('status', FixtureStatus::Scheduled->value)
+            ->where('kickoff_at', '>', now())
             ->real()
             ->with([
                 'league',

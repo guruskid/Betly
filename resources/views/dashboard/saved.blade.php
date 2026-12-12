@@ -40,10 +40,12 @@
 
                     <div class="mt-auto flex items-center gap-2 pt-3">
                         <a href="{{ route('predictions.show', $fixture) }}" class="btn-secondary btn-sm flex-1">Analysis</a>
-                        <form method="POST" action="{{ route('builder.add', $prediction) }}">
-                            @csrf
-                            <button type="submit" class="icon-btn h-8 w-8" title="Add to builder"><i data-lucide="plus" class="h-3.5 w-3.5"></i></button>
-                        </form>
+                        @if ($fixture->isPredictionOpen() && ! $prediction->isLocked())
+                            <form method="POST" action="{{ route('builder.add', $prediction) }}">
+                                @csrf
+                                <button type="submit" class="icon-btn h-8 w-8" title="Add to builder"><i data-lucide="plus" class="h-3.5 w-3.5"></i></button>
+                            </form>
+                        @endif
                         <form method="POST" action="{{ route('dashboard.saved.destroy', $prediction) }}">
                             @csrf @method('DELETE')
                             <button type="submit" class="icon-btn h-8 w-8 hover:border-rose-400/30 hover:text-rose-300" title="Remove saved prediction"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>

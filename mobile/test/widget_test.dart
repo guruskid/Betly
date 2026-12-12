@@ -34,7 +34,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    for (final tab in <String>['Predictions', 'Analyzer', 'Results', 'You']) {
+    for (final tab in <String>['Predictions', 'Live', 'Analyzer', 'Results', 'You']) {
       await tester.tap(find.text(tab).last);
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull, reason: 'tab $tab');

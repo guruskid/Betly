@@ -245,6 +245,58 @@ class PredictionGenerationTest extends TestCase
         ]);
     }
 
+    public function test_stale_predictions_are_regenerated_but_fresh_ones_are_left_alone(): void
+    {
+        $this->seed();
+
+        $stale = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $fresh = Fixture::factory()->create(['kickoff_at' => now()->addDays(2)]);
+
+        Prediction::factory()->create([
+            'fixture_id' => $stale->id,
+            'generated_at' => now()->subHours(4),
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $fresh->id,
+            'generated_at' => now(),
+        ]);
+
+        $this->fakeEngine($stale);
+
+        $result = app(PredictionService::class)->generateForUpcoming(10);
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame(1, $result['fixtures']);
+        $this->assertSame('betly-test-1.0', Prediction::where('fixture_id', $stale->id)->value('model_version'));
+    }
+
+    public function test_synced_bookmaker_odds_populate_the_value_edge(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds' => ['home' => 2.0, 'draw' => 3.5, 'away' => 3.8, 'over_2_5' => 1.9],
+                'odds_source' => 'bet9ja',
+            ],
+        ]);
+
+        $this->fakeEngine($fixture);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $home = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'match_result'))
+            ->where('outcome_code', 'home')
+            ->firstOrFail();
+
+        $this->assertEqualsWithDelta(2.0, (float) $home->odds, 0.001);
+        $this->assertEqualsWithDelta(50.0, (float) $home->implied_probability, 0.001);
+        $this->assertEqualsWithDelta(-0.8, (float) $home->value_edge, 0.001);
+    }
+
     private function fakeEngine(Fixture $fixture): void
     {
         Http::fake([

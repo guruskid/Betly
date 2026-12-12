@@ -43,7 +43,18 @@ class PredictionService
             ->where('kickoff_at', '>', now())
             ->real()
             ->with(['league', 'homeTeam', 'awayTeam'])
-            ->when(! $force, fn ($query) => $query->whereDoesntHave('predictions'))
+            ->when(! $force, function ($query): void {
+                $refreshBefore = now()->subMinutes((int) config('betly.prediction_refresh_minutes', 120));
+
+                // Score fixtures that have never been predicted, plus fixtures
+                // whose last model run is stale. Without the second branch a
+                // fixture keeps its first prediction forever and never picks
+                // up new odds, line-ups or a newer model version.
+                $query->where(function ($query) use ($refreshBefore): void {
+                    $query->whereDoesntHave('predictions')
+                        ->orWhereHas('predictions', fn ($query) => $query->where('generated_at', '<', $refreshBefore));
+                });
+            })
             ->orderBy('kickoff_at')
             ->limit($limit)
             ->get()
@@ -171,7 +182,13 @@ class PredictionService
     {
         return DB::transaction(function () use ($fixture, $payload): int {
             $stored = 0;
-            $odds = $fixture->external_payload['consensus_odds'] ?? null;
+            // `betly:sync-market-odds` writes the bookmaker prices to `odds`,
+            // while imported fixtures may carry a consensus set. Prefer the
+            // consensus when present, then fall back to the synced bookmaker
+            // odds so value edges are populated for live data too.
+            $odds = $fixture->external_payload['consensus_odds']
+                ?? $fixture->external_payload['odds']
+                ?? null;
             $modelVersion = (string) ($payload['model_version'] ?? 'unknown');
             $experimental = (bool) ($payload['experimental'] ?? true);
 

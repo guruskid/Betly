@@ -79,13 +79,17 @@ def expected_goals_for_side(attack: TeamFeatures, defence: TeamFeatures, league:
     if side == "home":
         attack_rate = _side_rate(team.home_goals_for, team.home_matches, league["avg_home_goals"])
         league_attack = league["avg_home_goals"]
-        conceded_rate = _side_rate(defence.away_goals_against, defence.away_matches, league["avg_away_goals"])
-        league_defence = league["avg_away_goals"]
+        # The away side concedes these goals while playing away, so they are
+        # scored by home teams and must be compared with the home base rate.
+        conceded_rate = _side_rate(defence.away_goals_against, defence.away_matches, league["avg_home_goals"])
+        league_defence = league["avg_home_goals"]
     else:
         attack_rate = _side_rate(team.away_goals_for, team.away_matches, league["avg_away_goals"])
         league_attack = league["avg_away_goals"]
-        conceded_rate = _side_rate(defence.home_goals_against, defence.home_matches, league["avg_home_goals"])
-        league_defence = league["avg_home_goals"]
+        # The home side concedes these goals while playing at home, so they are
+        # scored by away teams and must be compared with the away base rate.
+        conceded_rate = _side_rate(defence.home_goals_against, defence.home_matches, league["avg_away_goals"])
+        league_defence = league["avg_away_goals"]
 
     if team.recent_goals_for is not None and team.matches >= 4:
         attack_rate = (attack_rate * 0.68) + (team.recent_goals_for * 0.32)

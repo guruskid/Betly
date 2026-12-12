@@ -1,9 +1,8 @@
 /**
- * Stadium match hub.
+ * The Stadium: crowd picks, one debate thread, likes and live reactions.
  *
  * Server-rendered first; these handlers only replace the fragments each
- * action returns, so discussions, picks, polls and reactions never need a
- * page reload.
+ * action returns, so nothing needs a page reload.
  */
 const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
 
@@ -98,8 +97,7 @@ document.addEventListener('click', async (event) => {
     event.preventDefault();
     try {
       const data = await send(reaction.dataset.reactUrl, 'POST', { emoji: reaction.dataset.reactEmoji });
-      const block = document.querySelector('[data-stadium-reactions]');
-      replaceFragment(block, data.stream_html);
+      replaceFragment(document.querySelector('[data-stadium-reactions]'), data.stream_html);
       const total = document.querySelector('[data-stadium-reaction-total]');
       if (total) total.textContent = data.total;
     } catch (error) {
@@ -122,40 +120,6 @@ document.addEventListener('click', async (event) => {
     }
     return;
   }
-
-  const vote = event.target.closest('[data-vote-url]');
-  if (vote) {
-    event.preventDefault();
-    try {
-      const data = await send(vote.dataset.voteUrl, 'POST', {
-        option_id: Number(vote.dataset.optionId),
-      });
-      replaceFragment(vote.closest('[data-stadium-poll]'), data.poll_html);
-    } catch (error) {
-      window.alert(error.message);
-    }
-    return;
-  }
-
-  const pollToggle = event.target.closest('[data-poll-toggle]');
-  if (pollToggle) {
-    const form = document.querySelector('[data-stadium-poll-form]');
-    if (form) {
-      form.hidden = !form.hidden;
-      if (!form.hidden) form.querySelector('input[name="question"]')?.focus();
-    }
-    return;
-  }
-
-  const marketFilter = event.target.closest('[data-market-filter]');
-  if (marketFilter) {
-    event.preventDefault();
-    const form = document.querySelector('[data-stadium-post-form]');
-    const select = form?.querySelector('select[name="market_id"]');
-    if (select) select.value = marketFilter.dataset.marketFilter;
-    form?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    form?.querySelector('textarea[name="body"]')?.focus({ preventScroll: true });
-  }
 });
 
 document.addEventListener('submit', async (event) => {
@@ -171,10 +135,6 @@ document.addEventListener('submit', async (event) => {
     }
 
     const payload = { body };
-
-    const market = form.querySelector('select[name="market_id"]');
-    if (market?.value) payload.market_id = Number(market.value);
-
     const parent = form.querySelector('input[name="parent_id"]');
     if (parent?.value) payload.parent_id = Number(parent.value);
 
@@ -192,43 +152,12 @@ document.addEventListener('submit', async (event) => {
       } else {
         const list = document.querySelector('[data-stadium-posts]');
         list?.querySelector('.stadium-empty')?.remove();
-        if (list && data.post_html) list.insertAdjacentHTML('afterbegin', data.post_html);
+        if (list && data.post_html) list.insertAdjacentHTML('beforeend', data.post_html);
         form.reset();
         if (typeof data.count === 'number') {
           setPostCount(`${data.count} ${data.count === 1 ? 'post' : 'posts'}`);
         }
       }
-    } catch (error) {
-      window.alert(error.message);
-    } finally {
-      if (submit) submit.disabled = false;
-    }
-    return;
-  }
-
-  if (form.matches('[data-stadium-poll-form]')) {
-    event.preventDefault();
-
-    const question = form.querySelector('input[name="question"]')?.value.trim() ?? '';
-    const options = [...form.querySelectorAll('input[name="options[]"]')]
-      .map((input) => input.value.trim())
-      .filter((value) => value.length > 0);
-
-    if (options.length < 2) {
-      window.alert('Add at least two options.');
-      return;
-    }
-
-    const submit = form.querySelector('button[type="submit"]');
-    if (submit) submit.disabled = true;
-
-    try {
-      const data = await send(form.dataset.pollUrl, 'POST', { question, options });
-      const list = document.querySelector('[data-stadium-polls]');
-      list?.querySelector('.stadium-empty')?.remove();
-      if (list && data.poll_html) list.insertAdjacentHTML('afterbegin', data.poll_html);
-      form.reset();
-      form.hidden = true;
     } catch (error) {
       window.alert(error.message);
     } finally {

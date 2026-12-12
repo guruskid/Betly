@@ -6,10 +6,11 @@ use App\Enums\FixtureStatus;
 use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
-use App\Models\StadiumPoll;
+use App\Models\PredictionResult;
 use App\Models\StadiumPost;
 use App\Models\StadiumPrediction;
 use App\Models\User;
+use App\Services\Stadium\StadiumService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
@@ -34,11 +35,11 @@ class StadiumTest extends TestCase
         $this->get(route('predictions.show', $fixture))
             ->assertOk()
             ->assertSee('The Stadium')
-            ->assertSee('Community predictions')
-            ->assertSee('Market discussions')
-            ->assertSee('Live reactions')
-            ->assertSee('Polls')
-            ->assertSee('Match discussion');
+            ->assertSee('Crowd vs model')
+            ->assertSee('Crowd numbers')
+            ->assertSee('The debate')
+            ->assertSee('Leaderboard')
+            ->assertSee('How it works');
     }
 
     public function test_guests_cannot_post_to_the_stadium(): void
@@ -121,7 +122,7 @@ class StadiumTest extends TestCase
         $this->actingAs($first)->postJson(route('stadium.picks.store', $fixture), [
             'market_id' => $market->id,
             'outcome_code' => 'home',
-        ])->assertOk()->assertJsonPath('message', 'Community pick saved.');
+        ])->assertOk()->assertJsonPath('message', 'Crowd pick saved.');
 
         $response = $this->actingAs($second)->postJson(route('stadium.picks.store', $fixture), [
             'market_id' => $market->id,
@@ -133,35 +134,125 @@ class StadiumTest extends TestCase
         $this->assertStringContainsString('50.0%', (string) $response->json('community_html'));
     }
 
-    public function test_a_poll_can_be_created_and_votes_can_change(): void
+    public function test_crowd_picks_can_diverge_from_the_model(): void
     {
         $this->seed();
 
         $fixture = $this->fixtureWithMarket();
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $users = User::factory()->count(3)->create();
+
+        StadiumPrediction::create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'user_id' => $users[0]->id,
+            'outcome_code' => 'home',
+        ]);
+
+        foreach ([$users[1], $users[2]] as $user) {
+            StadiumPrediction::create([
+                'fixture_id' => $fixture->id,
+                'prediction_market_id' => $market->id,
+                'user_id' => $user->id,
+                'outcome_code' => 'away',
+            ]);
+        }
+
+        $crowd = collect(app(StadiumService::class)->community($fixture, null))
+            ->firstWhere('market_code', 'match_result');
+
+        $this->assertFalse($crowd['agreement']);
+        $this->assertSame('Away Win', $crowd['crowd_top_label']);
+        $this->assertSame('Home Win', $crowd['model_top_label']);
+        $this->assertSame(66.7, $crowd['crowd_top_share']);
+
+        $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('Crowd backs')
+            ->assertSee('Away Win');
+    }
+
+    public function test_settled_picks_appear_as_called_it_receipts(): void
+    {
+        $this->seed();
+
+        $fixture = $this->fixtureWithMarket();
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        $fixture->update([
+            'status' => FixtureStatus::Finished,
+            'home_score' => 2,
+            'away_score' => 0,
+        ]);
+
+        $home = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('prediction_market_id', $market->id)
+            ->where('outcome_code', 'home')
+            ->firstOrFail();
+
+        PredictionResult::create([
+            'prediction_id' => $home->id,
+            'status' => 'won',
+            'actual_outcome' => 'home',
+            'resolved_at' => now(),
+        ]);
+
         $user = User::factory()->create();
 
-        $this->actingAs($user)->postJson(route('stadium.polls.store', $fixture), [
-            'question' => 'Will both teams score?',
-            'options' => ['Yes', 'No'],
-        ])->assertOk()->assertJsonPath('message', 'Poll created.');
+        StadiumPrediction::create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'user_id' => $user->id,
+            'outcome_code' => 'home',
+        ]);
 
-        $poll = StadiumPoll::with('options')->firstOrFail();
-        $yes = $poll->options->firstWhere('label', 'Yes');
-        $no = $poll->options->firstWhere('label', 'No');
+        $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('Called it')
+            ->assertSee('100.0%');
+    }
 
-        $this->actingAs($user)->postJson(route('stadium.polls.vote', $poll), [
-            'option_id' => $yes->id,
-        ])->assertOk();
+    public function test_the_leaderboard_tracks_settled_crowd_picks(): void
+    {
+        $this->seed();
 
-        $this->assertSame(1, (int) $yes->fresh()->votes_count);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $user = User::factory()->create();
 
-        $this->actingAs($user)->postJson(route('stadium.polls.vote', $poll), [
-            'option_id' => $no->id,
-        ])->assertOk();
+        for ($i = 0; $i < 5; $i++) {
+            $fixture = Fixture::factory()->finished()->create();
 
-        $this->assertSame(0, (int) $yes->fresh()->votes_count);
-        $this->assertSame(1, (int) $no->fresh()->votes_count);
-        $this->assertSame(1, $poll->votes()->count());
+            $prediction = Prediction::factory()->create([
+                'fixture_id' => $fixture->id,
+                'prediction_market_id' => $market->id,
+                'outcome_code' => 'home',
+                'outcome_label' => 'Home Win',
+            ]);
+
+            PredictionResult::create([
+                'prediction_id' => $prediction->id,
+                'status' => 'won',
+                'actual_outcome' => 'home',
+                'resolved_at' => now(),
+            ]);
+
+            StadiumPrediction::create([
+                'fixture_id' => $fixture->id,
+                'prediction_market_id' => $market->id,
+                'user_id' => $user->id,
+                'outcome_code' => 'home',
+            ]);
+        }
+
+        $board = app(StadiumService::class)->leaderboard($user);
+
+        $this->assertNotEmpty($board['leaders']);
+        $this->assertSame($user->id, $board['leaders'][0]['user_id']);
+        $this->assertSame(5, $board['leaders'][0]['wins']);
+        $this->assertSame(5, $board['leaders'][0]['total']);
+        $this->assertSame(100.0, $board['leaders'][0]['accuracy']);
+        $this->assertSame(5, $board['mine']['total']);
     }
 
     public function test_reactions_only_accept_the_allowed_emojis(): void

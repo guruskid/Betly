@@ -1,21 +1,15 @@
 @php
     $user = auth()->user();
     $stats = $stadium['stats'];
+    $crowdStats = $stadium['crowd_stats'];
+    $crowd = collect($stadium['crowd'])->take(4);
+    $modelPrompt = collect($stadium['crowd'])->firstWhere('market_code', 'match_result')
+        ?? collect($stadium['crowd'])->first();
     $isLive = $fixture->status->isLive();
-    $polls = $stadium['polls'];
-    $marketThreads = $stadium['market_threads'];
-    $trending = $stadium['trending'];
-    $community = $stadium['community'];
-    $postEndpoint = route('stadium.posts.store', $fixture);
+    $isFinished = $fixture->status->isFinished();
 @endphp
 
-<section
-    class="stadium"
-    id="stadium"
-    data-stadium
-    data-fixture="{{ $fixture->id }}"
-    aria-labelledby="stadium-title"
->
+<section class="stadium" id="stadium" data-stadium data-fixture="{{ $fixture->id }}" aria-labelledby="stadium-title">
     <div class="stadium-head">
         <div>
             <p class="stadium-eyebrow">
@@ -24,67 +18,56 @@
                     <span class="stadium-live"><span class="stadium-live-dot"></span>Live now</span>
                 @endif
             </p>
-            <h2 class="stadium-title" id="stadium-title">{{ $fixture->fixtureLabel() }}</h2>
-            <p class="stadium-subtitle">Match talk, market calls, community picks and live reactions — all in one place.</p>
+            <h2 class="stadium-title" id="stadium-title">Crowd vs model</h2>
+            <p class="stadium-subtitle">One tap per market. See where the stand disagrees with the model, then defend your call in the debate.</p>
         </div>
 
         <div class="stadium-stats">
+            <span class="stadium-chip"><b>{{ number_format($stats['picks']) }}</b> picks</span>
             <span class="stadium-chip"><b>{{ number_format($stats['members']) }}</b> members</span>
-            <span class="stadium-chip"><b>{{ number_format($stats['posts']) }}</b> posts</span>
-            <span class="stadium-chip"><b>{{ number_format($stats['polls']) }}</b> polls</span>
+            @if ($crowdStats['accuracy'] !== null)
+                <span class="stadium-chip"><b>{{ number_format($crowdStats['accuracy'], 1) }}%</b> called it</span>
+            @endif
         </div>
     </div>
 
     <div class="stadium-grid">
         <div class="stadium-main">
             <div class="stadium-card">
-                @auth
-                    <form class="stadium-composer" data-stadium-post-form data-post-url="{{ $postEndpoint }}">
-                        <div class="stadium-composer-head">
-                            <span class="stadium-avatar">{{ $user->initials() }}</span>
-                            <textarea
-                                name="body"
-                                rows="3"
-                                maxlength="600"
-                                required
-                                placeholder="What are you seeing in this match?"
-                            ></textarea>
-                        </div>
+                <div class="stadium-card-head">
+                    <p class="stadium-card-title">Crowd numbers</p>
+                    <span class="stadium-card-count">{{ $crowdStats['participants'] }} {{ \Illuminate\Support\Str::plural('member', $crowdStats['participants']) }}</span>
+                </div>
 
-                        <div class="stadium-composer-actions">
-                            <label class="stadium-select-wrap">
-                                <span>Post in</span>
-                                <select name="market_id" class="stadium-select">
-                                    <option value="">Match discussion</option>
-                                    @foreach ($marketThreads as $thread)
-                                        <option value="{{ $thread['market_id'] }}">{{ $thread['name'] }}</option>
-                                    @endforeach
-                                </select>
-                            </label>
-
-                            <button type="submit" class="stadium-btn stadium-btn-primary" data-post-submit>Post to Stadium</button>
-                        </div>
-                    </form>
-                @else
-                    <div class="stadium-signin">
-                        <p><b>Join the Stadium.</b> Discuss the match, call your markets and see how the crowd splits.</p>
-                        <div>
-                            <a href="{{ route('login') }}" class="stadium-btn stadium-btn-primary">Sign in</a>
-                            <a href="{{ route('register') }}" class="stadium-btn">Create account</a>
-                        </div>
-                    </div>
-                @endauth
+                @include('predictions.partials.stadium-crowd', [
+                    'crowd' => $crowd,
+                    'fixture' => $fixture,
+                ])
             </div>
 
-            @if ($trending !== [])
-                <div class="stadium-card stadium-trending">
-                    <p class="stadium-card-title">Trending discussions</p>
-                    <div class="stadium-trending-list">
-                        @foreach ($trending as $thread)
-                            <span class="stadium-trending-item">
-                                <b>{{ $thread['name'] }}</b>
-                                <span>{{ $thread['posts'] }} {{ \Illuminate\Support\Str::plural('post', $thread['posts']) }} · {{ $thread['likes'] }} likes</span>
-                            </span>
+            @if ($isFinished && $stadium['receipts'] !== [])
+                <div class="stadium-card">
+                    <div class="stadium-card-head">
+                        <p class="stadium-card-title">Called it</p>
+                        <span class="stadium-card-count">{{ $crowdStats['called_it'] }} of {{ $crowdStats['picks'] }} picks</span>
+                    </div>
+
+                    <div class="stadium-receipts">
+                        @foreach ($stadium['receipts'] as $receipt)
+                            <div class="stadium-receipt">
+                                <div class="min-w-0">
+                                    <p class="stadium-receipt-market">{{ $receipt['market_name'] }}</p>
+                                    <p class="stadium-receipt-pick">{{ $receipt['outcome_label'] }}</p>
+                                </div>
+                                <div class="stadium-receipt-users">
+                                    @foreach ($receipt['users'] as $winner)
+                                        <span class="stadium-receipt-user">{{ $winner->initials() }}</span>
+                                    @endforeach
+                                    @if ($receipt['count'] > $receipt['users']->count())
+                                        <span class="stadium-receipt-more">+{{ $receipt['count'] - $receipt['users']->count() }}</span>
+                                    @endif
+                                </div>
+                            </div>
                         @endforeach
                     </div>
                 </div>
@@ -92,9 +75,41 @@
 
             <div class="stadium-card">
                 <div class="stadium-card-head">
-                    <p class="stadium-card-title">Match discussion</p>
-                    <span class="stadium-card-count" data-stadium-post-count>{{ number_format($stats['posts']) }} posts</span>
+                    <p class="stadium-card-title">The debate</p>
+                    <span class="stadium-card-count" data-stadium-post-count>{{ number_format($stats['posts']) }} {{ \Illuminate\Support\Str::plural('post', $stats['posts']) }}</span>
                 </div>
+
+                @if ($modelPrompt)
+                    <div class="stadium-prompt">
+                        <p class="stadium-prompt-label">The model says</p>
+                        <p class="stadium-prompt-call">
+                            {{ $modelPrompt['model_top_label'] }}
+                            <b>{{ number_format((float) $modelPrompt['model_top_probability'], 1) }}%</b>
+                        </p>
+                        <p class="stadium-prompt-copy">Agree or fade? Tell the stand what you see.</p>
+                    </div>
+                @endif
+
+                @auth
+                    <form class="stadium-composer" data-stadium-post-form data-post-url="{{ route('stadium.posts.store', $fixture) }}">
+                        <div class="stadium-composer-head">
+                            <span class="stadium-avatar">{{ $user->initials() }}</span>
+                            <textarea name="body" rows="3" maxlength="600" required placeholder="Make your case…"></textarea>
+                        </div>
+                        <div class="stadium-composer-actions">
+                            <span class="stadium-hint-inline">Picks lock at kick-off. Posts stay open.</span>
+                            <button type="submit" class="stadium-btn stadium-btn-primary" data-post-submit>Post to the debate</button>
+                        </div>
+                    </form>
+                @else
+                    <div class="stadium-signin">
+                        <p><b>Join the stand.</b> Pick with one tap and argue your case.</p>
+                        <div>
+                            <a href="{{ route('login') }}" class="stadium-btn stadium-btn-primary">Sign in</a>
+                            <a href="{{ route('register') }}" class="stadium-btn">Create account</a>
+                        </div>
+                    </div>
+                @endauth
 
                 <div class="stadium-posts" data-stadium-posts>
                     @forelse ($stadium['posts'] as $post)
@@ -105,84 +120,67 @@
                             'isReply' => false,
                         ])
                     @empty
-                        <p class="stadium-empty">No posts yet. Start the conversation.</p>
+                        <p class="stadium-empty">No one has called it yet. Start the debate.</p>
                     @endforelse
                 </div>
             </div>
+
+            @if ($isLive)
+                <div class="stadium-card">
+                    <div class="stadium-card-head">
+                        <p class="stadium-card-title">Live reactions</p>
+                        <span class="stadium-card-count" data-stadium-reaction-total>{{ $stadium['reactions']['total'] }}</span>
+                    </div>
+                    @include('predictions.partials.stadium-reactions', [
+                        'reactions' => $stadium['reactions'],
+                        'emojis' => $stadium['reaction_emojis'],
+                        'fixture' => $fixture,
+                    ])
+                </div>
+            @endif
         </div>
 
         <aside class="stadium-side">
             <div class="stadium-card">
                 <div class="stadium-card-head">
-                    <p class="stadium-card-title">Community predictions</p>
-                    <span class="stadium-card-count">{{ collect($community)->sum('total') }} picks</span>
+                    <p class="stadium-card-title">Leaderboard</p>
+                    <span class="stadium-card-count">5+ settled</span>
                 </div>
-                @include('predictions.partials.stadium-community', [
-                    'community' => $community,
-                    'fixture' => $fixture,
-                ])
+
+                @if ($stadium['leaderboard']['leaders'] !== [])
+                    <div class="stadium-board">
+                        @foreach ($stadium['leaderboard']['leaders'] as $index => $leader)
+                            <div class="stadium-board-row {{ $stadium['leaderboard']['mine'] && $stadium['leaderboard']['mine']['user_id'] === $leader['user_id'] ? 'is-mine' : '' }}">
+                                <span class="stadium-board-rank">{{ $index + 1 }}</span>
+                                <span class="stadium-board-name">{{ $leader['name'] }}</span>
+                                <span class="stadium-board-score">{{ number_format($leader['accuracy'], 1) }}%</span>
+                                <span class="stadium-board-meta">{{ $leader['wins'] }}/{{ $leader['total'] }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                @else
+                    <p class="stadium-empty">The table opens when members have five settled picks.</p>
+                @endif
+
+                @if ($stadium['leaderboard']['mine'])
+                    <div class="stadium-board-you">
+                        <span>Your record</span>
+                        <b>{{ number_format($stadium['leaderboard']['mine']['accuracy'], 1) }}%</b>
+                        <i>{{ $stadium['leaderboard']['mine']['wins'] }}/{{ $stadium['leaderboard']['mine']['total'] }}</i>
+                    </div>
+                @endif
             </div>
 
             <div class="stadium-card">
                 <div class="stadium-card-head">
-                    <p class="stadium-card-title">Market discussions</p>
-                    <span class="stadium-card-count">{{ count($marketThreads) }} markets</span>
+                    <p class="stadium-card-title">How it works</p>
                 </div>
-                <div class="stadium-market-list">
-                    @forelse ($marketThreads as $thread)
-                        <a class="stadium-market-row" href="#stadium" data-market-filter="{{ $thread['market_id'] }}">
-                            <span>{{ $thread['name'] }}</span>
-                            <b>{{ $thread['posts'] }}</b>
-                        </a>
-                    @empty
-                        <p class="stadium-empty">Market threads open with the first post.</p>
-                    @endforelse
-                </div>
-            </div>
-
-            <div class="stadium-card">
-                <div class="stadium-card-head">
-                    <p class="stadium-card-title">Live reactions</p>
-                    <span class="stadium-card-count" data-stadium-reaction-total>{{ $stadium['reactions']['total'] }}</span>
-                </div>
-                @include('predictions.partials.stadium-reactions', [
-                    'reactions' => $stadium['reactions'],
-                    'emojis' => $stadium['reaction_emojis'],
-                    'fixture' => $fixture,
-                ])
-            </div>
-
-            <div class="stadium-card">
-                <div class="stadium-card-head">
-                    <p class="stadium-card-title">Polls</p>
-                    @auth
-                        <button type="button" class="stadium-link" data-poll-toggle>New poll</button>
-                    @endauth
-                </div>
-
-                @auth
-                    <form class="stadium-poll-form" data-stadium-poll-form data-poll-url="{{ route('stadium.polls.store', $fixture) }}" hidden>
-                        <input type="text" name="question" maxlength="140" placeholder="Ask the Stadium…" required>
-                        <div class="stadium-poll-fields">
-                            <input type="text" name="options[]" maxlength="80" placeholder="Option 1" required>
-                            <input type="text" name="options[]" maxlength="80" placeholder="Option 2" required>
-                            <input type="text" name="options[]" maxlength="80" placeholder="Option 3 (optional)">
-                            <input type="text" name="options[]" maxlength="80" placeholder="Option 4 (optional)">
-                        </div>
-                        <button type="submit" class="stadium-btn stadium-btn-primary">Create poll</button>
-                    </form>
-                @endauth
-
-                <div class="stadium-polls" data-stadium-polls>
-                    @forelse ($polls as $poll)
-                        @include('predictions.partials.stadium-poll', [
-                            'poll' => $poll,
-                            'fixture' => $fixture,
-                        ])
-                    @empty
-                        <p class="stadium-empty">No polls yet. Ask the first question.</p>
-                    @endforelse
-                </div>
+                <ul class="stadium-rules">
+                    <li><b>One tap.</b> Pick an outcome per market before kick-off.</li>
+                    <li><b>Crowd vs model.</b> The bar shows crowd share; the marker is the model's number.</li>
+                    <li><b>Receipts.</b> Settled picks count toward your accuracy and the leaderboard.</li>
+                    <li><b>No money.</b> This is reputation, not a wager.</li>
+                </ul>
             </div>
         </aside>
     </div>

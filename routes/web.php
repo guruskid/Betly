@@ -95,8 +95,6 @@ Route::middleware(['auth', 'throttle:stadium', 'not-self-excluded'])->prefix('st
     Route::post('/posts/{post}/like', [StadiumController::class, 'likePost'])->name('posts.like');
     Route::post('/fixtures/{fixture}/reactions', [StadiumController::class, 'react'])->name('reactions.store');
     Route::post('/fixtures/{fixture}/picks', [StadiumController::class, 'pick'])->name('picks.store');
-    Route::post('/fixtures/{fixture}/polls', [StadiumController::class, 'storePoll'])->name('polls.store');
-    Route::post('/polls/{poll}/vote', [StadiumController::class, 'vote'])->name('polls.vote');
 });
 Route::post('/builder/remove/{prediction}', [BuilderController::class, 'remove'])->name('builder.remove')->middleware('not-self-excluded');
 Route::post('/builder/clear', [BuilderController::class, 'clear'])->name('builder.clear')->middleware('not-self-excluded');

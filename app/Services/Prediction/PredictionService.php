@@ -2,6 +2,7 @@
 
 namespace App\Services\Prediction;
 
+use App\Enums\FixtureStatus;
 use App\Enums\PredictionConfidence;
 use App\Models\Fixture;
 use App\Models\Prediction;
@@ -32,7 +33,14 @@ class PredictionService
     public function generateForUpcoming(int $limit = 24, bool $force = false): array
     {
         $fixtures = Fixture::query()
-            ->upcoming()
+            // Scope this to fixtures that are genuinely open for predictions.
+            // The public "upcoming" scope also keeps live matches (and recently
+            // started ones) so the desk stays populated, but ordering by
+            // kickoff put those at the front of every batch and the limit was
+            // applied before the isPredictionOpen() filter, so generation could
+            // keep selecting the same unscoreable fixtures and return zero.
+            ->where('status', FixtureStatus::Scheduled->value)
+            ->where('kickoff_at', '>', now())
             ->real()
             ->with(['league', 'homeTeam', 'awayTeam'])
             ->when(! $force, fn ($query) => $query->whereDoesntHave('predictions'))

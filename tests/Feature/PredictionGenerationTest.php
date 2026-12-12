@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\FixtureStatus;
 use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
@@ -129,6 +130,35 @@ class PredictionGenerationTest extends TestCase
             'model_version' => 'betly-test-1.0',
             'probability' => 49.20,
         ]);
+    }
+
+    public function test_live_and_started_fixtures_do_not_block_the_generation_batch(): void
+    {
+        $this->seed();
+
+        // Live matches and stale "scheduled" rows stay in the public upcoming
+        // scope, and they are ordered by kickoff before a real upcoming match.
+        $live = Fixture::factory()->create([
+            'kickoff_at' => now()->subHours(2),
+            'status' => FixtureStatus::Live,
+        ]);
+        $stale = Fixture::factory()->create([
+            'kickoff_at' => now()->subMinutes(5),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+        $open = Fixture::factory()->create([
+            'kickoff_at' => now()->addHours(3),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+
+        $this->fakeEngine($open);
+
+        $result = app(PredictionService::class)->generateForUpcoming(10);
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame(1, $result['fixtures']);
+        $this->assertSame(5, Prediction::where('fixture_id', $open->id)->count());
+        $this->assertSame(0, Prediction::whereIn('fixture_id', [$live->id, $stale->id])->count());
     }
 
     private function fakeEngine(Fixture $fixture): void

@@ -225,6 +225,34 @@ class AppState extends ChangeNotifier {
   Future<void> refresh() => load();
   Future<void> retry() => load();
 
+  /// Cheap poll used by the live board. It replaces the in-play fixtures
+  /// without reloading the whole bootstrap payload, and drops matches that
+  /// have finished so a stale score never lingers on the board.
+  Future<void> refreshLive() async {
+    if (_disposed || _usesDemoRepository) {
+      return;
+    }
+
+    try {
+      final live = await _repository.fetchLiveFixtures();
+      if (_disposed) {
+        return;
+      }
+
+      final liveIds = live.map((view) => view.fixture.id).toSet();
+      _fixtures = <FixtureView>[
+        ...live,
+        ..._fixtures.where(
+          (view) => !view.fixture.isInPlay && !liveIds.contains(view.fixture.id),
+        ),
+      ];
+      _lastSyncedAt = DateTime.now();
+      _notify();
+    } catch (_) {
+      // Keep the last known scores; the next poll or pull-to-refresh retries.
+    }
+  }
+
   Future<void> _loadLocalState() async {
     if (_storageLoaded) {
       return;

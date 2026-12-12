@@ -30,4 +30,15 @@ class FixtureController extends Controller
             'data' => $mobile->fixture($fixture, $request->user(), true),
         ]);
     }
+
+    /**
+     * Lightweight feed for the live scoreboard. Polling this instead of the
+     * full bootstrap keeps the mobile refresh cheap while a match is in play.
+     */
+    public function live(Request $request, MobileDataService $mobile): JsonResponse
+    {
+        return response()->json([
+            'data' => $mobile->liveFixtures($request->user()),
+        ]);
+    }
 }

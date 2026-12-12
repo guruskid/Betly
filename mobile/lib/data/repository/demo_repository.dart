@@ -22,6 +22,13 @@ class DemoAppRepository implements AppRepository {
   }
 
   @override
+  Future<List<FixtureView>> fetchLiveFixtures() async {
+    return SampleData.fixtureViews
+        .where((view) => view.fixture.isInPlay)
+        .toList();
+  }
+
+  @override
   Future<List<HistoryRecord>> fetchHistory() async => SampleData.history;
 
   @override

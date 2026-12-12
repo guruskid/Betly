@@ -39,6 +39,14 @@ class ApiAppRepository implements AppRepository {
   }
 
   @override
+  Future<List<FixtureView>> fetchLiveFixtures() async {
+    final json = await _client.get('fixtures/live');
+    return _list(json, 'fixtures')
+        .map((value) => FixtureView.fromJson(_map(value)))
+        .toList();
+  }
+
+  @override
   Future<List<HistoryRecord>> fetchHistory() async {
     final json = await _client.get('history');
     return _list(

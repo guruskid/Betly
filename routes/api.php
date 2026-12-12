@@ -19,6 +19,7 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
     Route::middleware(['mobile-auth:optional', 'throttle:mobile-public'])->group(function (): void {
         Route::get('bootstrap', BootstrapController::class)->name('bootstrap');
         Route::get('fixtures', [FixtureController::class, 'index'])->name('fixtures.index');
+        Route::get('fixtures/live', [FixtureController::class, 'live'])->name('fixtures.live');
         Route::get('fixtures/{fixture}', [FixtureController::class, 'show'])->name('fixtures.show');
         Route::get('history', HistoryController::class)->name('history');
         Route::get('bookmakers', BookmakerController::class)->name('bookmakers');

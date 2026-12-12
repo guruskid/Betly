@@ -49,7 +49,7 @@ class _LiveScreenState extends State<LiveScreen> {
       }
       final state = AppScope.of(context);
       if (state.liveFixtures.isNotEmpty) {
-        state.refresh();
+        state.refreshLive();
       }
     });
   }

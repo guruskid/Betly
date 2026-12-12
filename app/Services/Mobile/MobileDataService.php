@@ -51,6 +51,29 @@ class MobileDataService
     }
 
     /**
+     * Matches in play only, for the mobile live scoreboard.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function liveFixtures(?User $user): array
+    {
+        return Fixture::query()
+            ->liveNow()
+            ->real()
+            ->with([
+                'league',
+                'homeTeam',
+                'awayTeam',
+                'predictions.market',
+            ])
+            ->orderBy('kickoff_at')
+            ->limit(120)
+            ->get()
+            ->map(fn (Fixture $fixture): array => $this->fixture($fixture, $user))
+            ->all();
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function fixture(Fixture $fixture, ?User $user, bool $withHeadToHead = false): array

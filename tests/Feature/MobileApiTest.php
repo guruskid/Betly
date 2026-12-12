@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\FixtureStatus;
 use App\Models\Fixture;
 use App\Models\MobileAccessToken;
 use App\Models\Plan;
@@ -408,6 +409,31 @@ class MobileApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data.predictions')
             ->assertJsonPath('data.predictions.0.outcome_label', '2-1');
+    }
+
+    public function test_live_feed_returns_only_matches_in_play(): void
+    {
+        $this->seed();
+
+        $live = Fixture::factory()->create([
+            'kickoff_at' => now()->subHour(),
+            'status' => FixtureStatus::Live,
+            'minute' => 63,
+        ]);
+        $halftime = Fixture::factory()->create([
+            'kickoff_at' => now()->subMinutes(50),
+            'status' => FixtureStatus::Halftime,
+        ]);
+        Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        Fixture::factory()->finished();
+
+        $response = $this->getJson('/api/v1/mobile/fixtures/live')->assertOk();
+
+        $ids = collect($response->json('data'))->pluck('id')->all();
+
+        $this->assertContains($live->id, $ids);
+        $this->assertContains($halftime->id, $ids);
+        $this->assertCount(2, $ids);
     }
 
     public function test_saved_prediction_can_be_toggled_and_listed(): void

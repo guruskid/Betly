@@ -6,7 +6,9 @@ use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Services\Prediction\PredictionService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -20,39 +22,7 @@ class PredictionGenerationTest extends TestCase
 
         $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
 
-        Http::fake([
-            '*/predict' => Http::response([
-                'predictions' => [[
-                    'fixture_id' => $fixture->id,
-                    'model_version' => 'betly-test-1.0',
-                    'experimental' => true,
-                    'data_quality' => 0.75,
-                    'expected_goals' => ['home' => 1.62, 'away' => 1.08, 'total' => 2.7],
-                    'markets' => [
-                        [
-                            'code' => 'match_result',
-                            'name' => 'Match Result',
-                            'category' => 'result',
-                            'outcomes' => [
-                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 49.2, 'confidence' => 'medium', 'explanation' => 'Home edge.'],
-                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 27.1, 'confidence' => 'low', 'explanation' => 'Draw.'],
-                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 23.7, 'confidence' => 'low', 'explanation' => 'Away.'],
-                            ],
-                        ],
-                        [
-                            'code' => 'btts',
-                            'name' => 'Both Teams To Score',
-                            'category' => 'goals',
-                            'outcomes' => [
-                                ['code' => 'yes', 'label' => 'Both Teams To Score — Yes', 'probability' => 54.0, 'confidence' => 'medium', 'explanation' => 'Both score.'],
-                                ['code' => 'no', 'label' => 'Both Teams To Score — No', 'probability' => 46.0, 'confidence' => 'low', 'explanation' => 'One blank.'],
-                            ],
-                        ],
-                    ],
-                ]],
-                'model' => ['version' => 'betly-test-1.0', 'experimental' => true],
-            ]),
-        ]);
+        $this->fakeEngine($fixture);
 
         $result = app(PredictionService::class)->generateForFixtures([$fixture]);
 
@@ -106,5 +76,95 @@ class PredictionGenerationTest extends TestCase
         app(PredictionService::class)->generateForFixtures([$fixture]);
 
         $this->assertSame(0, Prediction::count());
+    }
+
+    public function test_a_concurrent_insert_of_the_same_outcome_is_merged_instead_of_failing(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $this->fakeEngine($fixture);
+
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $inserted = false;
+
+        // Simulate a second generator writing the row between the lookup and
+        // the insert, which is what happens when a queue worker and a CLI
+        // backfill select the same fixture at the same moment.
+        DB::listen(function (QueryExecuted $query) use (&$inserted, $fixture, $market): void {
+            if ($inserted || ! str_contains($query->sql, 'select * from `predictions`')) {
+                return;
+            }
+
+            if (! str_contains($query->sql, '`outcome_code`')) {
+                return;
+            }
+
+            $inserted = true;
+
+            DB::table('predictions')->insert([
+                'fixture_id' => $fixture->id,
+                'prediction_market_id' => $market->id,
+                'outcome_code' => 'home',
+                'model_version' => 'rival-1.0',
+                'outcome_label' => 'Home Win',
+                'probability' => 33.0,
+                'confidence' => 'low',
+                'explanation' => 'Rival generator.',
+                'is_recommended' => false,
+                'is_experimental' => true,
+                'generated_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame(5, Prediction::where('fixture_id', $fixture->id)->count());
+        $this->assertDatabaseHas('predictions', [
+            'fixture_id' => $fixture->id,
+            'outcome_code' => 'home',
+            'model_version' => 'betly-test-1.0',
+            'probability' => 49.20,
+        ]);
+    }
+
+    private function fakeEngine(Fixture $fixture): void
+    {
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => true,
+                    'data_quality' => 0.75,
+                    'expected_goals' => ['home' => 1.62, 'away' => 1.08, 'total' => 2.7],
+                    'markets' => [
+                        [
+                            'code' => 'match_result',
+                            'name' => 'Match Result',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 49.2, 'confidence' => 'medium', 'explanation' => 'Home edge.'],
+                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 27.1, 'confidence' => 'low', 'explanation' => 'Draw.'],
+                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 23.7, 'confidence' => 'low', 'explanation' => 'Away.'],
+                            ],
+                        ],
+                        [
+                            'code' => 'btts',
+                            'name' => 'Both Teams To Score',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'yes', 'label' => 'Both Teams To Score — Yes', 'probability' => 54.0, 'confidence' => 'medium', 'explanation' => 'Both score.'],
+                                ['code' => 'no', 'label' => 'Both Teams To Score — No', 'probability' => 46.0, 'confidence' => 'low', 'explanation' => 'One blank.'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => true],
+            ]),
+        ]);
     }
 }

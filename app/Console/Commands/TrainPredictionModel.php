@@ -35,7 +35,22 @@ class TrainPredictionModel extends Command
         $this->info("Posting {$count} matches to the AI engine...");
 
         try {
-            $result = $predictions->train($dataset['matches'], $dataset['demo'] ? 'demo dataset' : 'provider dataset');
+            $json = json_encode(
+                [
+                    'matches' => $dataset['matches'],
+                    'notes' => $dataset['demo'] ? 'demo dataset' : 'provider dataset',
+                ],
+                JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE,
+            );
+
+            // The dataset array is the largest object in the process. Drop it
+            // before the HTTP request so large imports fit under the CLI
+            // memory limit instead of exhausting it during JSON encoding.
+            unset($dataset);
+
+            $result = $predictions->trainEncoded($json);
+
+            unset($json);
         } catch (Throwable $exception) {
             Log::error('AI model training failed', ['error' => $exception->getMessage()]);
             $this->error($exception->getMessage());

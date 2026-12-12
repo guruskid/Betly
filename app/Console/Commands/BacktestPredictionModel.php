@@ -36,7 +36,19 @@ class BacktestPredictionModel extends Command
         $this->info("Sending {$count} matches to the backtest engine...");
 
         try {
-            $result = $predictions->backtest($dataset['matches'], max(2, min(8, (int) $this->option('folds'))));
+            $json = json_encode(
+                [
+                    'matches' => $dataset['matches'],
+                    'folds' => max(2, min(8, (int) $this->option('folds'))),
+                ],
+                JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE,
+            );
+
+            unset($dataset);
+
+            $result = $predictions->backtestEncoded($json);
+
+            unset($json);
         } catch (Throwable $exception) {
             Log::error('AI model backtest failed', ['error' => $exception->getMessage()]);
             $this->error($exception->getMessage());

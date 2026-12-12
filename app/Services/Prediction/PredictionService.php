@@ -9,6 +9,7 @@ use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Services\PredictionNotificationDispatcher;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -122,9 +123,8 @@ class PredictionService
      */
     private function storePrediction(Fixture $fixture, array $payload): int
     {
-        $stored = 0;
-
-        DB::transaction(function () use ($fixture, $payload, &$stored): void {
+        return DB::transaction(function () use ($fixture, $payload): int {
+            $stored = 0;
             $odds = $fixture->external_payload['consensus_odds'] ?? null;
             $modelVersion = (string) ($payload['model_version'] ?? 'unknown');
             $experimental = (bool) ($payload['experimental'] ?? true);
@@ -172,7 +172,7 @@ class PredictionService
                     $edge = $bookmakerOdds && $implied !== null ? round($probability - $implied, 2) : null;
                     $confidence = PredictionConfidence::tryFrom((string) ($outcome['confidence'] ?? 'low')) ?? PredictionConfidence::Low;
 
-                    $prediction = Prediction::updateOrCreate(
+                    $prediction = $this->upsertPrediction(
                         [
                             'fixture_id' => $fixture->id,
                             'prediction_market_id' => $market->id,
@@ -205,9 +205,46 @@ class PredictionService
                 }
             }
 
-        });
+            return $stored;
+        }, 3);
+    }
 
-        return $stored;
+    /**
+     * Concurrent generators (queue workers, admin actions and CLI backfills)
+     * can select the same fixture at once. When the winning process inserts
+     * the row first, retry so the loser updates it instead of aborting.
+     *
+     * @param  array{fixture_id: int, prediction_market_id: int, outcome_code: string}  $key
+     * @param  array<string, mixed>  $attributes
+     */
+    private function upsertPrediction(array $key, array $attributes): Prediction
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return Prediction::updateOrCreate($key, $attributes);
+            } catch (QueryException $exception) {
+                if ($attempt >= 5 || ! $this->isDuplicatePredictionWrite($exception)) {
+                    throw $exception;
+                }
+
+                // Under REPEATABLE READ the re-read inside firstOrCreate can
+                // still miss the row a competing transaction just committed.
+                // A locking read bypasses the snapshot, so update it directly.
+                $existing = Prediction::query()->where($key)->lockForUpdate()->first();
+
+                if ($existing !== null) {
+                    $existing->fill($attributes)->save();
+
+                    return $existing;
+                }
+            }
+        }
+    }
+
+    private function isDuplicatePredictionWrite(QueryException $exception): bool
+    {
+        return (string) ($exception->errorInfo[0] ?? '') === '23000'
+            && (int) ($exception->errorInfo[1] ?? 0) === 1062;
     }
 
     private function archivePendingHistory(Prediction $prediction, Fixture $fixture): void
@@ -320,5 +357,26 @@ class PredictionService
         SystemSetting::put('ai.last_training_samples', (string) ($result['samples'] ?? 0), 'integer', 'ai');
 
         return $result;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function trainEncoded(string $json): array
+    {
+        $result = $this->client->trainEncoded($json);
+
+        SystemSetting::put('ai.last_trained_at', now()->toIso8601String(), 'datetime', 'ai');
+        SystemSetting::put('ai.last_training_samples', (string) ($result['samples'] ?? 0), 'integer', 'ai');
+
+        return $result;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function backtestEncoded(string $json): array
+    {
+        return $this->client->backtestEncoded($json);
     }
 }

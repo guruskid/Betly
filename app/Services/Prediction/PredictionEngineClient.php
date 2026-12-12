@@ -64,6 +64,25 @@ class PredictionEngineClient
     }
 
     /**
+     * Send a payload that is already JSON encoded. Large training sets use this
+     * path so Guzzle does not hold a second encoded copy of the dataset in
+     * memory (the PHP CLI memory limit is shared with the dataset itself).
+     *
+     * @return array<string, mixed>
+     */
+    public function trainEncoded(string $json): array
+    {
+        $token = config('services.betly_ai.train_token');
+
+        return $this->postRaw(
+            '/train',
+            $json,
+            $token ? ['X-Train-Token' => $token] : [],
+            timeout: 600,
+        );
+    }
+
+    /**
      * @param  array<int, array<string, mixed>>  $matches
      * @return array<string, mixed>
      */
@@ -77,6 +96,21 @@ class PredictionEngineClient
             $token ? ['X-Train-Token' => $token] : [],
             timeout: 900,
             retries: 0,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function backtestEncoded(string $json): array
+    {
+        $token = config('services.betly_ai.train_token');
+
+        return $this->postRaw(
+            '/backtest',
+            $json,
+            $token ? ['X-Train-Token' => $token] : [],
+            timeout: 900,
         );
     }
 
@@ -137,6 +171,46 @@ class PredictionEngineClient
         }
 
         return $json;
+    }
+
+    /**
+     * @param  array<string, string>  $headers
+     * @return array<string, mixed>
+     */
+    private function postRaw(string $path, string $json, array $headers = [], ?int $timeout = null): array
+    {
+        return $this->withCircuitBreaker(function () use ($path, $json, $headers, $timeout): array {
+            if (! $this->enabled) {
+                throw new PredictionEngineException('AI engine is disabled by configuration.');
+            }
+
+            try {
+                $response = Http::baseUrl(rtrim($this->baseUrl, '/'))
+                    ->withHeaders($headers)
+                    ->acceptJson()
+                    ->timeout($timeout ?? $this->timeout)
+                    ->withBody($json, 'application/json')
+                    ->post($path);
+            } catch (ConnectionException $exception) {
+                Log::error('AI engine connection failed', ['path' => $path, 'error' => $exception->getMessage()]);
+                throw new PredictionEngineException('The prediction engine is unavailable. Start the AI service and retry.', previous: $exception);
+            }
+
+            if (! $response->successful()) {
+                Log::error('AI engine returned an error', ['path' => $path, 'status' => $response->status(), 'body' => mb_substr($response->body(), 0, 1000)]);
+                $detail = $response->json('detail');
+                $message = is_array($detail) ? json_encode($detail) : ($detail ?? 'Unknown error');
+                throw new PredictionEngineException("Prediction engine error ({$response->status()}): {$message}");
+            }
+
+            $decoded = $response->json();
+
+            if (! is_array($decoded)) {
+                throw new PredictionEngineException('The prediction engine returned an invalid response.');
+            }
+
+            return $decoded;
+        });
     }
 
     /**

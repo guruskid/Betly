@@ -23,6 +23,56 @@ class BettingSlipWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_json_builder_add_keeps_the_page_state_and_counts_selections(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+        ]);
+
+        $this->postJson(route('builder.add', $prediction))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('message', 'Added to your prediction builder.');
+
+        $this->postJson(route('builder.add', $prediction))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('already', true)
+            ->assertJsonPath('count', 1);
+
+        $this->assertSame([$prediction->id], session('builder.selections'));
+    }
+
+    public function test_json_builder_add_reports_a_closed_fixture_without_redirecting(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->subHour(),
+            'status' => FixtureStatus::Live,
+        ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+        ]);
+
+        $this->postJson(route('builder.add', $prediction))
+            ->assertStatus(422)
+            ->assertJsonPath('ok', false)
+            ->assertJsonPath('message', 'That prediction is no longer open.');
+    }
+
     public function test_a_started_match_cannot_enter_the_builder_or_a_slip(): void
     {
         $this->seed();

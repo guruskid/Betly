@@ -120,10 +120,10 @@
                     <a href="{{ route('saved-filters.index') }}" class="icon-btn h-9 w-9" title="Saved filters" aria-label="Saved filters">
                         <i data-lucide="list-filter" class="h-4 w-4"></i>
                     </a>
-                    <a href="{{ route('builder.index') }}" class="relative icon-btn h-9 w-9" title="Prediction builder" aria-label="Prediction builder">
+                    <a href="{{ route('builder.index') }}" class="relative icon-btn h-9 w-9" data-builder-link title="Prediction builder" aria-label="Prediction builder">
                         <i data-lucide="layers" class="h-4 w-4"></i>
                         @if (count((array) session('builder.selections', [])) > 0)
-                            <span class="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-electric-400 px-1 text-[9px] font-bold text-ink-950">{{ count((array) session('builder.selections', [])) }}</span>
+                            <span class="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-electric-400 px-1 text-[9px] font-bold text-ink-950" data-builder-count>{{ count((array) session('builder.selections', [])) }}</span>
                         @endif
                     </a>
                     <div x-data="{ open: false }" class="relative">
@@ -157,10 +157,10 @@
                         </div>
                     </div>
                 @else
-                    <a href="{{ route('builder.index') }}" class="relative icon-btn h-9 w-9" title="Prediction builder" aria-label="Prediction builder">
+                    <a href="{{ route('builder.index') }}" class="relative icon-btn h-9 w-9" data-builder-link title="Prediction builder" aria-label="Prediction builder">
                         <i data-lucide="layers" class="h-4 w-4"></i>
                         @if (count((array) session('builder.selections', [])) > 0)
-                            <span class="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-electric-400 px-1 text-[9px] font-bold text-ink-950">{{ count((array) session('builder.selections', [])) }}</span>
+                            <span class="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-electric-400 px-1 text-[9px] font-bold text-ink-950" data-builder-count>{{ count((array) session('builder.selections', [])) }}</span>
                         @endif
                     </a>
                     <a href="{{ route('login') }}" class="btn-ghost btn-sm">Sign in</a>
@@ -169,10 +169,10 @@
             </div>
 
             <div class="flex items-center gap-2 lg:hidden">
-                <a href="{{ route('builder.index') }}" class="relative icon-btn h-9 w-9" aria-label="Prediction builder">
+                <a href="{{ route('builder.index') }}" class="relative icon-btn h-9 w-9" data-builder-link aria-label="Prediction builder">
                     <i data-lucide="layers" class="h-4 w-4"></i>
                     @if (count((array) session('builder.selections', [])) > 0)
-                        <span class="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-electric-400 px-1 text-[9px] font-bold text-ink-950">{{ count((array) session('builder.selections', [])) }}</span>
+                        <span class="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-electric-400 px-1 text-[9px] font-bold text-ink-950" data-builder-count>{{ count((array) session('builder.selections', [])) }}</span>
                     @endif
                 </a>
                 <button type="button" x-data @click="$dispatch('toggle-mobile-nav')" class="icon-btn h-9 w-9" aria-label="Open navigation">

@@ -320,7 +320,7 @@
                                                         <i data-lucide="lock" class="h-2.5 w-2.5"></i> Pro
                                                     </a>
                                                 @else
-                                                    <form method="POST" action="{{ route('builder.add', $suggestion['prediction_id']) }}" data-ajax="true">
+                                                    <form method="POST" action="{{ route('builder.add', $suggestion['prediction_id']) }}" data-builder-add>
                                                         @csrf
                                                         <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f5faf6] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $suggestion['outcome'] }} to builder">
                                                             <i data-lucide="plus" class="h-2.5 w-2.5"></i> Add
@@ -413,3 +413,7 @@
         @endif
     </div>
 @endsection
+
+@push('scripts')
+    <script type="module" src="{{ asset('assets/builder-add.js').'?v='.(@filemtime(public_path('assets/builder-add.js')) ?: '1') }}"></script>
+@endpush

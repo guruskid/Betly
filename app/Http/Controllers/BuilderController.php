@@ -10,6 +10,7 @@ use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Bookmakers\BettingSlipService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -98,35 +99,81 @@ class BuilderController extends Controller
         ]);
     }
 
-    public function add(Request $request, Prediction $prediction): RedirectResponse
+    public function add(Request $request, Prediction $prediction): RedirectResponse|JsonResponse
     {
         $prediction->loadMissing(['fixture', 'market']);
+        $wantsJson = $request->expectsJson();
+
+        $fail = function (string $message, int $status = 422, array $extra = []) use ($wantsJson) {
+            if ($wantsJson) {
+                return response()->json(['ok' => false, 'message' => $message] + $extra, $status);
+            }
+
+            return back()->with('error', $message);
+        };
 
         if ($prediction->isLocked() || ! $prediction->fixture->isPredictionOpen() || ! $prediction->market->is_active) {
-            return back()->with('error', 'That prediction is no longer open.');
+            return $fail('That prediction is no longer open.');
         }
 
         if (! $this->access->canAccessMarket($prediction->market->code, $request->user())) {
+            if ($wantsJson) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => 'That market is part of Pro access. Choose a plan to unlock it.',
+                    'upgrade' => true,
+                    'pricing_url' => route('pricing'),
+                ], 403);
+            }
+
             return redirect()->route('pricing')->with('error', 'That market is part of Pro access. Choose a plan to unlock it.');
         }
 
         $ids = $this->selectedIds();
 
         if (count($ids) >= $this->access->maxBuilderSelections($request->user())) {
-            return redirect()->route('pricing')->with('error', 'Your current plan allows '.$this->access->maxBuilderSelections($request->user()).' selections. Upgrade for up to 20.');
+            $message = 'Your current plan allows '.$this->access->maxBuilderSelections($request->user()).' selections. Upgrade for up to 20.';
+
+            if ($wantsJson) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => $message,
+                    'upgrade' => true,
+                    'pricing_url' => route('pricing'),
+                ], 422);
+            }
+
+            return redirect()->route('pricing')->with('error', $message);
         }
 
         if (in_array($prediction->id, $ids, true)) {
+            if ($wantsJson) {
+                return response()->json([
+                    'ok' => true,
+                    'already' => true,
+                    'count' => count($ids),
+                    'message' => 'That prediction is already in your builder.',
+                ]);
+            }
+
             return back()->with('info', 'That prediction is already in your builder.');
         }
 
         $predictions = $this->selectedPredictions($ids);
         if ($predictions->contains(fn (Prediction $selected): bool => $selected->fixture_id === $prediction->fixture_id)) {
-            return back()->with('error', 'A bookmaker slip can only contain one selection from each match. Remove the existing selection first.');
+            return $fail('A bookmaker slip can only contain one selection from each match. Remove the existing selection first.');
         }
 
         $ids[] = $prediction->id;
         Session::put(self::SESSION_KEY, array_values(array_unique($ids)));
+
+        if ($wantsJson) {
+            return response()->json([
+                'ok' => true,
+                'count' => count($ids),
+                'message' => 'Added to your prediction builder.',
+            ]);
+        }
 
         return back()->with('success', 'Added to your prediction builder.');
     }

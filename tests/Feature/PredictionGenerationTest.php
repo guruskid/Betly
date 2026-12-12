@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\FixtureStatus;
 use App\Models\Fixture;
 use App\Models\Prediction;
+use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
 use App\Services\Prediction\PredictionService;
 use Illuminate\Database\Events\QueryExecuted;
@@ -193,6 +194,55 @@ class PredictionGenerationTest extends TestCase
         $this->assertSame(0, $result['predictions']);
         $this->assertArrayHasKey($fixture->id, $result['errors']);
         $this->assertSame(0, Prediction::count());
+    }
+
+    public function test_a_concurrent_history_insert_is_merged_instead_of_failing_the_batch(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $this->fakeEngine($fixture);
+
+        $inserted = false;
+
+        // Inject a competing history row immediately before this process tries
+        // to archive its recommended pick, which is what happens when the
+        // scheduled job and a manual backfill score the same fixture.
+        DB::beforeExecuting(function (string $query) use (&$inserted): void {
+            if ($inserted || ! str_starts_with($query, 'insert into `prediction_history`')) {
+                return;
+            }
+
+            $inserted = true;
+
+            DB::table('prediction_history')->insert([
+                'prediction_id' => Prediction::query()->latest('id')->value('id'),
+                'fixture_label' => 'Rival fixture',
+                'league_name' => 'Rival league',
+                'market_name' => 'Rival market',
+                'market_category' => 'result',
+                'outcome_label' => 'Rival pick',
+                'probability' => 10.0,
+                'confidence' => 'low',
+                'status' => 'pending',
+                'kickoff_at' => now(),
+                'snapshot' => json_encode([]),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame(5, Prediction::where('fixture_id', $fixture->id)->count());
+
+        // Both recommended markets archive a row; the collided one is merged.
+        $this->assertSame(2, PredictionHistory::where('fixture_id', $fixture->id)->count());
+        $this->assertDatabaseHas('prediction_history', [
+            'fixture_id' => $fixture->id,
+            'outcome_label' => 'Home Win',
+        ]);
     }
 
     private function fakeEngine(Fixture $fixture): void

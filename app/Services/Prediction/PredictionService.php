@@ -269,7 +269,7 @@ class PredictionService
             try {
                 return Prediction::updateOrCreate($key, $attributes);
             } catch (QueryException $exception) {
-                if ($attempt >= 5 || ! $this->isDuplicatePredictionWrite($exception)) {
+                if ($attempt >= 5 || ! $this->isDuplicateWrite($exception)) {
                     throw $exception;
                 }
 
@@ -287,7 +287,7 @@ class PredictionService
         }
     }
 
-    private function isDuplicatePredictionWrite(QueryException $exception): bool
+    private function isDuplicateWrite(QueryException $exception): bool
     {
         return (string) ($exception->errorInfo[0] ?? '') === '23000'
             && (int) ($exception->errorInfo[1] ?? 0) === 1062;
@@ -304,7 +304,7 @@ class PredictionService
             return;
         }
 
-        $history->fill([
+        $this->saveHistory($history, [
             'fixture_id' => $fixture->id,
             'league_id' => $fixture->league_id,
             'fixture_label' => $fixture->fixtureLabel(),
@@ -332,9 +332,47 @@ class PredictionService
                 'actual_outcome' => null,
                 'published_at' => now()->toIso8601String(),
             ],
-        ])->save();
+        ]);
 
         PredictionHistory::markPrimaryForFixture($fixture);
+    }
+
+    /**
+     * A queue worker and a CLI backfill can archive the same recommended
+     * prediction at once. The losing writer has to update the row the winner
+     * inserted instead of failing the whole fixture batch.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function saveHistory(PredictionHistory $history, array $attributes): void
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                $history->fill($attributes)->save();
+
+                return;
+            } catch (QueryException $exception) {
+                if ($attempt >= 5 || ! $this->isDuplicateWrite($exception)) {
+                    throw $exception;
+                }
+
+                $existing = PredictionHistory::query()
+                    ->where('prediction_id', $history->prediction_id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($existing === null) {
+                    continue;
+                }
+
+                // Never rewrite a history row that has already been settled.
+                if ($existing->status?->isSettled()) {
+                    return;
+                }
+
+                $history = $existing;
+            }
+        }
     }
 
     /**

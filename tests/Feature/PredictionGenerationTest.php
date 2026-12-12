@@ -161,6 +161,40 @@ class PredictionGenerationTest extends TestCase
         $this->assertSame(0, Prediction::whereIn('fixture_id', [$live->id, $stale->id])->count());
     }
 
+    public function test_missing_active_markets_are_reported_instead_of_silently_storing_nothing(): void
+    {
+        $this->seed();
+        PredictionMarket::query()->update(['is_active' => false]);
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame(0, $result['predictions']);
+        $this->assertNotEmpty($result['errors']);
+        $this->assertSame(0, Prediction::count());
+    }
+
+    public function test_empty_engine_response_is_reported_as_an_error(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => true],
+            ]),
+        ]);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame(0, $result['predictions']);
+        $this->assertArrayHasKey($fixture->id, $result['errors']);
+        $this->assertSame(0, Prediction::count());
+    }
+
     private function fakeEngine(Fixture $fixture): void
     {
         Http::fake([

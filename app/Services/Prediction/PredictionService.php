@@ -63,6 +63,19 @@ class PredictionService
         $stored = 0;
         $errors = [];
 
+        if (PredictionMarket::query()->where('is_active', true)->doesntExist()) {
+            $message = 'No active prediction markets are configured. Run `php artisan db:seed --class=PredictionMarketSeeder`.';
+
+            SystemSetting::put('ai.last_error', $message, 'string', 'ai');
+            Log::error('AI prediction generation skipped: no active markets', ['fixtures' => $fixtures->count()]);
+
+            return [
+                'fixtures' => $fixtures->count(),
+                'predictions' => 0,
+                'errors' => ['markets' => $message],
+            ];
+        }
+
         foreach ($fixtures->chunk(config('betly.batch_size', 12)) as $chunk) {
             $payloads = [];
 
@@ -93,7 +106,25 @@ class PredictionService
                 continue;
             }
 
-            foreach ($response['predictions'] ?? [] as $predictionPayload) {
+            $predictions = $response['predictions'] ?? [];
+
+            if (! is_array($predictions) || $predictions === []) {
+                $message = 'The AI engine returned no predictions for this batch.';
+                foreach (array_keys($payloads) as $fixtureId) {
+                    $errors[$fixtureId] = $message;
+                }
+                SystemSetting::put('ai.last_error', $message, 'string', 'ai');
+                Log::error('AI engine returned an empty batch', [
+                    'fixtures' => count($payloads),
+                    'response_keys' => array_keys($response),
+                ]);
+
+                continue;
+            }
+
+            $storedBeforeBatch = $stored;
+
+            foreach ($predictions as $predictionPayload) {
                 $fixture = $chunk->firstWhere('id', (int) ($predictionPayload['fixture_id'] ?? 0));
 
                 if (! $fixture) {
@@ -109,6 +140,13 @@ class PredictionService
                     ]);
                     $errors[$fixture->id] = $exception->getMessage();
                 }
+            }
+
+            if ($stored === $storedBeforeBatch) {
+                Log::warning('AI predictions were returned but none could be stored', [
+                    'fixtures' => count($payloads),
+                    'active_markets' => PredictionMarket::query()->where('is_active', true)->count(),
+                ]);
             }
 
             $model = $response['model'] ?? [];

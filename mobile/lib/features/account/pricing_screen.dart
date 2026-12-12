@@ -554,18 +554,6 @@ class _PricingScreenState extends State<PricingScreen> {
                   },
                 ),
               ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                child: InfoBanner(
-                  icon: Icons.info_outline_rounded,
-                  message:
-                      'Demo accounts — Pro: demo@betly.test / Demo@12345 · '
-                      'Free: free@betly.test / Free@12345. Use both to see the '
-                      'market and selection restrictions.',
-                ),
-              ),
-            ),
             const SliverToBoxAdapter(child: SizedBox(height: 28)),
           ],
         ),

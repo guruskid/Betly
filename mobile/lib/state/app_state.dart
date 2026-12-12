@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../core/config/app_config.dart';
 import '../core/notifications/push_notifications.dart';
 import '../core/storage/app_storage.dart';
 import '../data/app_exception.dart';
@@ -51,7 +50,6 @@ class AppState extends ChangeNotifier {
   bool _isRefreshing = false;
   bool _disposed = false;
   bool _storageLoaded = false;
-  bool _autoLoginSuppressed = false;
   String? _token;
   StreamSubscription<String>? _pushTokens;
   bool _rememberSignIn = true;
@@ -157,20 +155,6 @@ class AppState extends ChangeNotifier {
     await _loadLocalState();
     if (_disposed) {
       return;
-    }
-
-    if (!_usesDemoRepository &&
-        _token == null &&
-        kDemoAutoLogin &&
-        !_autoLoginSuppressed) {
-      try {
-        final result = await _repository.login(kDemoEmail, kDemoPassword);
-        if (!result.twoFactorRequired) {
-          await _completeAuthentication(result);
-        }
-      } on AppException {
-        // Public predictions remain available when the demo session cannot start.
-      }
     }
 
     if (_usesDemoRepository) {
@@ -395,7 +379,6 @@ class AppState extends ChangeNotifier {
   Future<void> _handleRevokedSession(String message) async {
     _token = null;
     _repository.setAccessToken(null);
-    _autoLoginSuppressed = true;
     _userName = null;
     _userEmail = null;
     _username = '';
@@ -532,8 +515,7 @@ class AppState extends ChangeNotifier {
     } finally {
       _token = null;
       _repository.setAccessToken(null);
-      _autoLoginSuppressed = true;
-      _userName = null;
+        _userName = null;
       _userEmail = null;
       _isPro = false;
       _planName = 'Free';

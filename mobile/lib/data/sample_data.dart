@@ -9,11 +9,19 @@ class SampleData {
 
   static final DateTime _now = DateTime.now();
 
-  static DateTime _todayAt(int hour, int minute) =>
-      DateTime(_now.year, _now.month, _now.day, hour, minute);
+  static DateTime _todayAt(int hour, int minute) {
+    final at = DateTime(_now.year, _now.month, _now.day, hour, minute);
 
-  static DateTime _tomorrowAt(int hour, int minute) =>
-      _todayAt(hour, minute).add(const Duration(days: 1));
+    // Keep the demo desk open at any hour: a kick-off that has already passed
+    // rolls to the same time tomorrow instead of becoming an unaddable match.
+    return at.isAfter(_now) ? at : at.add(const Duration(days: 1));
+  }
+
+  static DateTime _tomorrowAt(int hour, int minute) {
+    final tomorrow = _now.add(const Duration(days: 1));
+
+    return DateTime(tomorrow.year, tomorrow.month, tomorrow.day, hour, minute);
+  }
 
   static const _premierLeague = League(
     name: 'Premier League',

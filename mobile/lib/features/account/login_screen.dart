@@ -34,12 +34,6 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _quickLogin(String email, String password) {
-    _email.text = email;
-    _password.text = password;
-    _submit();
-  }
-
   Future<void> _openRegister() async {
     final registered = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(builder: (_) => const RegisterScreen()),
@@ -301,45 +295,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: const Text('Use another account'),
                       ),
                     ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'DEMO ACCOUNTS',
-                    style: TextStyle(
-                      fontFamily: AppTheme.monoFamily,
-                      fontSize: 8,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 1,
-                      color: colors.faint,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _loading
-                              ? null
-                              : () => _quickLogin(
-                                  'free@betly.test',
-                                  'Free@12345',
-                                ),
-                          child: const Text('Free demo'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _loading
-                              ? null
-                              : () => _quickLogin(
-                                  'demo@betly.test',
-                                  'Demo@12345',
-                                ),
-                          child: const Text('Pro demo'),
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),
@@ -362,13 +317,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 Expanded(child: Container(height: 1, color: colors.line)),
               ],
-            ),
-            const SizedBox(height: 18),
-            const InfoBanner(
-              icon: Icons.info_outline_rounded,
-              message:
-                  'Live sign-in connects to the configured Betly API. Passwords '
-                  'are never saved on this device.',
             ),
             const SizedBox(height: 26),
             Center(

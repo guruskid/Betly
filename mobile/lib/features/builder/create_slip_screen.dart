@@ -728,7 +728,7 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                     icon: Icons.shield_outlined,
                     message: remote?.manualInstructions ??
                         (_requestError != null
-                            ? 'The server could not create a code. Check that the Betly API is reachable and the demo account is signed in.'
+                            ? 'The server could not create a code. Check that the Betly API is reachable and you are signed in.'
                             : 'Betly only displays a code confirmed by the bookmaker API. This build does not invent one.'),
                   ),
                   if (remote?.shareUrl.isNotEmpty == true) ...<Widget>[

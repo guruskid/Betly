@@ -196,6 +196,10 @@ class DemoAppRepository implements AppRepository {
   }
 
   @override
+  Future<List<PaymentTransaction>> fetchTransactions() async =>
+      const <PaymentTransaction>[];
+
+  @override
   Future<AppUser?> cancelSubscription() async => null;
 
   @override

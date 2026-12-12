@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\MobileAccessToken;
 use App\Models\PaymentCheckout;
 use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Billing\BachsGateway;
 use App\Services\Billing\BillingService;
@@ -13,6 +14,7 @@ use App\Services\Billing\PaymentGatewayManager;
 use App\Services\Billing\PaymentResult;
 use App\Services\Billing\PaymentSession;
 use App\Services\Billing\PaystackService;
+use App\Services\Billing\SubscriptionCancellationGateway;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -260,7 +262,7 @@ class BillingGatewayTest extends TestCase
 
         $this->actingAs($user)
             ->get(route('billing.callback', ['reference' => $checkout->reference]))
-            ->assertRedirect(route('pricing'))
+            ->assertRedirect(route('dashboard.transactions', ['highlight' => $checkout->reference]))
             ->assertSessionHas('success');
 
         $this->assertSame('completed', $checkout->fresh()->status);
@@ -355,6 +357,181 @@ class BillingGatewayTest extends TestCase
         ]);
     }
 
+    public function test_active_subscriber_cannot_checkout_the_same_plan(): void
+    {
+        $this->seed();
+        $user = User::factory()->create();
+        $plan = Plan::where('slug', 'pro-weekly')->firstOrFail();
+
+        Subscription::query()->create([
+            'user_id' => $user->id,
+            'plan_id' => $plan->id,
+            'status' => 'active',
+            'provider' => 'manual',
+            'starts_at' => now()->subDay(),
+            'ends_at' => now()->addWeek(),
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('billing.checkout', $plan))
+            ->assertRedirect(route('pricing'))
+            ->assertSessionHas('info');
+
+        $this->assertDatabaseCount('payment_checkouts', 0);
+    }
+
+    public function test_plan_switch_page_explains_immediate_replacement_and_lost_time(): void
+    {
+        $this->seed();
+        $user = User::factory()->create();
+        $weekly = Plan::where('slug', 'pro-weekly')->firstOrFail();
+        $monthly = Plan::where('slug', 'pro-monthly')->firstOrFail();
+
+        Subscription::query()->create([
+            'user_id' => $user->id,
+            'plan_id' => $weekly->id,
+            'status' => 'active',
+            'provider' => 'manual',
+            'starts_at' => now()->subDay(),
+            'ends_at' => now()->addDays(6),
+        ]);
+
+        $this->app->instance(PaymentGatewayManager::class, new PaymentGatewayManager([
+            new FakePaymentGateway('fake', true),
+        ]));
+
+        $this->actingAs($user)
+            ->get(route('billing.confirm', $monthly))
+            ->assertOk()
+            ->assertSee('Switch to Pro Monthly')
+            ->assertSee('ends as soon as this payment is confirmed')
+            ->assertSee('not refunded')
+            ->assertSee('Pay NGN 15,000 and switch');
+    }
+
+    public function test_pricing_page_labels_switches_for_active_subscribers(): void
+    {
+        $this->seed();
+        $user = User::factory()->create();
+        $yearly = Plan::where('slug', 'pro-yearly')->firstOrFail();
+
+        Subscription::query()->create([
+            'user_id' => $user->id,
+            'plan_id' => $yearly->id,
+            'status' => 'active',
+            'provider' => 'manual',
+            'starts_at' => now()->subMonth(),
+            'ends_at' => now()->addMonths(11),
+        ]);
+
+        $this->app->instance(PaymentGatewayManager::class, new PaymentGatewayManager([
+            new FakePaymentGateway('fake', true),
+        ]));
+
+        $this->actingAs($user)
+            ->get(route('pricing'))
+            ->assertOk()
+            ->assertSee('Current plan')
+            ->assertSee('Downgrade')
+            ->assertSee('Switch to Free at period end')
+            ->assertSee('Changing paid plans takes effect immediately');
+    }
+
+    public function test_plan_switch_cancels_the_previous_gateway_subscription(): void
+    {
+        $this->seed();
+        $user = User::factory()->create();
+        $weekly = Plan::where('slug', 'pro-weekly')->firstOrFail();
+        $monthly = Plan::where('slug', 'pro-monthly')->firstOrFail();
+        $fake = new FakePaymentGateway('fake', true);
+
+        $old = Subscription::query()->create([
+            'user_id' => $user->id,
+            'plan_id' => $weekly->id,
+            'status' => 'active',
+            'provider' => 'fake',
+            'provider_subscription_id' => 'OLD-SUB',
+            'starts_at' => now()->subDay(),
+            'ends_at' => now()->addDays(6),
+            'auto_renew' => true,
+        ]);
+
+        $this->app->instance(PaymentGatewayManager::class, new PaymentGatewayManager([$fake]));
+
+        $this->actingAs($user)
+            ->post(route('billing.checkout', $monthly))
+            ->assertRedirect('https://gateway.test/checkout');
+
+        $checkout = PaymentCheckout::query()->firstOrFail();
+
+        $this->actingAs($user)
+            ->get(route('billing.callback', ['reference' => $checkout->reference]))
+            ->assertRedirect(route('dashboard.transactions', ['highlight' => $checkout->reference]));
+
+        $old->refresh();
+
+        $this->assertSame(['OLD-SUB'], $fake->cancelledSubscriptions);
+        $this->assertSame('cancelled', $old->status);
+        $this->assertFalse($old->auto_renew);
+        $this->assertNotNull(data_get($old->meta, 'gateway_cancelled_at'));
+        $this->assertDatabaseHas('subscriptions', [
+            'user_id' => $user->id,
+            'plan_id' => $monthly->id,
+            'status' => 'active',
+        ]);
+    }
+
+    public function test_free_downgrade_schedules_the_switch_without_charging(): void
+    {
+        $this->seed();
+        $user = User::factory()->create();
+        $weekly = Plan::where('slug', 'pro-weekly')->firstOrFail();
+        $free = Plan::where('slug', 'free')->firstOrFail();
+
+        $subscription = Subscription::query()->create([
+            'user_id' => $user->id,
+            'plan_id' => $weekly->id,
+            'status' => 'active',
+            'provider' => 'manual',
+            'starts_at' => now()->subDay(),
+            'ends_at' => now()->addDays(6),
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('billing.checkout', $free))
+            ->assertRedirect(route('pricing'))
+            ->assertSessionHas('success');
+
+        $subscription->refresh();
+
+        $this->assertTrue($subscription->cancel_at_period_end);
+        $this->assertSame('active', $subscription->status);
+        $this->assertTrue($subscription->isActive());
+        $this->assertDatabaseCount('payment_checkouts', 0);
+    }
+
+    public function test_mobile_rejects_checkout_for_the_current_plan(): void
+    {
+        $this->seed();
+        $user = User::factory()->create();
+        $token = $this->tokenFor($user);
+        $plan = Plan::where('slug', 'pro-monthly')->firstOrFail();
+
+        Subscription::query()->create([
+            'user_id' => $user->id,
+            'plan_id' => $plan->id,
+            'status' => 'active',
+            'provider' => 'manual',
+            'starts_at' => now()->subDay(),
+            'ends_at' => now()->addMonth(),
+        ]);
+
+        $this->withToken($token)
+            ->postJson('/api/v1/mobile/billing/checkout', ['plan' => 'pro-monthly'])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'You are already on the Pro Monthly plan.');
+    }
+
     public function test_mobile_verify_rejects_an_unknown_reference(): void
     {
         $this->seed();
@@ -381,8 +558,11 @@ class BillingGatewayTest extends TestCase
     }
 }
 
-class FakePaymentGateway implements PaymentGateway
+class FakePaymentGateway implements PaymentGateway, SubscriptionCancellationGateway
 {
+    /** @var array<int, string> */
+    public array $cancelledSubscriptions = [];
+
     public function __construct(
         private readonly string $name,
         private readonly bool $configured,
@@ -430,5 +610,10 @@ class FakePaymentGateway implements PaymentGateway
             'Payment confirmed by the fake gateway.',
             $checkout->external_id,
         );
+    }
+
+    public function cancelSubscription(Subscription $subscription): void
+    {
+        $this->cancelledSubscriptions[] = (string) $subscription->provider_subscription_id;
     }
 }

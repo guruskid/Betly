@@ -63,6 +63,7 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
         Route::post('slips/{bettingSlip:share_token}/code', [SlipController::class, 'generateCode'])->name('slips.code');
 
         Route::post('billing/checkout', [BillingController::class, 'checkout'])->name('billing.checkout');
+        Route::get('billing/transactions', [BillingController::class, 'transactions'])->name('billing.transactions');
         Route::post('billing/checkout/{reference}/verify', [BillingController::class, 'verify'])->name('billing.verify');
         Route::post('billing/subscription/cancel', [BillingController::class, 'cancelSubscription'])->name('billing.subscription.cancel');
     });

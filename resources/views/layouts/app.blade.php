@@ -283,6 +283,7 @@
                         <li><a href="{{ route('bookmakers.index') }}" class="hover:text-white">Bookmaker codes</a></li>
                         <li><a href="{{ route('pricing') }}" class="hover:text-white">Plans & pricing</a></li>
                         <li><a href="{{ route('responsible-gambling') }}" class="hover:text-white">Responsible gambling</a></li>
+                        <li><a href="{{ route('privacy') }}" class="hover:text-white">Privacy & data protection</a></li>
                         <li><a href="{{ route('home') }}#platform-stats" class="hover:text-white">Model performance</a></li>
                     </ul>
                 </div>
@@ -303,7 +304,13 @@
                 </div>
             </div>
             <div class="mt-10 flex flex-col gap-3 border-t border-white/[0.07] pt-6 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-                <p>© {{ now()->year }} Betly. All rights reserved.</p>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <p>© {{ now()->year }} Betly. All rights reserved.</p>
+                    <a href="{{ route('privacy') }}" class="inline-flex items-center gap-2 hover:text-slate-300" aria-label="Data protection and privacy — Nigeria Data Protection Commission">
+                        <img src="{{ asset('assets/compliance/ndpc.png') }}" alt="Nigeria Data Protection Commission" class="h-7 w-auto" loading="lazy">
+                        <span class="font-mono text-[9px] uppercase tracking-[0.12em]">Data protection</span>
+                    </a>
+                </div>
                 <p class="flex flex-wrap items-center gap-x-4 gap-y-1">
                     <span>Predictions are probabilistic, not guaranteed.</span>
                     <a href="{{ route('responsible-gambling') }}" class="hover:text-slate-300">Safer play</a>

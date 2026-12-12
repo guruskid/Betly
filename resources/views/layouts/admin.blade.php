@@ -62,6 +62,7 @@
                     <a href="{{ route('admin.users.index') }}" class="admin-link {{ request()->routeIs('admin.users.*') ? 'admin-link-active' : '' }}"><i data-lucide="users" class="h-4 w-4"></i> Users</a>
                     <a href="{{ route('admin.announcements.index') }}" class="admin-link {{ request()->routeIs('admin.announcements.*') ? 'admin-link-active' : '' }}"><i data-lucide="megaphone" class="h-4 w-4"></i> Announcements</a>
                     <a href="{{ route('admin.plans.index') }}" class="admin-link {{ request()->routeIs('admin.plans.*', 'admin.subscriptions.*') ? 'admin-link-active' : '' }}"><i data-lucide="credit-card" class="h-4 w-4"></i> Plans & billing</a>
+                    <a href="{{ route('admin.revenue') }}" class="admin-link {{ request()->routeIs('admin.revenue') ? 'admin-link-active' : '' }}"><i data-lucide="banknote" class="h-4 w-4"></i> Revenue</a>
                     <a href="{{ route('admin.settings.index') }}" class="admin-link {{ request()->routeIs('admin.settings.*') ? 'admin-link-active' : '' }}"><i data-lucide="settings" class="h-4 w-4"></i> Settings</a>
                 </div>
             </div>

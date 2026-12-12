@@ -43,6 +43,7 @@ Schedule::command('betly:sync-market-odds --days=7 --limit=120')
     ->name('market-odds-sync');
 
 $sportApiConfigured = fn (): bool => filled(config('football.sportapi_key'));
+$apiFootballConfigured = fn (): bool => filled(config('football.api_key'));
 
 Schedule::command('betly:sync-sportapi --lineups --days=1 --window=120 --limit=30')
     ->everyThirtyMinutes()
@@ -64,6 +65,22 @@ Schedule::command('betly:sync-sportapi --backfill-lineups --history-days=14 --li
     ->onOneServer()
     ->when($sportApiConfigured)
     ->name('sportapi-lineup-backfill');
+
+// API-Football runs alongside SportAPI: it fills competitions the primary feed
+// does not publish and keeps their live scores fresh.
+Schedule::command('betly:sync-api-football --no-live')
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->when($apiFootballConfigured)
+    ->name('api-football-fixtures');
+
+Schedule::command('betly:sync-api-football --live-only')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->when($apiFootballConfigured)
+    ->name('api-football-live');
 
 Schedule::command('betly:repair-settlements --days=14 --limit=100')
     ->everyTenMinutes()

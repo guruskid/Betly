@@ -27,6 +27,52 @@ return [
     'api_key' => env('API_FOOTBALL_KEY'),
     'base_url' => env('API_FOOTBALL_BASE_URL', 'https://v3.football.api-sports.io'),
 
+    // SportAPI stays the primary fixture/result feed. API-Football runs
+    // alongside it and fills competitions the primary feed does not publish
+    // (plus historical training data), so both paid subscriptions are used.
+    //
+    // The key is the API-Football league id. "name" is the Betly league the
+    // fixtures belong to, so the supplement feed attaches to a competition the
+    // primary provider already created instead of duplicating it.
+    'api_football_leagues' => [
+        283 => ['name' => 'Romanian Liga I', 'country' => 'Romania'],
+        284 => ['name' => 'Romanian Liga II', 'country' => 'Romania'],
+        383 => ['name' => 'Israeli Premier League', 'country' => 'Israel'],
+        292 => ['name' => 'K League 1', 'country' => 'South Korea'],
+        293 => ['name' => 'K League 2', 'country' => 'South Korea'],
+        233 => ['name' => 'Egyptian Premier League', 'country' => 'Egypt'],
+        301 => ['name' => 'UAE Pro League', 'country' => 'United Arab Emirates'],
+        305 => ['name' => 'Qatar Stars League', 'country' => 'Qatar'],
+        71 => ['name' => 'Brazilian Serie A', 'country' => 'Brazil'],
+        72 => ['name' => 'Brazilian Serie B', 'country' => 'Brazil'],
+        265 => ['name' => 'Chilean Primera Division', 'country' => 'Chile'],
+        268 => ['name' => 'Uruguayan Primera Division', 'country' => 'Uruguay'],
+        239 => ['name' => 'Colombian Primera A', 'country' => 'Colombia'],
+        240 => ['name' => 'Colombian Primera B', 'country' => 'Colombia'],
+        41 => ['name' => 'EFL League One', 'country' => 'England'],
+        42 => ['name' => 'EFL League Two', 'country' => 'England'],
+        95 => ['name' => 'Portuguese Segunda Liga', 'country' => 'Portugal'],
+        119 => ['name' => 'Danish Superliga', 'country' => 'Denmark'],
+        218 => ['name' => 'Austrian Bundesliga', 'country' => 'Austria'],
+        113 => ['name' => 'Swedish Allsvenskan', 'country' => 'Sweden'],
+        235 => ['name' => 'Russian Premier League', 'country' => 'Russia'],
+        399 => ['name' => 'Nigerian Premier League', 'country' => 'Nigeria'],
+        // Competitions the primary feed already lists. They stay in the map so
+        // historical results land in the same league records for model training.
+        207 => ['name' => 'Swiss Super League', 'country' => 'Switzerland'],
+        208 => ['name' => 'Swiss Challenge League', 'country' => 'Switzerland'],
+        106 => ['name' => 'Polish Ekstraklasa', 'country' => 'Poland'],
+        107 => ['name' => 'Polish I Liga', 'country' => 'Poland'],
+        345 => ['name' => 'Czech First League', 'country' => 'Czechia'],
+        210 => ['name' => 'Croatia Prva HNL', 'country' => 'Croatia'],
+        333 => ['name' => 'Ukraine Premier League', 'country' => 'Ukraine'],
+        286 => ['name' => 'Serbian Super Liga', 'country' => 'Serbia'],
+    ],
+    'api_football_season' => (int) env('API_FOOTBALL_SEASON', 2026),
+    // How many days of fixtures the supplement feed keeps warm around today.
+    'api_football_days_back' => (int) env('API_FOOTBALL_DAYS_BACK', 1),
+    'api_football_days_forward' => (int) env('API_FOOTBALL_DAYS_FORWARD', 14),
+
     // Credential for the active provider, used by UI status badges.
     'active_key' => match (env('FOOTBALL_PROVIDER', 'football-data-org')) {
         'api-football' => env('API_FOOTBALL_KEY'),

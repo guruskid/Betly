@@ -178,6 +178,132 @@ class TeamNameResolver
         return $matches->count() === 1 ? $matches->first() : null;
     }
 
+    /**
+     * Resolve a club without merging same-named clubs from another country
+     * (for example Nacional from Uruguay must not reuse Nacional from
+     * Portugal). Continental records stored as Europe/World are still
+     * considered compatible so a club is not duplicated across competitions.
+     */
+    public function resolveInCountry(string $name, ?string $country = null, ?string $logo = null): Team
+    {
+        $clean = $this->clean($name);
+        $slug = $this->aliases[Str::slug($clean)] ?? Str::slug($clean);
+        $countries = $this->compatibleCountries($country);
+
+        $team = Team::query()
+            ->where('slug', $slug)
+            ->when($countries !== [], fn ($query) => $query->whereIn('country', $countries))
+            ->first();
+
+        if (! $team) {
+            $team = Team::query()
+                ->where('name', $clean)
+                ->when($countries !== [], fn ($query) => $query->whereIn('country', $countries))
+                ->first();
+        }
+
+        if (! $team) {
+            $team = $this->findByKeyInCountries($clean, $countries);
+        }
+
+        if ($team) {
+            if ($logo && blank($team->logo_url)) {
+                $team->update(['logo_url' => $logo]);
+            }
+
+            return $team;
+        }
+
+        $team = Team::create([
+            'name' => $clean,
+            'short_name' => Str::limit($clean, 30, ''),
+            'slug' => $this->uniqueSlug($slug),
+            'country' => $country,
+            'logo_url' => $logo,
+            'is_active' => true,
+        ]);
+
+        $this->knownTeams?->push($team);
+
+        return $team;
+    }
+
+    /**
+     * @param  array<int, string>  $countries
+     */
+    private function findByKeyInCountries(string $name, array $countries): ?Team
+    {
+        $key = TeamNameKey::for($name);
+
+        if ($key === '') {
+            return null;
+        }
+
+        $this->knownTeams ??= Team::query()->get(['id', 'name', 'slug', 'logo_url', 'country']);
+
+        $matches = $this->knownTeams
+            ->filter(fn (Team $team): bool => $countries === [] || in_array($team->country, $countries, true))
+            ->filter(fn (Team $team): bool => TeamNameKey::matchesKey($key, TeamNameKey::for($team->name)));
+
+        return $matches->count() === 1 ? $matches->first() : null;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function compatibleCountries(?string $country): array
+    {
+        $country = $this->normalizeCountry($country);
+
+        if ($country === null) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter([
+            $country,
+            $this->continentFor($country),
+            'Europe',
+            'World',
+            'International',
+        ])));
+    }
+
+    private function continentFor(string $country): ?string
+    {
+        return match ($country) {
+            'Egypt', 'Nigeria', 'South Africa', 'Ghana', 'Morocco', 'Algeria', 'Tunisia',
+            'Senegal', 'Ivory Coast', 'Cameroon', 'Zambia', 'Kenya', 'Tanzania', 'Uganda',
+            'Angola', 'Sudan', 'Libya', 'Ethiopia', 'Mozambique' => 'Africa',
+            'United Arab Emirates', 'Qatar', 'Saudi Arabia', 'Israel', 'South Korea', 'Japan',
+            'China', 'India', 'Iran', 'Iraq', 'Jordan', 'Kuwait', 'Oman', 'Bahrain',
+            'Uzbekistan', 'Australia', 'Thailand', 'Vietnam', 'Indonesia', 'Malaysia' => 'Asia',
+            'Brazil', 'Argentina', 'Chile', 'Uruguay', 'Colombia', 'Peru', 'Ecuador',
+            'Paraguay', 'Bolivia', 'Venezuela' => 'South America',
+            'USA', 'Mexico', 'Canada', 'Costa Rica', 'Honduras', 'Guatemala',
+            'El Salvador', 'Jamaica', 'Panama' => 'North America',
+            'New Zealand', 'Fiji' => 'Oceania',
+            default => null,
+        };
+    }
+
+    public function normalizeCountry(?string $country): ?string
+    {
+        $country = trim((string) $country);
+
+        if ($country === '') {
+            return null;
+        }
+
+        return match (mb_strtolower($country)) {
+            'south-korea', 'korea republic', 'republic of korea' => 'South Korea',
+            'czech-republic', 'czech republic' => 'Czechia',
+            'united-arab-emirates', 'uae', 'u.a.e.' => 'United Arab Emirates',
+            'usa', 'united-states' => 'USA',
+            'turkey' => 'Türkiye',
+            default => $country,
+        };
+    }
+
     private function uniqueSlug(string $slug): string
     {
         $base = $slug;

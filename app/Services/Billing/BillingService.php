@@ -7,6 +7,7 @@ use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\IdempotencyService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -28,6 +29,12 @@ class BillingService
 
         if ($plan->isFree()) {
             throw new RuntimeException('The Free plan does not need a payment.');
+        }
+
+        $activeSubscription = $this->subscriptions->activeForUser($user);
+
+        if ($activeSubscription && (int) $activeSubscription->plan_id === (int) $plan->id) {
+            throw new RuntimeException("You are already on the {$plan->name} plan.");
         }
 
         $gateways = $this->gateways->available();
@@ -67,6 +74,11 @@ class BillingService
         throw new RuntimeException($lastException?->getMessage() ?? 'Could not start a payment. Please try again.');
     }
 
+    public function activeSubscriptionFor(User $user): ?Subscription
+    {
+        return $this->subscriptions->activeForUser($user);
+    }
+
     public function cancelAtPeriodEnd(User $user): ?Subscription
     {
         $subscription = $this->subscriptions->activeForUser($user);
@@ -75,7 +87,13 @@ class BillingService
             return null;
         }
 
-        $gateway = $this->gateways->find($subscription->provider);
+        $gateway = null;
+
+        try {
+            $gateway = $this->gateways->find($subscription->provider);
+        } catch (Throwable) {
+            // Manual or retired providers have no remote subscription to stop.
+        }
 
         if ($gateway instanceof SubscriptionCancellationGateway) {
             $gateway->cancelSubscription($subscription);
@@ -147,6 +165,8 @@ class BillingService
             return $failure;
         }
 
+        $previousSubscriptions = $this->subscriptions->activeSubscriptionsFor($checkout->user);
+
         DB::transaction(function () use ($checkout, $result): void {
             $idempotent = $this->idempotency->execute(
                 'billing:checkout',
@@ -201,6 +221,9 @@ class BillingService
             ]);
         });
 
+        $checkout->refresh();
+        $this->cancelSupersededSubscriptions($previousSubscriptions, $checkout->subscription);
+
         return PaymentResult::success(
             $result->amount,
             $result->currency,
@@ -208,6 +231,53 @@ class BillingService
             $result->externalId,
             $result->meta,
         );
+    }
+
+    /**
+     * Turn off auto-renew on every subscription the new checkout replaced.
+     * A gateway failure must not roll back access the customer just paid for,
+     * so it is reported and recorded for follow-up instead.
+     *
+     * @param  Collection<int, Subscription>  $previousSubscriptions
+     */
+    private function cancelSupersededSubscriptions(Collection $previousSubscriptions, ?Subscription $newSubscription): void
+    {
+        foreach ($previousSubscriptions as $subscription) {
+            if ($newSubscription && $subscription->is($newSubscription)) {
+                continue;
+            }
+
+            if ($newSubscription
+                && $subscription->provider === $newSubscription->provider
+                && filled($subscription->provider_subscription_id)
+                && $subscription->provider_subscription_id === $newSubscription->provider_subscription_id) {
+                continue;
+            }
+
+            $meta = array_merge($subscription->meta ?? [], [
+                'superseded_at' => now()->toIso8601String(),
+                'superseded_by_plan_id' => $newSubscription?->plan_id,
+            ]);
+
+            if (filled($subscription->provider_subscription_id)) {
+                try {
+                    $gateway = $this->gateways->find($subscription->provider);
+
+                    if ($gateway instanceof SubscriptionCancellationGateway) {
+                        $gateway->cancelSubscription($subscription);
+                        $meta['gateway_cancelled_at'] = now()->toIso8601String();
+                    }
+                } catch (Throwable $exception) {
+                    report($exception);
+                    $meta['gateway_cancel_error'] = $exception->getMessage();
+                }
+            }
+
+            $subscription->forceFill([
+                'auto_renew' => false,
+                'meta' => $meta,
+            ])->save();
+        }
     }
 
     private function recordAttempt(PaymentCheckout $checkout, PaymentResult $result): void

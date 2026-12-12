@@ -249,6 +249,55 @@ class RecurringBillingTest extends TestCase
         $this->assertSame('PLN_YEARLY', Plan::where('slug', 'pro-yearly')->firstOrFail()->gatewayPriceId('paystack'));
     }
 
+    public function test_a_late_renewal_for_a_replaced_plan_is_ignored(): void
+    {
+        $this->seed();
+        config()->set('plans.paystack.secret_key', 'sk_test_recurring');
+
+        $user = User::factory()->create(['email' => 'switched@example.com']);
+        $weekly = Plan::where('slug', 'pro-weekly')->firstOrFail();
+        $monthly = Plan::where('slug', 'pro-monthly')->firstOrFail();
+        $weekly->setGatewayPriceId('paystack', 'PLN_WEEKLY');
+        $weekly->save();
+
+        $old = Subscription::query()->create([
+            'user_id' => $user->id,
+            'plan_id' => $weekly->id,
+            'status' => 'cancelled',
+            'provider' => 'paystack',
+            'provider_subscription_id' => 'SUB_OLD_PLAN',
+            'starts_at' => now()->subWeeks(2),
+            'ends_at' => now()->subDay(),
+            'cancelled_at' => now()->subDay(),
+            'auto_renew' => false,
+        ]);
+
+        Subscription::query()->create([
+            'user_id' => $user->id,
+            'plan_id' => $monthly->id,
+            'status' => 'active',
+            'provider' => 'paystack',
+            'provider_subscription_id' => 'SUB_NEW_PLAN',
+            'starts_at' => now()->subDay(),
+            'ends_at' => now()->addMonth(),
+            'auto_renew' => true,
+        ]);
+
+        $this->paystackWebhook('charge.success', [
+            'id' => 9100,
+            'reference' => 'PAYSTACK-OLD-RENEW',
+            'amount' => 500000,
+            'currency' => 'NGN',
+            'subscription_code' => 'SUB_OLD_PLAN',
+            'plan' => ['plan_code' => 'PLN_WEEKLY'],
+            'customer' => ['email' => $user->email, 'customer_code' => 'CUS_OLD'],
+            'subscription' => ['next_payment_date' => now()->addWeek()->toIso8601String()],
+        ])->assertOk();
+
+        $this->assertSame('cancelled', $old->fresh()->status);
+        $this->assertDatabaseMissing('payment_checkouts', ['reference' => 'PAYSTACK-OLD-RENEW']);
+    }
+
     public function test_web_cancel_turns_off_paystack_auto_renew_and_keeps_access(): void
     {
         $this->seed();

@@ -41,20 +41,35 @@ class DailyPredictionDigestNotification extends Notification implements ShouldQu
 
     public function toMail(object $notifiable): MailMessage
     {
-        $message = (new MailMessage)
-            ->subject('Your daily prediction digest')
-            ->greeting("Hello {$notifiable->name},")
-            ->line('Here are the recommended predictions matching your follows and watchlist:');
+        $timezone = $notifiable->timezone ?: (string) config('app.timezone');
+        $today = now($timezone)->format('D, j M Y');
+        $shown = $this->predictions->take(10);
 
-        foreach ($this->predictions->take(10) as $prediction) {
-            $prediction->loadMissing(['fixture.homeTeam', 'fixture.awayTeam']);
+        $message = (new MailMessage)
+            ->subject("Your Betly digest — {$today}")
+            ->greeting("Hello {$notifiable->name},")
+            ->line('Here are the predictions for the teams, leagues and matches you follow, ordered by kick-off:');
+
+        foreach ($shown as $prediction) {
+            $prediction->loadMissing(['fixture.homeTeam', 'fixture.awayTeam', 'market']);
+            $fixture = $prediction->fixture;
+            $kickoff = $fixture->kickoff_at->copy()->timezone($timezone);
+            $probability = number_format((float) $prediction->probability, 1);
+
             $message->line(
-                $prediction->fixture->fixtureLabel().' — '.$prediction->outcome_label
-                .' ('.number_format((float) $prediction->probability, 1).'%)',
+                "**{$fixture->fixtureLabel()}** — {$prediction->market->name}: {$prediction->outcome_label}"
+                ." ({$probability}%) · {$kickoff->format('D, j M · H:i T')}",
             );
         }
 
-        return $message->action('Browse upcoming predictions', route('predictions.index'));
+        if ($this->predictions->count() > $shown->count()) {
+            $message->line('There are more matches on your dashboard than we can fit in this email.');
+        }
+
+        return $message
+            ->line('Model probabilities are estimates, not guarantees. Only stake what you can afford to lose.')
+            ->action('Browse upcoming predictions', route('predictions.index'))
+            ->salutation('— The Betly team');
     }
 
     /**

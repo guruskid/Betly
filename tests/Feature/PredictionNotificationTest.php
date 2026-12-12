@@ -46,6 +46,65 @@ class PredictionNotificationTest extends TestCase
         $this->assertSame((float) $prediction->probability, $notification->data['probability']);
     }
 
+    public function test_published_email_explains_the_match_and_pick(): void
+    {
+        $user = User::factory()->create();
+        $prediction = $this->recommendedPrediction();
+
+        $mail = (new PredictionPublishedNotification($prediction))->toMail($user);
+        $html = (string) $mail->render();
+        $kickoff = $prediction->fixture->kickoff_at->copy()
+            ->timezone((string) config('app.timezone'))
+            ->format('D, j M Y · H:i T');
+
+        $this->assertStringContainsString($prediction->fixture->fixtureLabel(), $mail->subject);
+        $this->assertStringContainsString($prediction->fixture->fixtureLabel(), $html);
+        $this->assertStringContainsString($prediction->fixture->league->name, $html);
+        $this->assertStringContainsString($kickoff, $html);
+        $this->assertStringContainsString('68.5%', $html);
+        $this->assertStringContainsString('not guarantees', $html);
+        $this->assertStringContainsString('The Betly team', $html);
+    }
+
+    public function test_settled_email_reports_the_score_and_result(): void
+    {
+        $prediction = $this->recommendedPrediction();
+        PredictionResult::create([
+            'prediction_id' => $prediction->id,
+            'status' => PredictionStatus::Won,
+            'actual_outcome' => 'Home Win',
+            'home_score' => 2,
+            'away_score' => 1,
+            'resolved_at' => now(),
+        ]);
+        $user = User::factory()->create();
+
+        $mail = (new PredictionSettledNotification($prediction))->toMail($user);
+        $html = (string) $mail->render();
+
+        $this->assertSame('Prediction won: '.$prediction->fixture->fixtureLabel(), $mail->subject);
+        $this->assertStringContainsString('Final score', $html);
+        $this->assertStringContainsString('2 - 1', $html);
+        $this->assertStringContainsString('Winning outcome', $html);
+        $this->assertStringContainsString('Home Win', $html);
+    }
+
+    public function test_digest_email_lists_predictions_with_their_market_and_kickoff(): void
+    {
+        $user = User::factory()->create();
+        $prediction = $this->recommendedPrediction();
+
+        $mail = (new DailyPredictionDigestNotification(collect([$prediction])))->toMail($user);
+        $html = (string) $mail->render();
+        $today = now((string) config('app.timezone'))->format('D, j M Y');
+
+        $this->assertStringContainsString($today, $mail->subject);
+        $this->assertStringContainsString($prediction->fixture->fixtureLabel(), $html);
+        $this->assertStringContainsString($prediction->market->name, $html);
+        $this->assertStringContainsString('68.5%', $html);
+        $this->assertStringContainsString('not guarantees', $html);
+    }
+
     public function test_notification_channels_honor_disabled_email_and_unverified_users(): void
     {
         $user = User::factory()->unverified()->create();

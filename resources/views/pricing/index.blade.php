@@ -26,6 +26,7 @@
                     @elseif ($subscription->cancel_at_period_end)
                         <p class="mt-1 text-[10px] text-slate-500">Auto-renew is off. You keep access until the date above.</p>
                     @endif
+                    <a href="{{ route('dashboard.transactions') }}" class="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-[#1d7047] hover:underline">View payment history <span aria-hidden="true">→</span></a>
                 </div>
                 @if ($subscription->auto_renew && ! $subscription->cancel_at_period_end)
                     <form method="POST" action="{{ route('billing.subscription.cancel') }}">
@@ -63,9 +64,26 @@
                         @if ($current)
                             <span class="flex h-9 items-center justify-center rounded-lg bg-[#eef3eb] text-[10px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">Current plan</span>
                         @elseif ($plan->isFree())
-                            <a href="{{ auth()->check() ? route('home') : route('register') }}" class="btn-secondary btn-sm w-full">Use Free</a>
+                            @if (auth()->check() && $subscription)
+                                @if ($subscription->cancel_at_period_end)
+                                    <span class="btn-secondary btn-sm flex w-full cursor-default items-center justify-center">Free from {{ $subscription->ends_at?->format('d M') ?? 'period end' }}</span>
+                                @else
+                                    <form method="POST" action="{{ route('billing.checkout', $plan) }}" onsubmit="return confirm('Switch to Free at the end of your paid period? You keep full access until {{ $subscription->ends_at?->format('d M Y') }}.')">
+                                        @csrf
+                                        <button class="btn-secondary btn-sm w-full">Switch to Free at period end</button>
+                                    </form>
+                                @endif
+                            @else
+                                <a href="{{ auth()->check() ? route('home') : route('register') }}" class="btn-secondary btn-sm w-full">Use Free</a>
+                            @endif
                         @elseif (auth()->check() && $checkoutConfigured)
-                            <form method="POST" action="{{ route('billing.checkout', $plan) }}" data-ajax="false">@csrf<button class="btn-primary btn-sm w-full">Upgrade</button></form>
+                            @if ($subscription)
+                                <a href="{{ route('billing.confirm', $plan) }}" class="btn-primary btn-sm flex w-full items-center justify-center">
+                                    {{ (float) $plan->price > (float) $currentPlan?->price ? 'Upgrade' : 'Downgrade' }}
+                                </a>
+                            @else
+                                <form method="POST" action="{{ route('billing.checkout', $plan) }}" data-ajax="false">@csrf<button class="btn-primary btn-sm w-full">Upgrade</button></form>
+                            @endif
                         @elseif (auth()->check())
                             <span class="btn-secondary btn-sm w-full cursor-default">Checkout not configured</span>
                         @else
@@ -75,6 +93,13 @@
                 </div>
             @endforeach
         </div>
+
+        @if ($subscription)
+            <p class="mt-3 rounded-lg border border-[#e3ece4] bg-[#f4f8f4] px-3 py-2 text-[10px] leading-relaxed text-[#567061]">
+                Changing paid plans takes effect immediately after payment. Unused time is not refunded or credited.
+                Switching to Free keeps your current access until the paid period ends.
+            </p>
+        @endif
 
         @if (! $checkoutConfigured)
             <p class="mt-3 rounded-lg border border-[#e8dcc1] bg-[#faf6ec] px-3 py-2 text-[10px] text-[#8a6b2a]">Online checkout needs a payment gateway key (Paystack or Bachs). An administrator can activate a plan manually.</p>

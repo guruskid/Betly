@@ -32,6 +32,7 @@ flutter:
   assets:
     - assets/teams/
     - assets/bookmakers/
+    - assets/compliance/
 
   fonts:
     - family: Sora

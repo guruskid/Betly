@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Fixture;
 use App\Models\FixtureLineup;
 use App\Models\SportsApiLog;
 use App\Models\SystemSetting;
+use App\Services\Football\ApiFootballSupplementImporter;
 use App\Services\Football\FootballDataService;
 use App\Services\Football\SportApiService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\View\View;
 use Throwable;
 
@@ -32,6 +35,10 @@ class FootballIntegrationController extends Controller
             'sportApiLastSync' => SystemSetting::get('football.sportapi_last_sync_at'),
             'sportApiLineupRows' => FixtureLineup::query()->count(),
             'sportApiFixtures' => FixtureLineup::query()->distinct()->count('fixture_id'),
+            'apiFootballConfigured' => filled(config('football.api_key')),
+            'apiFootballLastSync' => SystemSetting::get('football.api_football_last_sync_at'),
+            'apiFootballLeagues' => count((array) config('football.api_football_leagues', [])),
+            'apiFootballFixtures' => Fixture::query()->where('provider_id', 'like', 'api-football:%')->count(),
         ]);
     }
 
@@ -97,6 +104,30 @@ class FootballIntegrationController extends Controller
         return back()->with(
             'success',
             "SportAPI sync complete. {$lineups['lineups']} lineups and {$statistics['updated']} stat sets saved.",
+        );
+    }
+
+    public function syncApiFootball(ApiFootballSupplementImporter $importer): RedirectResponse
+    {
+        if (! $importer->isConfigured()) {
+            return back()->with('warning', 'Add API_FOOTBALL_KEY to .env and clear the config cache before syncing the supplement feed.');
+        }
+
+        try {
+            $fixtures = $importer->importDateRange(
+                Carbon::today()->subDays((int) config('football.api_football_days_back', 1)),
+                Carbon::today()->addDays((int) config('football.api_football_days_forward', 14)),
+            );
+            $live = $importer->importLive();
+        } catch (Throwable $exception) {
+            return back()->with('error', 'API-Football sync failed: '.$exception->getMessage());
+        }
+
+        SystemSetting::put('football.api_football_last_sync_at', now()->toIso8601String(), 'datetime', 'football');
+
+        return back()->with(
+            'success',
+            "API-Football supplement sync complete. {$fixtures['created']} fixtures created, {$fixtures['updated']} updated, {$live['updated']} live refreshed.",
         );
     }
 

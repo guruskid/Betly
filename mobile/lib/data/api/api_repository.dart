@@ -235,6 +235,14 @@ class ApiAppRepository implements AppRepository {
   }
 
   @override
+  Future<List<PaymentTransaction>> fetchTransactions() async {
+    final json = await _client.get('billing/transactions');
+    return _list(json, 'data')
+        .map((value) => PaymentTransaction.fromJson(_map(value)))
+        .toList();
+  }
+
+  @override
   Future<void> setPushNotifications(bool enabled) async {
     await _client.patch('notifications/preferences', <String, dynamic>{
       'push_enabled': enabled,

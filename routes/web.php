@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\OperationalHealthController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\PredictionController as AdminPredictionController;
 use App\Http\Controllers\Admin\ResultController as AdminResultController;
+use App\Http\Controllers\Admin\RevenueController;
 use App\Http\Controllers\Admin\SettingController as AdminSettingController;
 use App\Http\Controllers\Admin\SubscriptionController;
 use App\Http\Controllers\Admin\SystemLogController;
@@ -49,6 +50,7 @@ use App\Http\Controllers\SavedFilterController;
 use App\Http\Controllers\SavedPredictionController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\TeamController;
+use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\UserSlipController;
 use App\Http\Controllers\WatchlistController;
@@ -57,6 +59,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', HomeController::class)->name('home');
 Route::get('/how-it-works', [PageController::class, 'howItWorks'])->name('how-it-works');
 Route::get('/responsible-gambling', [PageController::class, 'responsibleGambling'])->name('responsible-gambling');
+Route::get('/privacy', [PageController::class, 'privacy'])->name('privacy');
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 Route::get('/predictions', [PredictionController::class, 'index'])->name('predictions.index');
@@ -121,6 +124,7 @@ Route::middleware('auth')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/billing/checkout/{plan}', [BillingController::class, 'checkout'])->name('billing.checkout')->middleware('not-self-excluded');
+    Route::get('/billing/switch/{plan}', [BillingController::class, 'confirm'])->name('billing.confirm');
     Route::get('/billing/callback', [BillingController::class, 'callback'])->name('billing.callback');
     Route::post('/billing/subscription/cancel', [BillingController::class, 'cancelSubscription'])->name('billing.subscription.cancel');
 });
@@ -147,6 +151,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
 });
 
 Route::middleware('auth')->group(function (): void {
+    Route::get('/dashboard/transactions', [TransactionController::class, 'index'])->name('dashboard.transactions');
     Route::get('/dashboard/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/dashboard/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/dashboard/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
@@ -191,6 +196,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::patch('/plans/{plan}', [PlanController::class, 'update'])->name('plans.update');
     Route::delete('/plans/{plan}', [PlanController::class, 'destroy'])->name('plans.destroy');
     Route::get('/subscriptions', [SubscriptionController::class, 'index'])->name('subscriptions.index');
+    Route::get('/revenue', RevenueController::class)->name('revenue');
     Route::post('/subscriptions/grant', [SubscriptionController::class, 'grant'])->name('subscriptions.grant');
     Route::post('/subscriptions/{subscription}/cancel', [SubscriptionController::class, 'cancel'])->name('subscriptions.cancel');
 
@@ -204,6 +210,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::post('/integrations/football/test', [FootballIntegrationController::class, 'test'])->name('integrations.football.test');
     Route::post('/integrations/football/sync', [FootballIntegrationController::class, 'sync'])->name('integrations.football.sync');
     Route::post('/integrations/football/sportapi-sync', [FootballIntegrationController::class, 'syncSportApi'])->name('integrations.football.sportapi-sync');
+    Route::post('/integrations/football/api-football-sync', [FootballIntegrationController::class, 'syncApiFootball'])->name('integrations.football.api-football-sync');
 
     Route::get('/integrations/bookmakers', [BookmakerIntegrationController::class, 'index'])->name('integrations.bookmakers');
     Route::get('/integrations/bookmakers/{bookmaker}/edit', [BookmakerIntegrationController::class, 'edit'])->name('integrations.bookmakers.edit');

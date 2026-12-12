@@ -18,6 +18,7 @@ class SitemapController extends Controller
             route('results.index'),
             route('how-it-works'),
             route('responsible-gambling'),
+            route('privacy'),
         ]);
 
         $urls = $urls

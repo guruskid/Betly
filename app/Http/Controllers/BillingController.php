@@ -8,6 +8,7 @@ use App\Services\Billing\BillingService;
 use App\Services\Billing\PaymentGatewayManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\View\View;
 use Throwable;
 
 class BillingController extends Controller
@@ -23,8 +24,34 @@ class BillingController extends Controller
             return redirect()->route('pricing')->with('error', 'That plan is no longer available.');
         }
 
+        $subscription = $this->billing->activeSubscriptionFor($request->user());
+
         if ($plan->isFree()) {
-            return redirect()->route('pricing')->with('info', 'The Free plan is already available.');
+            if (! $subscription) {
+                return redirect()->route('pricing')->with('info', 'The Free plan is already available.');
+            }
+
+            try {
+                $cancelled = $this->billing->cancelAtPeriodEnd($request->user());
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return redirect()->route('pricing')->with('error', 'Could not schedule the switch to Free. Please try again or contact support.');
+            }
+
+            if (! $cancelled) {
+                return redirect()->route('pricing')->with('info', 'There is no active paid subscription to change.');
+            }
+
+            $endsAt = $cancelled->ends_at?->format('d M Y H:i');
+
+            return redirect()->route('pricing')->with('success', $endsAt
+                ? "Your {$cancelled->plan?->name} plan will switch to Free on {$endsAt}. You keep full access until then."
+                : 'Your subscription has been switched to Free.');
+        }
+
+        if ($subscription && (int) $subscription->plan_id === (int) $plan->id) {
+            return redirect()->route('pricing')->with('info', "You are already on the {$plan->name} plan.");
         }
 
         if ($this->gateways->available() === []) {
@@ -45,6 +72,36 @@ class BillingController extends Controller
         }
 
         return redirect()->away($checkout->authorization_url);
+    }
+
+    public function confirm(Request $request, Plan $plan): View|RedirectResponse
+    {
+        if (! $plan->is_active || $plan->isFree()) {
+            return redirect()->route('pricing')->with('error', 'That plan is not available for a paid switch.');
+        }
+
+        $subscription = $this->billing->activeSubscriptionFor($request->user());
+
+        if (! $subscription) {
+            return redirect()->route('pricing')->with('info', 'Choose a plan to continue.');
+        }
+
+        if ((int) $subscription->plan_id === (int) $plan->id) {
+            return redirect()->route('pricing')->with('info', "You are already on the {$plan->name} plan.");
+        }
+
+        if ($this->gateways->available() === []) {
+            return redirect()->route('pricing')->with('error', 'Card checkout is not configured yet. Contact support to change plans.');
+        }
+
+        $subscription->loadMissing('plan');
+
+        return view('billing.confirm', [
+            'plan' => $plan,
+            'subscription' => $subscription,
+            'currentPlan' => $subscription->plan,
+            'changeType' => (float) $plan->price >= (float) $subscription->plan->price ? 'Upgrade' : 'Downgrade',
+        ]);
     }
 
     /**
@@ -111,6 +168,8 @@ class BillingController extends Controller
             return redirect()->route('pricing')->with('error', $result->message);
         }
 
-        return redirect()->route('pricing')->with('success', $result->message);
+        return redirect()
+            ->route('dashboard.transactions', ['highlight' => $checkout->reference])
+            ->with('success', $result->message);
     }
 }

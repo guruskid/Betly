@@ -26,6 +26,7 @@
                 ['route' => 'watchlist.index', 'label' => 'Watchlist', 'icon' => 'eye', 'match' => 'watchlist.*'],
                 ['route' => 'saved-filters.index', 'label' => 'Filters', 'icon' => 'list-filter', 'match' => 'saved-filters.*'],
                 ['route' => 'dashboard.history', 'label' => 'My history', 'icon' => 'clock', 'match' => 'dashboard.history'],
+                ['route' => 'dashboard.transactions', 'label' => 'Payments', 'icon' => 'receipt', 'match' => 'dashboard.transactions'],
                 ['route' => 'dashboard.slips', 'label' => 'Betting slips', 'icon' => 'file-text', 'match' => 'dashboard.slips'],
                 ['route' => 'notifications.index', 'label' => 'Notifications', 'icon' => 'bell', 'match' => 'notifications.*'],
                 ['route' => 'profile.edit', 'label' => 'Profile', 'icon' => 'settings', 'match' => 'profile.*'],

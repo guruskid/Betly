@@ -10,6 +10,7 @@ import '../../state/app_state.dart';
 import 'login_screen.dart';
 import 'pricing_screen.dart';
 import 'settings_screen.dart';
+import 'transactions_screen.dart';
 import 'account_editor_screens.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -256,6 +257,13 @@ class _AccountScreenState extends State<AccountScreen> {
                       hint: 'Update your sign-in password',
                       onTap: () => _openPasswordEditor(context),
                     ),
+                    Container(height: 1, color: colors.line),
+                    _MenuRow(
+                      icon: Icons.receipt_long_outlined,
+                      label: 'Payment history',
+                      hint: 'Receipts and plan checkouts',
+                      onTap: () => _openTransactions(context),
+                    ),
                   ],
                 ),
               ),
@@ -380,6 +388,26 @@ class _AccountScreenState extends State<AccountScreen> {
                   ),
                   Container(height: 1, color: colors.line),
                   _MenuRow(
+                    icon: Icons.verified_user_outlined,
+                    label: 'Data protection',
+                    hint: 'NDP Act 2023',
+                    onTap: () => _showInfoSheet(
+                      context,
+                      title: 'Data protection',
+                      body:
+                          'Betly processes personal data in line with the '
+                          'Nigeria Data Protection Act 2023 and the guidance of '
+                          'the Nigeria Data Protection Commission. We collect '
+                          'only what we need to run your account, sync your '
+                          'picks and keep the service secure. You can request '
+                          'access, correction or deletion at support@betly.app.',
+                      logoAsset: Theme.of(context).brightness == Brightness.dark
+                          ? 'assets/compliance/ndpc-white.png'
+                          : 'assets/compliance/ndpc.png',
+                    ),
+                  ),
+                  Container(height: 1, color: colors.line),
+                  _MenuRow(
                     icon: Icons.support_agent_rounded,
                     label: 'Contact support',
                     hint: 'We reply within a day',
@@ -464,15 +492,13 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _openPricing(BuildContext context) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const PricingScreen()),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const PricingScreen()));
   }
 
   void _openSettings(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
   }
 
   void _openLogin(BuildContext context) {
@@ -484,6 +510,12 @@ class _AccountScreenState extends State<AccountScreen> {
     Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const EditProfileScreen()));
+  }
+
+  void _openTransactions(BuildContext context) {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const TransactionsScreen()));
   }
 
   void _openPasswordEditor(BuildContext context) {
@@ -530,6 +562,7 @@ class _AccountScreenState extends State<AccountScreen> {
     BuildContext context, {
     required String title,
     required String body,
+    String? logoAsset,
   }) async {
     final colors = context.colors;
     await showModalBottomSheet<void>(
@@ -543,6 +576,15 @@ class _AccountScreenState extends State<AccountScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
+                if (logoAsset != null) ...<Widget>[
+                  Image.asset(
+                    logoAsset,
+                    height: 30,
+                    fit: BoxFit.contain,
+                    alignment: Alignment.centerLeft,
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 Text(title, style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 10),
                 Text(

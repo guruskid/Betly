@@ -33,13 +33,22 @@ class PredictionPublishedNotification extends Notification implements ShouldQueu
     {
         $this->prediction->loadMissing(['fixture.league', 'fixture.homeTeam', 'fixture.awayTeam', 'market']);
         $fixture = $this->prediction->fixture;
+        $timezone = $notifiable->timezone ?: (string) config('app.timezone');
+        $kickoff = $fixture->kickoff_at->copy()->timezone($timezone);
+        $probability = number_format((float) $this->prediction->probability, 1);
+        $confidence = $this->prediction->confidence?->label();
 
         return (new MailMessage)
-            ->subject('A new prediction is available')
+            ->subject("New prediction: {$fixture->fixtureLabel()}")
             ->greeting("Hello {$notifiable->name},")
-            ->line("{$fixture->fixtureLabel()}: {$this->prediction->outcome_label}")
-            ->line("Model probability: {$this->prediction->probability}%")
-            ->action('View prediction', route('predictions.show', $fixture));
+            ->line("A new **{$this->prediction->market->name}** prediction is ready for **{$fixture->league->name}**.")
+            ->line("**Match:** {$fixture->fixtureLabel()}")
+            ->line("**Kick-off:** {$kickoff->format('D, j M Y · H:i T')}")
+            ->line("**Pick:** {$this->prediction->outcome_label}")
+            ->line("**Model probability:** {$probability}%".($confidence ? " ({$confidence} confidence)" : ''))
+            ->line('Probabilities are estimates from our model, not guarantees. Only stake what you can afford to lose.')
+            ->action('View the full analysis', route('predictions.show', $fixture))
+            ->salutation('— The Betly team');
     }
 
     /**

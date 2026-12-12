@@ -23,4 +23,9 @@ class PageController extends Controller
             'helpline' => SystemSetting::get('responsible_gambling.helpline'),
         ]);
     }
+
+    public function privacy(): View
+    {
+        return view('pages.privacy');
+    }
 }

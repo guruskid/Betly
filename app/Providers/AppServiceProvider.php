@@ -15,8 +15,11 @@ use App\Services\Football\SportApiProvider;
 use App\Services\Football\TheSportsDbProvider;
 use App\Services\Prediction\PredictionEngineClient;
 use App\Services\ProviderCircuitBreaker;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
@@ -61,6 +64,14 @@ class AppServiceProvider extends ServiceProvider
             );
         });
 
+        $this->app->singleton(ApiFootballProvider::class, fn (): ApiFootballProvider => new ApiFootballProvider(
+            apiKey: config('football.api_key'),
+            baseUrl: (string) config('football.base_url'),
+            timeout: (int) config('football.timeout'),
+            retryTimes: (int) config('football.retry_times'),
+            cacheTtl: (int) config('football.cache_ttl'),
+        ));
+
         $this->app->singleton(SportApiClient::class, fn (): SportApiClient => new SportApiClient(
             apiKey: config('football.sportapi_key'),
             baseUrl: (string) config('football.sportapi_base_url'),
@@ -104,6 +115,36 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        VerifyEmail::toMailUsing(function (object $notifiable, string $url): MailMessage {
+            $expires = (int) config('auth.verification.expire', 60);
+
+            return (new MailMessage)
+                ->subject('Verify your Betly email address')
+                ->greeting("Welcome to Betly, {$notifiable->name}.")
+                ->line('Confirm this email address to unlock saved predictions, daily digests and payment receipts.')
+                ->action('Verify email address', $url)
+                ->line("This link expires in {$expires} minutes.")
+                ->line("If you didn't create a Betly account, you can safely ignore this email.")
+                ->salutation('— The Betly team');
+        });
+
+        ResetPassword::toMailUsing(function (object $notifiable, string $token): MailMessage {
+            $url = url(route('password.reset', [
+                'token' => $token,
+                'email' => $notifiable->getEmailForPasswordReset(),
+            ], false));
+            $expires = (int) config('auth.passwords.'.config('auth.defaults.passwords').'.expire');
+
+            return (new MailMessage)
+                ->subject('Reset your Betly password')
+                ->greeting("Hello {$notifiable->name},")
+                ->line('We received a request to reset the password for your Betly account.')
+                ->action('Choose a new password', $url)
+                ->line("This link expires in {$expires} minutes.")
+                ->line("If you didn't request this, no action is needed. Your password stays unchanged.")
+                ->salutation('— The Betly team');
+        });
+
         View::composer('layouts.app', function ($view): void {
             $view->with(
                 'siteAnnouncement',

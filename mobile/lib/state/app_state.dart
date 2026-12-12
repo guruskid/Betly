@@ -1070,6 +1070,13 @@ class AppState extends ChangeNotifier {
     return result;
   }
 
+  Future<List<PaymentTransaction>> fetchTransactions() async {
+    if (!isSignedIn || _usesDemoRepository) {
+      return const <PaymentTransaction>[];
+    }
+    return _repository.fetchTransactions();
+  }
+
   Future<void> cancelSubscription() async {
     if (!isSignedIn || _usesDemoRepository) {
       throw const AppException('Sign in to manage a subscription.');

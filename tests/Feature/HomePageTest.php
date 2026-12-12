@@ -21,11 +21,12 @@ class HomePageTest extends TestCase
             ->assertSee('Sample data');
     }
 
-    public function test_how_it_works_and_responsible_gambling_pages_are_public(): void
+    public function test_public_information_pages_are_available(): void
     {
         $this->seed();
 
         $this->get('/how-it-works')->assertOk()->assertSee('Dixon–Coles');
         $this->get('/responsible-gambling')->assertOk()->assertSee('18+');
+        $this->get('/privacy')->assertOk()->assertSee('Nigeria Data Protection Act 2023');
     }
 }

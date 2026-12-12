@@ -1264,6 +1264,69 @@ class CheckoutResult {
   }
 }
 
+@immutable
+class PaymentTransaction {
+  const PaymentTransaction({
+    required this.id,
+    required this.reference,
+    required this.plan,
+    required this.amount,
+    required this.currency,
+    required this.gateway,
+    required this.status,
+    required this.createdAt,
+    required this.completedAt,
+  });
+
+  final int id;
+  final String reference;
+  final String plan;
+  final double amount;
+  final String currency;
+  final String gateway;
+  final String status;
+  final DateTime? createdAt;
+  final DateTime? completedAt;
+
+  bool get isPaid => status == 'completed';
+
+  String get statusLabel => switch (status) {
+    'completed' => 'Paid',
+    'pending' => 'Pending',
+    'failed' => 'Failed',
+    'cancelled' => 'Cancelled',
+    'refunded' => 'Refunded',
+    _ => status,
+  };
+
+  String get amountLabel {
+    final parts = amount.toStringAsFixed(2).split('.');
+    final whole = parts.first;
+    final buffer = StringBuffer();
+    for (var index = 0; index < whole.length; index++) {
+      if (index > 0 && (whole.length - index) % 3 == 0) {
+        buffer.write(',');
+      }
+      buffer.write(whole[index]);
+    }
+    return '$currency $buffer.${parts.last}';
+  }
+
+  factory PaymentTransaction.fromJson(Map<String, dynamic> json) {
+    return PaymentTransaction(
+      id: _integer(json['id']) ?? 0,
+      reference: _text(json['reference']),
+      plan: _text(json['plan'], fallback: 'Pro'),
+      amount: _number(json['amount']),
+      currency: _text(json['currency'], fallback: 'NGN'),
+      gateway: _text(json['gateway']),
+      status: _text(json['status'], fallback: 'pending'),
+      createdAt: _date(json['created_at']),
+      completedAt: _date(json['completed_at']),
+    );
+  }
+}
+
 class Plan {
   const Plan({
     required this.name,

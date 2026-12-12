@@ -6,6 +6,7 @@ use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 class SubscriptionService
 {
@@ -17,7 +18,12 @@ class SubscriptionService
         Subscription::query()
             ->where('user_id', $user->id)
             ->where('status', 'active')
-            ->update(['status' => 'cancelled', 'cancelled_at' => now()]);
+            ->update([
+                'status' => 'cancelled',
+                'cancelled_at' => now(),
+                'auto_renew' => false,
+                'cancel_at_period_end' => false,
+            ]);
 
         $startsAt = now();
 
@@ -118,6 +124,18 @@ class SubscriptionService
             ->where('user_id', $user->id)
             ->latest('starts_at')
             ->first();
+    }
+
+    /**
+     * @return Collection<int, Subscription>
+     */
+    public function activeSubscriptionsFor(User $user): Collection
+    {
+        return Subscription::query()
+            ->active()
+            ->with('plan')
+            ->where('user_id', $user->id)
+            ->get();
     }
 
     /**

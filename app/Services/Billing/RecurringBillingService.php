@@ -104,6 +104,15 @@ class RecurringBillingService
             return;
         }
 
+        if ($this->hasConflictingActivePlan($user, $plan)) {
+            Log::warning('Ignored Paystack subscription event for a plan that is no longer active', [
+                'user_id' => $user->id,
+                'plan' => $plan->slug,
+            ]);
+
+            return;
+        }
+
         $subscriptionCode = (string) (data_get($data, 'subscription_code') ?? data_get($data, 'code') ?? '');
 
         if ($subscriptionCode === '') {
@@ -160,6 +169,15 @@ class RecurringBillingService
         $user = $this->userFromProvider($data);
 
         if (! $user) {
+            return;
+        }
+
+        if ($this->hasConflictingActivePlan($user, $plan)) {
+            Log::warning('Ignored Paystack renewal for a plan that is no longer active', [
+                'user_id' => $user->id,
+                'reference' => $reference,
+            ]);
+
             return;
         }
 
@@ -290,6 +308,15 @@ class RecurringBillingService
             return;
         }
 
+        if ($this->hasConflictingActivePlan($user, $plan)) {
+            Log::warning('Ignored Bachs subscription event for a plan that is no longer active', [
+                'user_id' => $user->id,
+                'subscription_id' => $subscriptionId,
+            ]);
+
+            return;
+        }
+
         $periodEnd = $this->date($data['current_period_end'] ?? null);
 
         $subscription = $this->subscriptions->renew(
@@ -388,6 +415,15 @@ class RecurringBillingService
     /**
      * @param  array<string, mixed>  $data
      */
+    private function hasConflictingActivePlan(User $user, Plan $plan): bool
+    {
+        return Subscription::query()
+            ->active()
+            ->where('user_id', $user->id)
+            ->where('plan_id', '!=', $plan->id)
+            ->exists();
+    }
+
     private function userFromProvider(array $data): ?User
     {
         $userId = data_get($data, 'metadata.user_id');

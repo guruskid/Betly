@@ -67,6 +67,10 @@
                     <p class="mt-8 text-center font-mono text-[9px] uppercase tracking-[0.1em] text-slate-700">
                         <a href="{{ route('home') }}" class="hover:text-slate-400">Betly</a> · Probabilities, not guarantees
                     </p>
+                    <a href="{{ route('privacy') }}" class="mt-3 flex items-center justify-center gap-2 text-[9px] uppercase tracking-[0.1em] text-slate-600 hover:text-slate-400" aria-label="Data protection and privacy — Nigeria Data Protection Commission">
+                        <img src="{{ asset('assets/compliance/ndpc.png') }}" alt="Nigeria Data Protection Commission" class="h-6 w-auto" loading="lazy">
+                        <span class="font-mono">Data protection</span>
+                    </a>
                 </div>
             </div>
         </section>

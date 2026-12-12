@@ -101,6 +101,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Markdown Mail Settings
+    |--------------------------------------------------------------------------
+    |
+    | Betly ships a branded Markdown mail theme. The custom component path
+    | lets the application override the framework's mail views without
+    | touching vendor files, so notification email stays on-brand.
+    |
+    */
+
+    'markdown' => [
+        'theme' => 'betly',
+
+        'paths' => [
+            resource_path('views/vendor/mail'),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Global "From" Address
     |--------------------------------------------------------------------------
     |

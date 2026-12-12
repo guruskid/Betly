@@ -136,6 +136,7 @@ abstract interface class AppRepository {
   Future<List<Plan>> fetchPlans();
   Future<CheckoutSession> startCheckout(String planSlug);
   Future<CheckoutResult> verifyCheckout(String reference);
+  Future<List<PaymentTransaction>> fetchTransactions();
   Future<AppUser?> cancelSubscription();
   Future<void> setPushNotifications(bool enabled);
 }

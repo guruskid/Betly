@@ -11,6 +11,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import 'checkout_webview_screen.dart';
 import 'login_screen.dart';
+import 'transactions_screen.dart';
 
 class PricingScreen extends StatefulWidget {
   const PricingScreen({super.key});
@@ -47,7 +48,23 @@ class _PricingScreenState extends State<PricingScreen> {
     if (plan.isFree) {
       if (!state.isSignedIn) {
         await _signIn();
+        return;
       }
+      if (!state.isPro) {
+        _showMessage(
+          ScaffoldMessenger.of(context),
+          'You are already on the Free plan.',
+        );
+        return;
+      }
+      if (state.cancelAtPeriodEnd) {
+        _showMessage(
+          ScaffoldMessenger.of(context),
+          'Your plan is already scheduled to switch to Free at the end of the paid period.',
+        );
+        return;
+      }
+      await _cancelAutoRenew(toFree: true);
       return;
     }
     if (!state.isSignedIn) {
@@ -77,9 +94,15 @@ class _PricingScreenState extends State<PricingScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Secure checkout opens in the app. Card, bank transfer and '
-                'mobile money are handled by our payment partners; the app '
-                'activates the plan as soon as the payment is confirmed.',
+                state.isPro
+                    ? 'This switch takes effect as soon as the payment is '
+                          'confirmed. Your ${state.planName} plan ends '
+                          'immediately and unused time is not refunded. '
+                          'Auto-renew on the old plan is turned off.'
+                    : 'Secure checkout opens in the app. Card, bank transfer '
+                          'and mobile money are handled by our payment '
+                          'partners; the app activates the plan as soon as the '
+                          'payment is confirmed.',
                 style: TextStyle(
                   fontFamily: AppTheme.bodyFamily,
                   fontSize: 12.5,
@@ -177,15 +200,18 @@ class _PricingScreenState extends State<PricingScreen> {
       if (result == null || !mounted) {
         return;
       }
-      _showMessage(
-        messenger,
-        result.successful
-            ? result.message
-            : result.pending
-            ? 'Payment is still pending. If you paid by bank transfer, it can '
-                  'take a minute — reopen Plans to check again.'
-            : result.message,
-      );
+      if (result.successful) {
+        messenger.hideCurrentSnackBar();
+        await _showConfirmation(result, session);
+      } else {
+        _showMessage(
+          messenger,
+          result.pending
+              ? 'Payment is still pending. If you paid by bank transfer, it can '
+                    'take a minute — reopen Plans to check again.'
+              : result.message,
+        );
+      }
     } on AppException catch (error) {
       _showMessage(messenger, error.message);
     } finally {
@@ -195,25 +221,98 @@ class _PricingScreenState extends State<PricingScreen> {
     }
   }
 
-  Future<void> _cancelAutoRenew() async {
+  Future<void> _showConfirmation(
+    CheckoutResult result,
+    CheckoutSession session,
+  ) async {
+    if (!mounted) {
+      return;
+    }
+    final colors = context.colors;
+    final viewPayments = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return AlertDialog(
+          icon: Container(
+            height: 52,
+            width: 52,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.brandSoft,
+            ),
+            child: Icon(Icons.check_rounded, size: 26, color: colors.brand),
+          ),
+          title: const Text('Payment confirmed'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                result.message,
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFamily,
+                  fontSize: 12,
+                  height: 1.5,
+                  color: colors.muted,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _ConfirmationRow(label: 'Plan', value: session.planName),
+              _ConfirmationRow(
+                label: 'Amount',
+                value:
+                    '${session.currency} ${session.amount.toStringAsFixed(2)}',
+              ),
+              _ConfirmationRow(label: 'Reference', value: session.reference),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Done'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('View payments'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (viewPayments == true && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const TransactionsScreen()),
+      );
+    }
+  }
+
+  Future<void> _cancelAutoRenew({bool toFree = false}) async {
     final state = AppScope.read(context);
     final messenger = ScaffoldMessenger.of(context);
+    final endsAt = state.planEndsAt?.split('T').first;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Turn off auto-renew?'),
-        content: const Text(
-          'You will keep access until the end of the period you already paid '
-          'for. The card will not be charged again.',
+        title: Text(
+          toFree ? 'Switch to Free at period end?' : 'Turn off auto-renew?',
+        ),
+        content: Text(
+          toFree
+              ? 'You keep access until ${endsAt ?? 'the end of the period you already paid for'}. '
+                    'After that your account moves to the Free plan and the card will not be charged again.'
+              : 'You will keep access until the end of the period you already paid for. '
+                    'The card will not be charged again.',
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep auto-renew'),
+            child: Text(toFree ? 'Keep paid plan' : 'Keep auto-renew'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Turn off'),
+            child: Text(toFree ? 'Switch to Free' : 'Turn off'),
           ),
         ],
       ),
@@ -228,7 +327,9 @@ class _PricingScreenState extends State<PricingScreen> {
       await state.cancelSubscription();
       _showMessage(
         messenger,
-        'Auto-renew is off. Your access continues until the paid period ends.',
+        toFree
+            ? 'Your plan will switch to Free at the end of the paid period.'
+            : 'Auto-renew is off. Your access continues until the paid period ends.',
       );
     } on AppException catch (error) {
       _showMessage(messenger, error.message);
@@ -422,12 +523,32 @@ class _PricingScreenState extends State<PricingScreen> {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final plan = state.plans[index];
+                    final current =
+                        state.isSignedIn &&
+                        plan.name.toLowerCase() == state.planName.toLowerCase();
+                    double? currentPrice;
+                    for (final item in state.plans) {
+                      if (item.name.toLowerCase() ==
+                          state.planName.toLowerCase()) {
+                        currentPrice = item.price;
+                        break;
+                      }
+                    }
+                    final actionLabel = plan.isFree
+                        ? state.isPro
+                              ? state.cancelAtPeriodEnd
+                                    ? 'Free at period end'
+                                    : 'Switch to Free'
+                              : 'Included'
+                        : state.isPro
+                        ? (currentPrice != null && plan.price < currentPrice
+                              ? 'Downgrade'
+                              : 'Upgrade')
+                        : 'Upgrade';
                     return _PlanCard(
                       plan: plan,
-                      current:
-                          state.isSignedIn &&
-                          plan.name.toLowerCase() ==
-                              state.planName.toLowerCase(),
+                      current: current,
+                      actionLabel: actionLabel,
                       onTap: _paying ? null : () => _upgrade(plan),
                     );
                   },
@@ -457,11 +578,13 @@ class _PlanCard extends StatelessWidget {
   const _PlanCard({
     required this.plan,
     required this.current,
+    required this.actionLabel,
     required this.onTap,
   });
 
   final Plan plan;
   final bool current;
+  final String actionLabel;
   final VoidCallback? onTap;
 
   @override
@@ -534,10 +657,50 @@ class _PlanCard extends StatelessWidget {
                     onPressed: null,
                     child: const Text('Current plan'),
                   )
-                : FilledButton(
-                    onPressed: onTap,
-                    child: Text(plan.isFree ? 'Included' : 'Upgrade'),
-                  ),
+                : FilledButton(onPressed: onTap, child: Text(actionLabel)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConfirmationRow extends StatelessWidget {
+  const _ConfirmationRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: 74,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: AppTheme.bodyFamily,
+                fontSize: 10.5,
+                color: colors.muted,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontFamily: AppTheme.monoFamily,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: colors.ink,
+              ),
+            ),
           ),
         ],
       ),
@@ -547,7 +710,6 @@ class _PlanCard extends StatelessWidget {
 
 class _FeatureLine extends StatelessWidget {
   const _FeatureLine({required this.text, this.compact = false});
-
   final String text;
   final bool compact;
 

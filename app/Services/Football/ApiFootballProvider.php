@@ -31,14 +31,62 @@ class ApiFootballProvider implements FootballProvider
 
     public function fixturesByDate(string $date): array
     {
-        $payload = $this->get('/fixtures', ['date' => $date, 'timezone' => config('app.timezone')]);
+        return $this->fixturesForDate($date);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function fixturesForDate(string $date, ?int $cacheTtl = null): array
+    {
+        $payload = $this->get(
+            '/fixtures',
+            ['date' => $date, 'timezone' => config('app.timezone')],
+            $cacheTtl,
+        );
 
         return $this->normalizeFixtures($payload);
     }
 
     public function liveFixtures(): array
     {
-        $payload = $this->get('/fixtures', ['live' => 'all']);
+        return $this->liveFixturesFresh();
+    }
+
+    /**
+     * Live scores change every minute, so the short-lived cache keeps the
+     * supplement sync from hammering the daily quota.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function liveFixturesFresh(int $cacheTtl = 90): array
+    {
+        $payload = $this->get('/fixtures', ['live' => 'all'], $cacheTtl, true);
+
+        return $this->normalizeFixtures($payload);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function fixturesByLeague(
+        int $leagueProviderId,
+        int $season,
+        ?string $from = null,
+        ?string $to = null,
+        ?int $cacheTtl = null,
+    ): array {
+        $query = ['league' => $leagueProviderId, 'season' => $season];
+
+        if ($from !== null) {
+            $query['from'] = $from;
+        }
+
+        if ($to !== null) {
+            $query['to'] = $to;
+        }
+
+        $payload = $this->get('/fixtures', $query, $cacheTtl);
 
         return $this->normalizeFixtures($payload);
     }
@@ -82,15 +130,20 @@ class ApiFootballProvider implements FootballProvider
      * @param  array<string, mixed>  $query
      * @return array<string, mixed>
      */
-    private function get(string $endpoint, array $query = []): array
+    private function get(string $endpoint, array $query = [], ?int $cacheTtl = null, bool $fresh = false): array
     {
         if (! $this->isConfigured()) {
             return [];
         }
 
         $cacheKey = 'football:api:'.md5($endpoint.serialize($query));
+        $ttl = $cacheTtl ?? $this->cacheTtl;
 
-        return Cache::remember($cacheKey, $this->cacheTtl, function () use ($endpoint, $query): array {
+        if ($fresh) {
+            Cache::forget($cacheKey);
+        }
+
+        return Cache::remember($cacheKey, $ttl, function () use ($endpoint, $query): array {
             $started = microtime(true);
             $statusCode = null;
             $response = null;

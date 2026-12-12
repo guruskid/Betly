@@ -273,7 +273,8 @@ class SportApiSyncTest extends TestCase
         $this->actingAs($admin)
             ->get(route('admin.integrations.football'))
             ->assertOk()
-            ->assertSee('SportAPI enrichment');
+            ->assertSee('SportAPI enrichment')
+            ->assertSee('API-Football supplement');
 
         $this->actingAs($admin)
             ->post(route('admin.integrations.football.sportapi-sync'))

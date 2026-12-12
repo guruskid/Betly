@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Mobile;
 
 use App\Http\Controllers\Controller;
+use App\Models\PaymentCheckout;
 use App\Models\Plan;
 use App\Models\User;
 use App\Services\Billing\BillingService;
@@ -44,6 +45,15 @@ class BillingController extends Controller
             ], 422);
         }
 
+        $activeSubscription = $this->billing->activeSubscriptionFor($request->user());
+
+        if ($activeSubscription && (int) $activeSubscription->plan_id === (int) $plan->id) {
+            return response()->json([
+                'message' => "You are already on the {$plan->name} plan.",
+                'errors' => ['plan' => ["You are already on the {$plan->name} plan."]],
+            ], 409);
+        }
+
         if ($this->gateways->available() === []) {
             return response()->json([
                 'message' => 'Card checkout is not configured yet. Please try again later.',
@@ -79,9 +89,41 @@ class BillingController extends Controller
         ], 201);
     }
 
+    public function transactions(Request $request): JsonResponse
+    {
+        $transactions = PaymentCheckout::query()
+            ->with('plan')
+            ->where('user_id', $request->user()->id)
+            ->latest()
+            ->limit(50)
+            ->get()
+            ->map(fn (PaymentCheckout $checkout): array => $this->transactionPayload($checkout))
+            ->values();
+
+        return response()->json(['data' => $transactions]);
+    }
+
     private function publicUrl(string $route): string
     {
         return rtrim((string) config('app.url'), '/').route($route, [], false);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function transactionPayload(PaymentCheckout $checkout): array
+    {
+        return [
+            'id' => $checkout->id,
+            'reference' => $checkout->reference,
+            'plan' => $checkout->plan?->name,
+            'amount' => (float) $checkout->amount,
+            'currency' => $checkout->currency,
+            'gateway' => $checkout->gateway,
+            'status' => $checkout->status,
+            'created_at' => $checkout->created_at?->toIso8601String(),
+            'completed_at' => $checkout->completed_at?->toIso8601String(),
+        ];
     }
 
     public function cancelSubscription(Request $request, PlanAccessService $access): JsonResponse

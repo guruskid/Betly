@@ -4,7 +4,7 @@ class AppConfig {
   /// Build-time fallback. Runtime config can replace this before the app starts.
   static const String defaultApiBaseUrl = String.fromEnvironment(
     'BETLY_API_URL',
-    defaultValue: 'http://127.0.0.1:8000/api/v1/mobile',
+    defaultValue: 'https://betly.ng/api/v1/mobile',
   );
 
   static String apiBaseUrl = defaultApiBaseUrl;

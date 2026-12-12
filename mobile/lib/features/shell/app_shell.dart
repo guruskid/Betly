@@ -91,16 +91,30 @@ class _AppShellState extends State<AppShell> {
       return;
     }
     if (path.contains('live')) {
-      _select(2);
+      _openLive();
       return;
     }
     if (path.contains('analyzer')) {
-      _select(3);
+      _select(2);
       return;
     }
     if (path.contains('results')) {
-      _select(4);
+      _select(3);
     }
+  }
+
+  void _openLive() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => Scaffold(
+          body: SafeArea(
+            child: LiveScreen(
+              onClose: () => Navigator.of(routeContext).pop(),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _select(int index) {
@@ -168,16 +182,19 @@ class _AppShellState extends State<AppShell> {
           child: IndexedStack(
             index: _index,
             children: <Widget>[
-              HomeScreen(onOpenTab: _select, onOpenBuilder: _openBuilder),
+              HomeScreen(
+                onOpenTab: _select,
+                onOpenBuilder: _openBuilder,
+                onOpenLive: _openLive,
+              ),
               const MatchesScreen(),
-              const LiveScreen(),
               const AnalyzerScreen(embedded: true),
               const ResultsScreen(),
               const AccountScreen(),
             ],
           ),
         ),
-        floatingActionButton: _index == 3
+        floatingActionButton: _index == 2
             ? null
             : SlipFab(
                 key: const Key('slip-fab'),

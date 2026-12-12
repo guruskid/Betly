@@ -99,6 +99,12 @@ class AppState extends ChangeNotifier {
   DateTime? get lastSyncedAt => _lastSyncedAt;
   bool get hasAuthenticatedToken => _token != null;
   List<FixtureView> get fixtures => List<FixtureView>.unmodifiable(_fixtures);
+
+  /// Matches currently in play, used by the header live indicator and the
+  /// dedicated scoreboard.
+  List<FixtureView> get liveFixtures => List<FixtureView>.unmodifiable(
+    _fixtures.where((view) => view.fixture.isInPlay),
+  );
   List<HistoryRecord> get history => List<HistoryRecord>.unmodifiable(_history);
   ModelStats get stats => _stats;
   List<AppNotification> get notifications =>

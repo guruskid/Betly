@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -5,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/data_status_banner.dart';
+import '../../core/widgets/live_now_button.dart';
 import '../../core/widgets/pills.dart';
 import '../../core/widgets/probability.dart';
 import '../../core/widgets/screen_header.dart';
@@ -21,7 +24,11 @@ import '../match/match_detail_screen.dart';
 /// grouped by competition and each card carries the live clock, the score,
 /// the elapsed-time bar and the pre-match model call.
 class LiveScreen extends StatefulWidget {
-  const LiveScreen({super.key});
+  const LiveScreen({super.key, this.onClose});
+
+  /// Set when the screen is pushed as a route instead of living in the tab
+  /// shell. Renders a back button in the header.
+  final VoidCallback? onClose;
 
   @override
   State<LiveScreen> createState() => _LiveScreenState();
@@ -30,9 +37,26 @@ class LiveScreen extends StatefulWidget {
 class _LiveScreenState extends State<LiveScreen> {
   final TextEditingController _search = TextEditingController();
   String? _leagueShortName;
+  Timer? _refreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Scores change while the board is open, so poll while anything is live.
+    _refreshTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (!mounted) {
+        return;
+      }
+      final state = AppScope.of(context);
+      if (state.liveFixtures.isNotEmpty) {
+        state.refresh();
+      }
+    });
+  }
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -190,6 +214,13 @@ class _LiveScreenState extends State<LiveScreen> {
             child: ScreenHeader(
               eyebrow: 'In play',
               title: 'Live',
+              leading: widget.onClose == null
+                  ? null
+                  : HeaderIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: 'Back',
+                      onTap: widget.onClose,
+                    ),
               subtitle:
                   '${live.length} ${live.length == 1 ? 'match' : 'matches'} in play · '
                   '$goals ${goals == 1 ? 'goal' : 'goals'} · '
@@ -216,6 +247,7 @@ class _LiveScreenState extends State<LiveScreen> {
                       value: '${live.length}',
                       label: 'Live now',
                       color: colors.rose,
+                      showPulse: live.isNotEmpty,
                     ),
                     const _StatDivider(),
                     _LiveStat(
@@ -413,11 +445,13 @@ class _LiveStat extends StatelessWidget {
     required this.value,
     required this.label,
     required this.color,
+    this.showPulse = false,
   });
 
   final String value;
   final String label;
   final Color color;
+  final bool showPulse;
 
   @override
   Widget build(BuildContext context) {
@@ -438,15 +472,28 @@ class _LiveStat extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            label.toUpperCase(),
-            style: TextStyle(
-              fontFamily: AppTheme.monoFamily,
-              fontSize: 7.5,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.7,
-              color: colors.muted,
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (showPulse) ...<Widget>[
+                LivePulseDot(color: color, size: 5),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  label.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppTheme.monoFamily,
+                    fontSize: 7.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.7,
+                    color: colors.muted,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

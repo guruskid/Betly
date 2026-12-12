@@ -21,11 +21,6 @@ class BetlyBottomNav extends StatelessWidget {
       activeIcon: Icons.sports_soccer,
     ),
     (
-      label: 'Live',
-      icon: Icons.sensors_outlined,
-      activeIcon: Icons.sensors,
-    ),
-    (
       label: 'Analyzer',
       icon: Icons.science_outlined,
       activeIcon: Icons.science,

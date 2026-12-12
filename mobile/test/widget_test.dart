@@ -34,7 +34,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    for (final tab in <String>['Predictions', 'Live', 'Analyzer', 'Results', 'You']) {
+    for (final tab in <String>['Predictions', 'Analyzer', 'Results', 'You']) {
       await tester.tap(find.text(tab).last);
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull, reason: 'tab $tab');
@@ -263,6 +263,29 @@ void main() {
     expect(find.text('System'), findsOneWidget);
     expect(find.text('Notifications'), findsOneWidget);
     expect(find.text('Kick-off time zone'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('live shortcut sits in the header and opens the scoreboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 450));
+
+    // Live is no longer a bottom tab.
+    expect(find.text('Live'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.sensors_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('IN PLAY'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

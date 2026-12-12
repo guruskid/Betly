@@ -10,6 +10,7 @@ import '../../core/widgets/data_status_banner.dart';
 import '../../core/widgets/filter_chip.dart';
 import '../../core/widgets/auth_prompt.dart';
 import '../../core/widgets/fixture_tile.dart';
+import '../../core/widgets/live_now_button.dart';
 import '../../core/widgets/membership_banner.dart';
 import '../../core/widgets/screen_header.dart';
 import '../../core/widgets/section_header.dart';
@@ -34,10 +35,12 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.onOpenTab,
     required this.onOpenBuilder,
+    required this.onOpenLive,
   });
 
   final ValueChanged<int> onOpenTab;
   final VoidCallback onOpenBuilder;
+  final VoidCallback onOpenLive;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -155,6 +158,11 @@ class _HomeScreenState extends State<HomeScreen> {
               children: <Widget>[
                 const BrandLockup(size: 30, showTagline: true),
                 const Spacer(),
+                LiveNowButton(
+                  liveCount: state.liveFixtures.length,
+                  onTap: widget.onOpenLive,
+                ),
+                const SizedBox(width: 8),
                 HeaderIconButton(
                   icon: Icons.notifications_none_rounded,
                   showDot: unread > 0,

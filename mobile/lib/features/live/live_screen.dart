@@ -42,7 +42,18 @@ class _LiveScreenState extends State<LiveScreen> {
   @override
   void initState() {
     super.initState();
-    // Scores change while the board is open, so poll while anything is live.
+    // A scoreboard opened from a link, notification or cold start should never
+    // be blank: pull the lightweight live feed when bootstrap had nothing in
+    // play, then poll while the board is open.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final state = AppScope.read(context);
+      if (state.liveFixtures.isEmpty) {
+        state.refreshLive();
+      }
+    });
     _refreshTimer = Timer.periodic(const Duration(seconds: 45), (_) {
       if (!mounted) {
         return;

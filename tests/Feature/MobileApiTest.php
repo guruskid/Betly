@@ -426,12 +426,48 @@ class MobileApiTest extends TestCase
             'status' => FixtureStatus::Scheduled,
         ]);
 
+        $live = Fixture::factory()->create([
+            'kickoff_at' => now()->subMinutes(30),
+            'status' => FixtureStatus::Live,
+            'minute' => 30,
+        ]);
+
         $ids = collect($this->getJson('/api/v1/mobile/fixtures')->assertOk()->json('data'))
             ->pluck('id')
             ->all();
 
         $this->assertContains($upcoming->id, $ids);
         $this->assertNotContains($stale->id, $ids);
+        // Started matches belong on the live board, never the prediction feed.
+        $this->assertNotContains($live->id, $ids);
+    }
+
+    public function test_bootstrap_carries_both_upcoming_predictions_and_live_matches(): void
+    {
+        $this->seed();
+
+        $upcoming = Fixture::factory()->create([
+            'kickoff_at' => now()->addHours(2),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+        $live = Fixture::factory()->create([
+            'kickoff_at' => now()->subMinutes(40),
+            'status' => FixtureStatus::Live,
+            'minute' => 55,
+            'home_score' => 1,
+            'away_score' => 0,
+        ]);
+
+        $fixtures = collect(
+            $this->getJson('/api/v1/mobile/bootstrap')
+                ->assertOk()
+                ->json('data.fixtures')
+        )->keyBy('id');
+
+        $this->assertTrue($fixtures->has($upcoming->id));
+        $this->assertTrue($fixtures->has($live->id));
+        $this->assertSame('scheduled', $fixtures[$upcoming->id]['status']);
+        $this->assertSame('live', $fixtures[$live->id]['status']);
     }
 
     public function test_live_feed_returns_only_matches_in_play(): void

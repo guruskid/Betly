@@ -11,9 +11,23 @@ class BootstrapController extends Controller
 {
     public function __invoke(Request $request, MobileDataService $mobile): JsonResponse
     {
+        $user = $request->user();
+
+        // The prediction feed is intentionally limited to fixtures that have
+        // not started. Live matches are appended so the scoreboard and the
+        // pulsing header shortcut have data on the first paint, but the live
+        // board still polls the dedicated endpoint for the full set.
+        $fixtures = array_merge(
+            $mobile->fixtures($user),
+            $mobile->liveFixtures(
+                $user,
+                (int) config('mobile.bootstrap_live_fixture_limit', 60),
+            ),
+        );
+
         return response()->json([
             'data' => [
-                'fixtures' => $mobile->fixtures($request->user()),
+                'fixtures' => $fixtures,
                 'history' => $mobile->history($request->user()),
                 'stats' => $mobile->stats(),
                 'announcements' => $mobile->announcements($request->user()),

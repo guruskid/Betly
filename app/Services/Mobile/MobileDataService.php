@@ -2,7 +2,6 @@
 
 namespace App\Services\Mobile;
 
-use App\Enums\FixtureStatus;
 use App\Models\Announcement;
 use App\Models\Fixture;
 use App\Models\Prediction;
@@ -37,24 +36,11 @@ class MobileDataService
                 'awayTeam.form' => fn ($query) => $query->latest('played_at'),
                 'predictions.market',
             ])
-            // Only open fixtures, plus matches actually in play. Scheduled rows
-            // whose kickoff has passed are left behind by provider syncs and
-            // used to fill the limit, leaving the app with nothing it can add
-            // to a slip.
-            ->where(function ($query): void {
-                $query->where(function ($query): void {
-                    $query->where('status', FixtureStatus::Scheduled->value)
-                        ->where('kickoff_at', '>', now());
-                })->orWhere(function ($query): void {
-                    $query->whereIn('status', [
-                        FixtureStatus::Live->value,
-                        FixtureStatus::Halftime->value,
-                    ])->whereBetween('kickoff_at', [
-                        now()->subHours(8),
-                        now()->addMinutes(10),
-                    ]);
-                });
-            })
+            // The prediction feed only carries matches that have not kicked
+            // off. Started or stale scheduled rows used to fill the limit and
+            // leave the app with nothing it could add to a slip. Live matches
+            // are delivered separately by liveFixtures().
+            ->openForPredictions()
             ->orderBy('kickoff_at')
             ->limit(max(1, min($limit, 100)))
             ->get()
@@ -67,8 +53,10 @@ class MobileDataService
      *
      * @return array<int, array<string, mixed>>
      */
-    public function liveFixtures(?User $user): array
+    public function liveFixtures(?User $user, ?int $limit = null): array
     {
+        $limit = $limit ?? (int) config('mobile.live_fixture_limit', 120);
+
         return Fixture::query()
             ->liveNow()
             ->real()
@@ -79,7 +67,7 @@ class MobileDataService
                 'predictions.market',
             ])
             ->orderBy('kickoff_at')
-            ->limit(120)
+            ->limit(max(1, min($limit, 200)))
             ->get()
             ->map(fn (Fixture $fixture): array => $this->fixture($fixture, $user))
             ->all();

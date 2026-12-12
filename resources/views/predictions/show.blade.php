@@ -196,87 +196,91 @@
             </div>
         </section>
 
-        <div class="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-            {{-- Market board --}}
-            <div class="surface p-4 sm:p-5">
-                <div class="flex items-center justify-between gap-3 border-b border-[#e8ece7] pb-3">
-                    <div>
-                        <h2 class="font-display text-lg font-bold text-slate-100">Market probabilities</h2>
-                        <p class="mt-0.5 text-[10px] text-slate-500">All supported markets from the same goal distribution.</p>
+        <div class="prediction-body mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+            {{-- Market board + Stadium --}}
+            <div class="min-w-0 space-y-4">
+                <div class="surface p-4 sm:p-5">
+                    <div class="flex items-center justify-between gap-3 border-b border-[#e8ece7] pb-3">
+                        <div>
+                            <h2 class="font-display text-lg font-bold text-slate-100">Market probabilities</h2>
+                            <p class="mt-0.5 text-[10px] text-slate-500">All supported markets from the same goal distribution.</p>
+                        </div>
+                        @if ($bestPrediction)
+                            <span class="text-[9px] uppercase tracking-[0.05em] text-slate-500">{{ $bestPrediction->model_version }}</span>
+                        @endif
                     </div>
-                    @if ($bestPrediction)
-                        <span class="text-[9px] uppercase tracking-[0.05em] text-slate-500">{{ $bestPrediction->model_version }}</span>
+
+                    @if ($predictionsByMarket->isNotEmpty())
+                        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                            @foreach ($predictionsByMarket as $group)
+                                @php
+                                    $market = $group->first()->market;
+                                    $top = $group->sortByDesc('probability')->first();
+                                    $outcomes = $group->sortByDesc('probability');
+                                @endphp
+                                @php $marketLocked = ! $accountHasPremium && ! in_array($market->code, $freeMarkets, true); @endphp
+                                @if ($marketLocked)
+                                    <div class="overflow-hidden rounded-lg border border-[#e3e6df] bg-[#fbfcfa]">
+                                        <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] px-3 py-2">
+                                            <div class="min-w-0">
+                                                <p class="truncate text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">{{ $market->name }}</p>
+                                                <p class="text-[8px] uppercase tracking-[0.04em] text-slate-500">{{ $categories[$market->category] ?? $market->category }}</p>
+                                            </div>
+                                            <span class="rounded-full bg-[#edf4ee] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">Pro</span>
+                                        </div>
+                                        <div class="relative px-3 py-2">
+                                            <div class="flex items-center gap-2 blur-[3px] select-none">
+                                                <p class="min-w-0 flex-1 truncate text-[10px] font-semibold text-slate-300">{{ $top->outcome_label }}</p>
+                                                <span class="text-[10px] font-semibold tabular text-slate-400">{{ number_format((float) $top->probability, 1) }}%</span>
+                                            </div>
+                                            <a href="{{ route('pricing') }}" class="absolute inset-0 flex items-center justify-center gap-1.5 bg-[#fbfcfa]/55 text-[8px] font-bold uppercase tracking-[0.05em] text-[#1d7047] hover:bg-[#fbfcfa]/35"><i data-lucide="lock" class="h-2.5 w-2.5"></i> Unlock</a>
+                                        </div>
+                                    </div>
+                                @else
+                                    <div class="overflow-hidden rounded-lg border border-[#e8ece7]">
+                                        <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] bg-[#fafcf9] px-3 py-2">
+                                            <div class="min-w-0">
+                                                <p class="truncate text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">{{ $market->name }}</p>
+                                                <p class="text-[8px] uppercase tracking-[0.04em] text-slate-500">{{ $categories[$market->category] ?? $market->category }}</p>
+                                            </div>
+                                            @if (! $fixtureInSlip && $fixture->isPredictionOpen())
+                                                <form method="POST" action="{{ route('builder.add', $top) }}">
+                                                    @csrf
+                                                    <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f3f8f4] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $top->outcome_label }} to slip">
+                                                        <i data-lucide="plus" class="h-2.5 w-2.5"></i> Add
+                                                    </button>
+                                                </form>
+                                            @elseif ($fixtureInSlip)
+                                                <span class="text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">In slip</span>
+                                            @endif
+                                        </div>
+                                        <div class="divide-y divide-[#f1f4ef]">
+                                            @foreach ($outcomes as $outcome)
+                                                <div class="flex items-center gap-2 px-3 py-1.5">
+                                                    <p class="min-w-0 flex-1 truncate text-[10px] {{ $outcome->is_recommended ? 'font-semibold text-slate-200' : 'text-slate-500' }}">{{ $outcome->outcome_label }}</p>
+                                                    <span class="w-9 text-right text-[10px] font-semibold tabular {{ $outcome->is_recommended ? 'text-[#1d7047]' : 'text-slate-500' }}">{{ number_format((float) $outcome->probability, 1) }}%</span>
+                                                    <div class="h-1 w-8 overflow-hidden rounded-full bg-[#edf0eb]">
+                                                        <div class="h-full rounded-full {{ $outcome->confidence->barClasses() }}" style="width: {{ min(100, (float) $outcome->probability) }}%"></div>
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endif
+                            @endforeach
+                        </div>
+                    @else
+                        <x-empty-state class="mt-4 border-0 bg-transparent" icon="brain" title="Predictions are being prepared" description="The model has not published this fixture yet. Check back shortly." />
+                        @if (auth()->user()?->isAdmin())
+                            <form method="POST" action="{{ route('admin.fixtures.generate', $fixture) }}" class="mt-2 text-center">
+                                @csrf
+                                <button type="submit" class="btn-secondary btn-sm"><i data-lucide="refresh-cw" class="h-3 w-3"></i> Generate analysis</button>
+                            </form>
+                        @endif
                     @endif
                 </div>
 
-                @if ($predictionsByMarket->isNotEmpty())
-                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                        @foreach ($predictionsByMarket as $group)
-                            @php
-                                $market = $group->first()->market;
-                                $top = $group->sortByDesc('probability')->first();
-                                $outcomes = $group->sortByDesc('probability');
-                            @endphp
-                            @php $marketLocked = ! $accountHasPremium && ! in_array($market->code, $freeMarkets, true); @endphp
-                            @if ($marketLocked)
-                                <div class="overflow-hidden rounded-lg border border-[#e3e6df] bg-[#fbfcfa]">
-                                    <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] px-3 py-2">
-                                        <div class="min-w-0">
-                                            <p class="truncate text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">{{ $market->name }}</p>
-                                            <p class="text-[8px] uppercase tracking-[0.04em] text-slate-500">{{ $categories[$market->category] ?? $market->category }}</p>
-                                        </div>
-                                        <span class="rounded-full bg-[#edf4ee] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">Pro</span>
-                                    </div>
-                                    <div class="relative px-3 py-2">
-                                        <div class="flex items-center gap-2 blur-[3px] select-none">
-                                            <p class="min-w-0 flex-1 truncate text-[10px] font-semibold text-slate-300">{{ $top->outcome_label }}</p>
-                                            <span class="text-[10px] font-semibold tabular text-slate-400">{{ number_format((float) $top->probability, 1) }}%</span>
-                                        </div>
-                                        <a href="{{ route('pricing') }}" class="absolute inset-0 flex items-center justify-center gap-1.5 bg-[#fbfcfa]/55 text-[8px] font-bold uppercase tracking-[0.05em] text-[#1d7047] hover:bg-[#fbfcfa]/35"><i data-lucide="lock" class="h-2.5 w-2.5"></i> Unlock</a>
-                                    </div>
-                                </div>
-                            @else
-                                <div class="overflow-hidden rounded-lg border border-[#e8ece7]">
-                                    <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] bg-[#fafcf9] px-3 py-2">
-                                        <div class="min-w-0">
-                                            <p class="truncate text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">{{ $market->name }}</p>
-                                            <p class="text-[8px] uppercase tracking-[0.04em] text-slate-500">{{ $categories[$market->category] ?? $market->category }}</p>
-                                        </div>
-                                        @if (! $fixtureInSlip && $fixture->isPredictionOpen())
-                                            <form method="POST" action="{{ route('builder.add', $top) }}">
-                                                @csrf
-                                                <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f3f8f4] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $top->outcome_label }} to slip">
-                                                    <i data-lucide="plus" class="h-2.5 w-2.5"></i> Add
-                                                </button>
-                                            </form>
-                                        @elseif ($fixtureInSlip)
-                                            <span class="text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">In slip</span>
-                                        @endif
-                                    </div>
-                                    <div class="divide-y divide-[#f1f4ef]">
-                                        @foreach ($outcomes as $outcome)
-                                            <div class="flex items-center gap-2 px-3 py-1.5">
-                                                <p class="min-w-0 flex-1 truncate text-[10px] {{ $outcome->is_recommended ? 'font-semibold text-slate-200' : 'text-slate-500' }}">{{ $outcome->outcome_label }}</p>
-                                                <span class="w-9 text-right text-[10px] font-semibold tabular {{ $outcome->is_recommended ? 'text-[#1d7047]' : 'text-slate-500' }}">{{ number_format((float) $outcome->probability, 1) }}%</span>
-                                                <div class="h-1 w-8 overflow-hidden rounded-full bg-[#edf0eb]">
-                                                    <div class="h-full rounded-full {{ $outcome->confidence->barClasses() }}" style="width: {{ min(100, (float) $outcome->probability) }}%"></div>
-                                                </div>
-                                            </div>
-                                        @endforeach
-                                    </div>
-                                </div>
-                            @endif
-                        @endforeach
-                    </div>
-                @else
-                    <x-empty-state class="mt-4 border-0 bg-transparent" icon="brain" title="Predictions are being prepared" description="The model has not published this fixture yet. Check back shortly." />
-                    @if (auth()->user()?->isAdmin())
-                        <form method="POST" action="{{ route('admin.fixtures.generate', $fixture) }}" class="mt-2 text-center">
-                            @csrf
-                            <button type="submit" class="btn-secondary btn-sm"><i data-lucide="refresh-cw" class="h-3 w-3"></i> Generate analysis</button>
-                        </form>
-                    @endif
-                @endif
+            @include('predictions.partials.stadium', ['stadium' => $stadium])
             </div>
 
             {{-- Side rail --}}
@@ -394,8 +398,6 @@
                 </div>
             </aside>
         </div>
-
-        @include('predictions.partials.stadium', ['stadium' => $stadium])
     </div>
 @endsection
 

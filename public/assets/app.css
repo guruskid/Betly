@@ -14,7 +14,7 @@
 .stadium-chip{display:inline-flex;gap:4px;align-items:baseline;border-radius:999px;border:1px solid #e2e6e0;background:#fff;padding:4px 9px;font-family:var(--font-mono);font-size:9px;color:#6b7266}
 .stadium-chip b{font-size:10.5px;color:#151713}
 .stadium-grid{margin-top:18px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
-@media(min-width:1024px){.stadium-grid{grid-template-columns:minmax(0,1fr) 340px;align-items:start}}
+@media(min-width:1200px){.stadium-grid{grid-template-columns:minmax(0,1fr) 340px;align-items:start}}
 .stadium-main,.stadium-side{display:grid;gap:14px;min-width:0}
 .stadium-card{border-radius:16px;border:1px solid #e2e6e0;background:#fff;padding:14px;box-shadow:0 1px 2px rgba(28,30,25,.05),0 18px 40px -34px rgba(28,30,25,.35)}
 .stadium-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #eef1ec;padding-bottom:9px;margin-bottom:10px}
@@ -110,3 +110,4 @@ button.stadium-poll-option:hover:not(:disabled){border-color:#b8cdb8;background:
 .stadium-hint a{color:#1d7047;font-weight:600;text-decoration:none}
 @media(prefers-reduced-motion:reduce){.stadium-live-dot{animation:none}.stadium-share-fill{transition:none}}
 
+@media(max-width:1023px){.prediction-body{grid-template-columns:minmax(0,1fr)}.prediction-body > *{min-width:0}}

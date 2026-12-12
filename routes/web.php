@@ -49,6 +49,7 @@ use App\Http\Controllers\SafetyController;
 use App\Http\Controllers\SavedFilterController;
 use App\Http\Controllers\SavedPredictionController;
 use App\Http\Controllers\SitemapController;
+use App\Http\Controllers\StadiumController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\TwoFactorController;
@@ -87,6 +88,16 @@ Route::view('/billing/mobile/cancel', 'billing.mobile-result', ['successful' => 
 
 Route::get('/builder', [BuilderController::class, 'index'])->name('builder.index');
 Route::post('/builder/add/{prediction}', [BuilderController::class, 'add'])->name('builder.add')->middleware(['throttle:prediction-builder', 'not-self-excluded']);
+
+Route::middleware(['auth', 'throttle:stadium', 'not-self-excluded'])->prefix('stadium')->name('stadium.')->group(function (): void {
+    Route::post('/fixtures/{fixture}/posts', [StadiumController::class, 'storePost'])->name('posts.store');
+    Route::delete('/posts/{post}', [StadiumController::class, 'destroyPost'])->name('posts.destroy');
+    Route::post('/posts/{post}/like', [StadiumController::class, 'likePost'])->name('posts.like');
+    Route::post('/fixtures/{fixture}/reactions', [StadiumController::class, 'react'])->name('reactions.store');
+    Route::post('/fixtures/{fixture}/picks', [StadiumController::class, 'pick'])->name('picks.store');
+    Route::post('/fixtures/{fixture}/polls', [StadiumController::class, 'storePoll'])->name('polls.store');
+    Route::post('/polls/{poll}/vote', [StadiumController::class, 'vote'])->name('polls.vote');
+});
 Route::post('/builder/remove/{prediction}', [BuilderController::class, 'remove'])->name('builder.remove')->middleware('not-self-excluded');
 Route::post('/builder/clear', [BuilderController::class, 'clear'])->name('builder.clear')->middleware('not-self-excluded');
 Route::post('/builder/create-slip', [BuilderController::class, 'store'])->name('builder.store')->middleware(['throttle:prediction-builder', 'not-self-excluded']);

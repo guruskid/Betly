@@ -159,6 +159,10 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(30)->by($request->user()?->id ?: $request->ip());
         });
 
+        RateLimiter::for('stadium', function (Request $request): Limit {
+            return Limit::perMinute(12)->by($request->user()?->id ?: $request->ip());
+        });
+
         RateLimiter::for('mobile-login', function (Request $request): Limit {
             $email = Str::transliterate(Str::lower((string) $request->input('email')));
 

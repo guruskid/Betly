@@ -137,6 +137,12 @@ Schedule::command('betly:prune-sports-logs --days=30')
     ->onOneServer()
     ->name('sports-log-pruning');
 
+Schedule::command('betly:prune-stadium --days=14')
+    ->dailyAt('03:40')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('stadium-reaction-pruning');
+
 Schedule::command('betly:sync-team-logos --limit=60 --sleep=4')
     ->hourlyAt(20)
     ->withoutOverlapping()

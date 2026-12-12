@@ -394,10 +394,13 @@
                 </div>
             </aside>
         </div>
+
+        @include('predictions.partials.stadium', ['stadium' => $stadium])
     </div>
 @endsection
 
 @push('scripts')
+    <script type="module" src="{{ asset('assets/stadium.js').'?v='.(@filemtime(public_path('assets/stadium.js')) ?: '1') }}"></script>
     <script>
         document.addEventListener('click', async (event) => {
             const button = event.target.closest('[data-share-prediction]');

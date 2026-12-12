@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\BookingCodeStatus;
+use App\Enums\FixtureStatus;
 use App\Enums\PredictionConfidence;
 use App\Models\BettingSlip;
 use App\Models\BookmakerIntegration;
@@ -12,13 +13,49 @@ use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\User;
 use App\Services\Billing\SubscriptionService;
+use App\Services\Bookmakers\BettingSlipService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class BettingSlipWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_a_started_match_cannot_enter_the_builder_or_a_slip(): void
+    {
+        $this->seed();
+
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $live = Fixture::factory()->create([
+            'kickoff_at' => now()->subHour(),
+            'status' => FixtureStatus::Live,
+        ]);
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $live->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Started Pick',
+            'is_recommended' => true,
+        ]);
+
+        $this->post(route('builder.add', $prediction))
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        try {
+            app(BettingSlipService::class)->create(null, 'sportybet', [$prediction->id]);
+            $this->fail('A started match must not be accepted into a bookmaker slip.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString(
+                'closed for predictions',
+                (string) collect($exception->errors())->flatten()->first(),
+            );
+        }
+
+        $this->assertSame(0, BettingSlip::count());
+    }
 
     public function test_a_guest_can_build_a_slip_and_receives_an_honest_manual_fallback(): void
     {

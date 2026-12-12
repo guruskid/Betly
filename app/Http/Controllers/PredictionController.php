@@ -12,7 +12,6 @@ use App\Models\SystemSetting;
 use App\Models\TeamForm;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\PredictionQualityService;
-use App\Services\Stadium\StadiumService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -161,7 +160,6 @@ class PredictionController extends Controller
         Fixture $fixture,
         PredictionQualityService $qualityService,
         PlanAccessService $access,
-        StadiumService $stadium,
     ): View {
         $fixture->load([
             'league',
@@ -216,7 +214,6 @@ class PredictionController extends Controller
             'dataMode' => SystemSetting::get('football.data_mode', 'demo'),
             'quality' => $qualityService->forFixture($fixture),
             'isWatched' => request()->user()?->watchedFixtures()->whereKey($fixture->id)->exists() ?? false,
-            'stadium' => $stadium->hub($fixture, $user),
         ]);
     }
 

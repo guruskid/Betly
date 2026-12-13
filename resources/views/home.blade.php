@@ -140,7 +140,7 @@
                                         <i data-lucide="lock" class="h-3 w-3"></i>
                                     </a>
                                 @else
-                                    <form method="POST" action="{{ route('builder.add', $pick) }}" data-ajax="true">
+                                    <form method="POST" action="{{ route('builder.add', $pick) }}" data-builder-add>
                                         @csrf
                                         <button type="submit" class="grid h-7 w-7 place-items-center rounded-md border border-[#cfe0d4] bg-[#f5faf6] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $pick->outcome_label }} to builder" aria-label="Add {{ $pick->outcome_label }} to builder">
                                             <i data-lucide="plus" class="h-3 w-3"></i>
@@ -226,7 +226,7 @@
                                     @elseif ($fixtureInSlip)
                                         <span class="inline-flex items-center gap-1.5 rounded-lg border border-[#cfe0d4] px-3 py-1.5 text-[10px] font-semibold text-[#1d7047]"><i data-lucide="check" class="h-3 w-3"></i> In bet slip</span>
                                     @else
-                                        <form method="POST" action="{{ route('builder.add', $selectedPrediction) }}">
+                                        <form method="POST" action="{{ route('builder.add', $selectedPrediction) }}" data-builder-add>
                                             @csrf
                                             <button type="submit" class="btn-primary btn-sm"><i data-lucide="plus" class="h-3 w-3"></i> Add to slip</button>
                                         </form>
@@ -283,7 +283,7 @@
                                             <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] bg-[#fafcf9] px-3 py-2">
                                                 <p class="text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">{{ $market->name }}</p>
                                                 @if (! $fixtureInSlip)
-                                                    <form method="POST" action="{{ route('builder.add', $top) }}" data-ajax="true">
+                                                    <form method="POST" action="{{ route('builder.add', $top) }}" data-builder-add>
                                                         @csrf
                                                         <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f3f8f4] px-2 py-1 text-[9px] font-bold uppercase tracking-[0.05em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $top->outcome_label }} to slip">
                                                             <i data-lucide="plus" class="h-3 w-3"></i> Add

@@ -45,6 +45,9 @@ function markAdded(form) {
 
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
+  } else if (typeof window.betlyRefreshIcons === 'function') {
+    // The bundled icon set is only exposed through betlyRefreshIcons.
+    window.betlyRefreshIcons();
   }
 }
 

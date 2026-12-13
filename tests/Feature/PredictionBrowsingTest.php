@@ -95,6 +95,30 @@ class PredictionBrowsingTest extends TestCase
         ]);
     }
 
+    public function test_a_pick_added_from_the_predictions_page_is_marked_as_added(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Slip Town'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Slip City'])->id,
+            'kickoff_at' => now()->addHours(2),
+        ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = $this->predict($fixture, $market, 'home', 'Home Win', 62.5);
+
+        $this->get('/predictions')->assertOk()->assertDontSee('Added');
+
+        $this->postJson(route('builder.add', $prediction))
+            ->assertOk()
+            ->assertJson(['ok' => true, 'count' => 1]);
+
+        $this->get('/predictions')
+            ->assertOk()
+            ->assertSee('Added')
+            ->assertDontSee('Add Home Win to slip');
+    }
+
     public function test_a_fixture_without_predictions_has_an_honest_pending_state(): void
     {
         $this->seed();

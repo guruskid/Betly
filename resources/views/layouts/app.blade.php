@@ -19,6 +19,7 @@
     @endphp
     <script type="module" src="{{ $assetVersion('assets/app.js') }}"></script>
     <script type="module" src="{{ $assetVersion('assets/ajax-nav.js') }}"></script>
+    <script type="module" src="{{ $assetVersion('assets/builder-add.js') }}"></script>
     @stack('head')
 </head>
 <body data-layout="app" class="min-h-screen font-sans text-slate-100 antialiased">

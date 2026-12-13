@@ -415,5 +415,4 @@
 @endsection
 
 @push('scripts')
-    <script type="module" src="{{ asset('assets/builder-add.js').'?v='.(@filemtime(public_path('assets/builder-add.js')) ?: '1') }}"></script>
 @endpush

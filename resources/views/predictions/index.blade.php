@@ -151,10 +151,14 @@
                                         <a href="{{ route('pricing') }}" class="inline-flex items-center gap-1 rounded-md border border-[#d9ded7] bg-[#f7f7f2] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047]" title="Unlock this market">
                                             <i data-lucide="lock" class="h-2.5 w-2.5"></i> Pro
                                         </a>
+                                    @elseif (in_array($pick->id, $slipIds ?? [], true))
+                                        <span class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#edf4ee] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047]" title="{{ $pick->outcome_label }} is in your slip">
+                                            <i data-lucide="check" class="h-2.5 w-2.5"></i> Added
+                                        </span>
                                     @else
-                                        <form method="POST" action="{{ route('builder.add', $pick) }}" data-ajax="true">
+                                        <form method="POST" action="{{ route('builder.add', $pick) }}" data-builder-add>
                                             @csrf
-                                            <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f5faf6] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $pick->outcome_label }} to slip">
+                                            <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f5faf6] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $pick->outcome_label }} to slip">
                                                 <i data-lucide="plus" class="h-2.5 w-2.5"></i> Add
                                             </button>
                                         </form>

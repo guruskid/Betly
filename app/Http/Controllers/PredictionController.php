@@ -126,6 +126,9 @@ class PredictionController extends Controller
             'marketFilter' => $marketFilter,
             'marketFilterName' => $selectedMarket?->name,
             'keystone' => $keystone->board($user),
+            'slipIds' => collect((array) session('builder.selections', []))
+                ->map(fn ($id): int => (int) $id)
+                ->all(),
         ]);
     }
 

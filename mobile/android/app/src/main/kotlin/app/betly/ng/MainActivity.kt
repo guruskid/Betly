@@ -1,4 +1,4 @@
-package app.betly.mobile
+package app.betly.ng
 
 import io.flutter.embedding.android.FlutterActivity
 

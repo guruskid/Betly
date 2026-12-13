@@ -175,6 +175,12 @@ class SportyBetBooker
             return BookingResult::failed(
                 'SportyBet is limiting code requests right now. Please wait a minute and try again. Nothing was created.',
             );
+        } catch (SportyBetUnavailable $exception) {
+            Log::warning('SportyBet booking was unavailable', ['error' => $exception->getMessage()]);
+
+            return BookingResult::failed(
+                'SportyBet could not be reached or did not answer correctly. This is temporary, so wait a minute and try again. Nothing was created.',
+            );
         } catch (Throwable $exception) {
             Log::warning('SportyBet booking failed', ['error' => $exception->getMessage()]);
 

@@ -115,6 +115,28 @@ class SportyBetBookingTest extends TestCase
         $this->assertStringContainsString('limiting code requests', $result->message);
     }
 
+    public function test_unavailable_sportybet_feed_reports_a_retry_not_a_missing_match(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        Sleep::fake();
+
+        Http::fake([
+            '*/api/ng/factsCenter/pcUpcomingEvents*' => Http::response([
+                'bizCode' => 19000,
+                'message' => 'Service temporarily unavailable',
+                'data' => [],
+            ]),
+        ]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($result->code);
+        $this->assertStringContainsString('temporary', $result->message);
+        $this->assertStringNotContainsString('does not currently list', $result->message);
+    }
+
     /**
      * @return array{0: BettingSlip}
      */

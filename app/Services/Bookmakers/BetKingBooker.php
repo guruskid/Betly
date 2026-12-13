@@ -5,6 +5,7 @@ namespace App\Services\Bookmakers;
 use App\Enums\BookingCodeStatus;
 use App\Models\BettingSlip;
 use App\Models\BettingSlipSelection;
+use App\Models\Fixture;
 use App\Services\Football\TeamNameMatcher;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
@@ -255,6 +256,73 @@ class BetKingBooker
         }
 
         return null;
+    }
+
+    /**
+     * Goal-line prices for an upcoming fixture, used to verify that a market
+     * is actually playable before Betly publishes it.
+     *
+     * @return array<string, float|null>|null
+     */
+    public function goalLineOddsFor(Fixture $fixture): ?array
+    {
+        $fixture->loadMissing(['homeTeam', 'awayTeam']);
+
+        if (! $fixture->homeTeam || ! $fixture->awayTeam || ! $fixture->kickoff_at) {
+            return null;
+        }
+
+        try {
+            $event = $this->findEvent(
+                $fixture->homeTeam->name,
+                $fixture->awayTeam->name,
+                $fixture->kickoff_at,
+            );
+        } catch (Throwable) {
+            return null;
+        }
+
+        if (! $event) {
+            return null;
+        }
+
+        $lines = [];
+
+        foreach ([0.5, 1.5, 2.5, 3.5] as $line) {
+            $key = str_replace('.', '_', (string) $line);
+            $lines['over_'.$key] = null;
+            $lines['under_'.$key] = null;
+        }
+
+        foreach (($event['OddsCollection'] ?? []) as $collection) {
+            if ((int) ($collection['OddsType']['OddsTypeID'] ?? 0) !== 160) {
+                continue;
+            }
+
+            $line = (float) ($collection['SpecialBetValue'] ?? 0);
+            $key = str_replace('.', '_', (string) $line);
+
+            if (! array_key_exists('over_'.$key, $lines)) {
+                continue;
+            }
+
+            foreach (($collection['MatchOdds'] ?? []) as $odd) {
+                $name = (string) ($odd['OddAttribute']['OddName'] ?? '');
+                $value = $odd['Outcome']['OddOutcome'] ?? $odd['OddValue'] ?? null;
+
+                if (! is_numeric($value)) {
+                    continue;
+                }
+
+                if ($name === 'Over') {
+                    $lines['over_'.$key] = (float) $value;
+                } elseif ($name === 'Under') {
+                    $lines['under_'.$key] = (float) $value;
+                }
+            }
+        }
+
+        return ['source' => 'betking', ...$lines];
     }
 
     /**

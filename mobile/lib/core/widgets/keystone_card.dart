@@ -272,7 +272,7 @@ class _LegRow extends StatelessWidget {
                     leg.locked
                         ? '${leg.marketName} · Pro'
                         : '${leg.marketName} · ${leg.outcomeLabel ?? '—'}'
-                              '${leg.bookmakerListed ? ' · listed' : ''}',
+                              '${leg.bookmakers.isEmpty ? '' : ' · ${leg.bookmakers.length}/${leg.bookmakersChecked} books'}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

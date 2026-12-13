@@ -1516,6 +1516,8 @@ class KeystoneLeg {
     this.locked = false,
     this.canAdd = false,
     this.bookmakerListed = false,
+    this.bookmakers = const <String>[],
+    this.bookmakersChecked = 0,
     this.riskNotes = const <String>[],
   });
 
@@ -1533,6 +1535,10 @@ class KeystoneLeg {
   final bool locked;
   final bool canAdd;
   final bool bookmakerListed;
+
+  /// Bookmakers that price this exact line, and how many were checked.
+  final List<String> bookmakers;
+  final int bookmakersChecked;
   final List<String> riskNotes;
 
   factory KeystoneLeg.fromJson(Map<String, dynamic> json) {
@@ -1552,6 +1558,13 @@ class KeystoneLeg {
       locked: _boolean(json['locked']),
       canAdd: _boolean(json['can_add']),
       bookmakerListed: _boolean(json['bookmaker_listed']),
+      bookmakers: _listOf(json['bookmakers'])
+          .map((value) => _text(value))
+          .where((slug) => slug.isNotEmpty)
+          .toList(),
+      bookmakersChecked: json['bookmakers_checked'] == null
+          ? 0
+          : _number(json['bookmakers_checked']).round(),
       riskNotes: _listOf(json['risk_notes'])
           .map((value) => _text(value))
           .where((note) => note.isNotEmpty)
@@ -1571,6 +1584,8 @@ class KeystoneLeg {
     'locked': locked,
     'can_add': canAdd,
     'bookmaker_listed': bookmakerListed,
+    'bookmakers': bookmakers,
+    'bookmakers_checked': bookmakersChecked,
     'risk_notes': riskNotes,
   };
 }

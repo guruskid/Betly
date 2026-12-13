@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Models\Fixture;
 use App\Services\Bookmakers\Bet9jaBooker;
+use App\Services\Bookmakers\BetKingBooker;
+use App\Services\Bookmakers\SportyBetBooker;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -13,8 +15,11 @@ use Throwable;
 #[Description('Attach current bookmaker odds to upcoming fixtures for live model features.')]
 class SyncMarketOdds extends Command
 {
-    public function handle(Bet9jaBooker $booker): int
-    {
+    public function handle(
+        Bet9jaBooker $bet9ja,
+        BetKingBooker $betKing,
+        SportyBetBooker $sportyBet,
+    ): int {
         $days = max(1, min(30, (int) $this->option('days')));
         $limit = max(1, min(500, (int) $this->option('limit')));
 
@@ -31,24 +36,29 @@ class SyncMarketOdds extends Command
         $missing = 0;
 
         foreach ($fixtures as $fixture) {
-            try {
-                $odds = $booker->marketOddsFor($fixture);
-            } catch (Throwable $exception) {
-                report($exception);
-                $missing++;
+            // Verify all three bookmakers: a line only one of them hides is
+            // still playable elsewhere, but knowing who offers what is what
+            // keeps Keystone honest.
+            $bet9jaOdds = $this->safe(fn () => $bet9ja->marketOddsFor($fixture));
+            $betKingOdds = $this->safe(fn () => $betKing->goalLineOddsFor($fixture));
+            $sportyBetOdds = $this->safe(fn () => $sportyBet->goalLineOddsFor($fixture));
 
-                continue;
-            }
+            $bookmakers = array_filter([
+                'bet9ja' => $bet9jaOdds,
+                'betking' => $betKingOdds,
+                'sportybet' => $sportyBetOdds,
+            ]);
 
-            if ($odds === null) {
+            if ($bookmakers === []) {
                 $missing++;
 
                 continue;
             }
 
             $payload = $fixture->external_payload ?? [];
-            $payload['odds'] = $odds;
-            $payload['odds_source'] = 'bet9ja';
+            $payload['odds'] = $bet9jaOdds ?? reset($bookmakers);
+            $payload['odds_source'] = $bet9jaOdds !== null ? 'bet9ja' : array_key_first($bookmakers);
+            $payload['odds_bookmakers'] = $bookmakers;
             $payload['odds_updated_at'] = now()->toIso8601String();
 
             $fixture->forceFill(['external_payload' => $payload])->save();
@@ -61,5 +71,26 @@ class SyncMarketOdds extends Command
         );
 
         return self::SUCCESS;
+    }
+
+    /**
+     * One bookmaker failing must not block the other two.
+     *
+     * @template T
+     *
+     * @param  callable(): T|null  $callback
+     * @return array<string, mixed>|null
+     */
+    private function safe(callable $callback): ?array
+    {
+        try {
+            $result = $callback();
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
+
+        return is_array($result) ? $result : null;
     }
 }

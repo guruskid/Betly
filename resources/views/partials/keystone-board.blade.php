@@ -103,8 +103,8 @@
                                     <p class="truncate text-[11px] font-semibold text-slate-200">{{ $leg['fixture_label'] }}</p>
                                     <p class="truncate font-mono text-[8px] uppercase tracking-[0.06em] text-slate-500">
                                         {{ $leg['market_name'] }} · {{ $leg['outcome_label'] }}
-                                        @if ($leg['bookmaker_listed'])
-                                            · <span class="text-[#1d7047]">priced</span>
+                                        @if (! empty($leg['bookmakers']))
+                                            · <span class="text-[#1d7047]" title="{{ implode(', ', $leg['bookmakers']) }}">{{ count($leg['bookmakers']) }}/{{ $leg['bookmakers_checked'] }} bookmakers</span>
                                         @endif
                                     </p>
                                 </div>

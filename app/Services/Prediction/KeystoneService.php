@@ -90,10 +90,13 @@ class KeystoneService
                 ->map(fn (Prediction $prediction): array => $this->scorePick($prediction))
                 // A pick that cannot clear the floor is noise, not a Keystone.
                 ->filter(fn (array $row): bool => $row['score'] >= (int) config('keystone.min_score', 90))
-                // And it must be a line the bookmaker actually prices. Bet9ja
-                // hides Over 0.5 on the biggest favourites, so a "sure thing"
-                // there could never be turned into a code.
-                ->filter(fn (array $row): bool => $row['bookmaker_listed'] === true)
+                // And enough bookmakers must actually price it. All three hide
+                // Over 0.5 on the biggest favourites, so an unpriced "sure
+                // thing" could never be turned into a code.
+                ->filter(fn (array $row): bool => count($row['bookmakers']) >= min(
+                    (int) config('keystone.min_bookmakers', 2),
+                    max(1, (int) $row['bookmakers_checked']),
+                ))
                 ->sortByDesc('score')
                 ->values();
 
@@ -163,18 +166,24 @@ class KeystoneService
         // become a booking code. When we hold odds for the fixture, require
         // this exact line to be priced; without odds data we cannot tell, so it
         // only costs a point.
-        $odds = data_get($fixture?->external_payload, 'odds');
-        $hasOdds = is_array($odds) && $odds !== [];
-
         // Match the odds payload key: over_0_5 / over_1_5 (and the under side).
         $line = $prediction->market?->code === 'over_under_1_5' ? '1.5' : '0.5';
         $side = str_contains(strtolower((string) $prediction->outcome_code), 'under') ? 'under' : 'over';
         $lineKey = $side.'_'.str_replace('.', '_', $line);
-        $listed = $hasOdds && is_numeric($odds[$lineKey] ?? null);
 
-        if ($hasOdds && ! $listed) {
-            $score = 0;
-        } elseif (! $hasOdds) {
+        [$bookmakers, $checked] = $this->bookmakersFor($fixture, $lineKey);
+        $listed = $bookmakers !== [];
+        $required = (int) config('keystone.min_bookmakers', 2);
+
+        if ($checked > 0) {
+            // A line the bookmakers hide cannot be played, so it is not a
+            // Keystone. Majority coverage keeps one feed outage from emptying
+            // the board while never publishing a single-bookmaker call.
+            if (count($bookmakers) < min($required, $checked)) {
+                $score = 0;
+            }
+        } else {
+            // No verification data at all: rank it, but lower.
             $score -= 1;
         }
 
@@ -202,6 +211,8 @@ class KeystoneService
             'score' => round(max(0, min(100, $score)), 1),
             'confidence' => $prediction->confidence?->value,
             'bookmaker_listed' => $listed,
+            'bookmakers' => $bookmakers,
+            'bookmakers_checked' => $checked,
             'risk_notes' => $penalties,
             'locked' => false,
             'can_add' => (bool) $fixture?->isPredictionOpen(),
@@ -248,6 +259,39 @@ class KeystoneService
         $awayMatches = TeamNameMatcher::matches((string) $a['away_team'], (string) $b['away_team']);
 
         return $homeMatches && $awayMatches;
+    }
+
+    /**
+     * Which of the three bookmakers price this exact line.
+     *
+     * @return array{0: array<int, string>, 1: int} offering bookmakers and how
+     *                                              many were checked
+     */
+    private function bookmakersFor(?Fixture $fixture, string $lineKey): array
+    {
+        $payload = $fixture?->external_payload ?? [];
+        $map = data_get($payload, 'odds_bookmakers');
+
+        if (is_array($map) && $map !== []) {
+            $offering = [];
+
+            foreach ($map as $slug => $lines) {
+                if (is_array($lines) && is_numeric($lines[$lineKey] ?? null)) {
+                    $offering[] = (string) $slug;
+                }
+            }
+
+            return [$offering, count($map)];
+        }
+
+        // Older payloads only carry the Bet9ja snapshot.
+        $odds = data_get($payload, 'odds');
+
+        if (is_array($odds) && $odds !== []) {
+            return is_numeric($odds[$lineKey] ?? null) ? [['bet9ja'], 1] : [[], 1];
+        }
+
+        return [[], 0];
     }
 
     /**

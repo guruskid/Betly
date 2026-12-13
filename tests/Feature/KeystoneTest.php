@@ -230,6 +230,45 @@ class KeystoneTest extends TestCase
         $this->assertCount(0, $board['picks'], 'An unpriced Over 0.5 pick must not reach the board.');
     }
 
+    public function test_a_leg_only_one_bookmaker_prices_does_not_reach_the_board(): void
+    {
+        $this->seed();
+
+        $market = PredictionMarket::where('code', 'over_under_0_5')->firstOrFail();
+        $bookmakers = [
+            'all_three' => ['bet9ja' => 1.03, 'betking' => 1.04, 'sportybet' => 1.04],
+            'one_only' => ['bet9ja' => null, 'betking' => null, 'sportybet' => 1.02],
+        ];
+
+        foreach ($bookmakers as $name => $prices) {
+            $fixture = Fixture::factory()->create([
+                'home_team_id' => Team::factory()->create(['name' => $name.' Home'])->id,
+                'away_team_id' => Team::factory()->create(['name' => $name.' Away'])->id,
+                'kickoff_at' => now()->addHours(2),
+                'external_payload' => ['odds_bookmakers' => array_map(
+                    fn (?float $over): array => ['over_0_5' => $over, 'under_0_5' => 11.5],
+                    $prices,
+                )],
+            ]);
+
+            Prediction::factory()->create([
+                'fixture_id' => $fixture->id,
+                'prediction_market_id' => $market->id,
+                'outcome_code' => 'over_0_5',
+                'outcome_label' => 'Over 0.5 Goals',
+                'probability' => 94,
+                'confidence' => PredictionConfidence::High,
+                'is_recommended' => true,
+            ]);
+        }
+
+        $board = app(KeystoneService::class)->board($this->proUser());
+
+        $this->assertCount(1, $board['picks']);
+        $this->assertSame(['bet9ja', 'betking', 'sportybet'], $board['picks'][0]['bookmakers']);
+        $this->assertSame(3, $board['picks'][0]['bookmakers_checked']);
+    }
+
     /**
      * Create upcoming fixtures with strong over 0.5 calls.
      */

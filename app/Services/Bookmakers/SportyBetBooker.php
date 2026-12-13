@@ -5,6 +5,7 @@ namespace App\Services\Bookmakers;
 use App\Enums\BookingCodeStatus;
 use App\Models\BettingSlip;
 use App\Models\BettingSlipSelection;
+use App\Models\Fixture;
 use App\Services\Football\TeamNameMatcher;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -206,6 +207,132 @@ class SportyBetBooker
     public function supportedMarketCodes(): array
     {
         return array_keys(self::MARKETS);
+    }
+
+    /**
+     * Goal-line prices for an upcoming fixture, used to verify that a market
+     * is actually playable before Betly publishes it.
+     *
+     * The listing feed is queried for its goal-total market so every event in
+     * the response carries the lines SportyBet is currently offering. Any
+     * parsing surprise returns null ("unknown"), never "not offered": a missing
+     * check must not hide a genuine selection.
+     *
+     * @return array<string, float|null>|null
+     */
+    public function goalLineOddsFor(Fixture $fixture): ?array
+    {
+        $fixture->loadMissing(['homeTeam', 'awayTeam']);
+
+        if (! $fixture->homeTeam || ! $fixture->awayTeam || ! $fixture->kickoff_at) {
+            return null;
+        }
+
+        try {
+            $event = $this->matchEvent(
+                $this->goalLineEvents($this->hoursAheadFor($fixture->kickoff_at)),
+                (string) $fixture->homeTeam->name,
+                (string) $fixture->awayTeam->name,
+                $fixture->kickoff_at,
+            );
+        } catch (Throwable) {
+            return null;
+        }
+
+        if (! $event) {
+            return null;
+        }
+
+        $lines = [];
+
+        foreach ([0.5, 1.5, 2.5, 3.5] as $line) {
+            $key = str_replace('.', '_', (string) $line);
+            $lines['over_'.$key] = null;
+            $lines['under_'.$key] = null;
+        }
+
+        $markets = $event['markets'] ?? $event['marketList'] ?? [];
+
+        if (! is_array($markets)) {
+            return ['source' => 'sportybet', ...$lines];
+        }
+
+        foreach ($markets as $market) {
+            if (! is_array($market) || (string) ($market['id'] ?? '') !== '18') {
+                continue;
+            }
+
+            $specifier = (string) ($market['specifier'] ?? '');
+            preg_match('/total=([0-9.]+)/', $specifier, $matches);
+
+            $line = isset($matches[1]) ? (float) $matches[1] : 0.0;
+            $key = str_replace('.', '_', (string) $line);
+
+            if (! array_key_exists('over_'.$key, $lines)) {
+                continue;
+            }
+
+            foreach ((array) ($market['outcomes'] ?? []) as $outcome) {
+                if (! is_array($outcome) || ! is_numeric($outcome['odds'] ?? null)) {
+                    continue;
+                }
+
+                $desc = strtolower((string) ($outcome['desc'] ?? ''));
+                $id = (string) ($outcome['id'] ?? '');
+
+                if ($id === '12' || str_contains($desc, 'over')) {
+                    $lines['over_'.$key] = (float) $outcome['odds'];
+                } elseif ($id === '13' || str_contains($desc, 'under')) {
+                    $lines['under_'.$key] = (float) $outcome['odds'];
+                }
+            }
+        }
+
+        return ['source' => 'sportybet', ...$lines];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function goalLineEvents(int $hours): array
+    {
+        $timeline = min(24 * 45, max(24, (int) (ceil($hours / 24) * 24)));
+        $key = 'sportybet:goallines:'.$timeline;
+
+        $cached = Cache::get($key);
+
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $query = [
+            'sportId' => 'sr:sport:1',
+            'marketId' => '18',
+            'pageSize' => 100,
+            'option' => 1,
+            'timeline' => $timeline,
+            'pageNum' => 1,
+        ];
+
+        $events = [];
+
+        try {
+            $data = $this->getJson(self::FEED, $query)['data'] ?? [];
+            $events = $this->collectEvents($data);
+        } catch (Throwable) {
+            return [];
+        }
+
+        if ($events !== []) {
+            Cache::put($key, $events, now()->addMinutes(30));
+        }
+
+        return $events;
+    }
+
+    private function hoursAheadFor(Carbon $kickoff): int
+    {
+        return max(1, (int) ceil(now()->diffInMinutes($kickoff, false) / 60) + 1);
     }
 
     public function supports(BettingSlip $slip): bool

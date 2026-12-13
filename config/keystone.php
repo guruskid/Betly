@@ -20,6 +20,11 @@ return [
 
     'min_score' => (int) env('KEYSTONE_MIN_SCORE', 88),
 
+    /** How many of the three bookmakers must price a leg before it is
+     *  published. 2 means a single feed outage cannot empty the board while
+     *  still ruling out calls only one bookmaker offers. */
+    'min_bookmakers' => (int) env('KEYSTONE_MIN_BOOKMAKERS', 2),
+
     /** How many legs the board may draw from. */
     'pool' => 12,
 

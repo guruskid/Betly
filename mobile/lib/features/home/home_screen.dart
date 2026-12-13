@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -281,7 +280,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         label: 'Settled',
                       ),
                       _DeskDivider(),
-                      _DeskStat(value: '${stats.pending}', label: 'Pending'),
+                      _DeskStat(
+                        value: Fmt.count(stats.pending),
+                        label: 'Pending',
+                      ),
                     ],
                   ),
                 ],

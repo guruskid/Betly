@@ -18,7 +18,7 @@ void main() {
     expect(find.text('Prediction desk'), findsOneWidget);
     expect(find.text('Bet slip'), findsWidgets);
     expect(find.text('Predictions'), findsOneWidget);
-    expect(find.byKey(const Key('slip-fab')), findsOneWidget);
+    expect(find.byKey(const Key('slip-fab')), findsNothing);
   });
 
   testWidgets('navigates every primary tab without errors', (tester) async {
@@ -43,6 +43,34 @@ void main() {
     expect(find.text('Account'), findsOneWidget);
   });
 
+  testWidgets('slip shortcut hides while a list scrolls down', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 450));
+
+    await tester.tap(find.text('Predictions'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final fab = find.byKey(const Key('slip-fab'));
+    final list = find.byType(CustomScrollView).hitTestable().first;
+    expect(fab, findsOneWidget);
+    expect(_slipOpacity(tester, fab), 1);
+
+    await tester.drag(list, const Offset(0, -260));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_slipOpacity(tester, fab), 0);
+
+    await tester.drag(list, const Offset(0, 120));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_slipOpacity(tester, fab), 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('adds a pick to the slip directly from the desk', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -58,11 +86,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('In slip'), findsOneWidget);
-    expect(find.byKey(const Key('slip-fab')), findsOneWidget);
+    expect(find.text('Bet slip · 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('opens the bet slip from the floating action', (tester) async {
+  testWidgets('opens the bet slip from the desk shortcut', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -72,7 +100,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1200));
     await tester.pump(const Duration(milliseconds: 450));
 
-    await tester.tap(find.byKey(const Key('slip-fab')));
+    await tester.tap(find.text('Bet slip'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -121,7 +149,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('club page adds markets and shows the floating slip', (
+  testWidgets('club page adds markets and offers the slip shortcut', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -137,12 +165,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.byKey(const Key('detail-slip-fab')), findsOneWidget);
+    expect(find.text('Add to slip'), findsOneWidget);
 
     await tester.tap(find.text('Add to slip'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('added ·'), findsOneWidget);
+    expect(find.text('View slip'), findsOneWidget);
 
     expect(find.text('Add'), findsWidgets);
     expect(tester.takeException(), isNull);
@@ -317,4 +346,12 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+}
+
+double _slipOpacity(WidgetTester tester, Finder fab) {
+  final wrapper = tester.widget<AnimatedOpacity>(
+    find.ancestor(of: fab, matching: find.byType(AnimatedOpacity)).first,
+  );
+
+  return wrapper.opacity;
 }

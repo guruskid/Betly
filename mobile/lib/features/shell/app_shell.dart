@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/bottom_nav.dart';
@@ -24,6 +25,22 @@ class _AppShellState extends State<AppShell> {
   int _index = 0;
   int? _shownAnnouncementId;
   String? _shownSessionNotice;
+  bool _slipFabVisible = true;
+
+  /// Hides the slip shortcut while the user scrolls down a list and brings it
+  /// back as soon as they scroll up, so it never sits on top of the card being
+  /// read.
+  bool _onScroll(ScrollNotification notification) {
+    if (notification is UserScrollNotification &&
+        notification.direction != ScrollDirection.idle) {
+      final visible = notification.direction == ScrollDirection.forward;
+      if (visible != _slipFabVisible) {
+        setState(() => _slipFabVisible = visible);
+      }
+    }
+
+    return false;
+  }
 
   Future<void> _showSessionNotice(String message) async {
     if (!mounted) {
@@ -108,9 +125,7 @@ class _AppShellState extends State<AppShell> {
       MaterialPageRoute<void>(
         builder: (routeContext) => Scaffold(
           body: SafeArea(
-            child: LiveScreen(
-              onClose: () => Navigator.of(routeContext).pop(),
-            ),
+            child: LiveScreen(onClose: () => Navigator.of(routeContext).pop()),
           ),
         ),
       ),
@@ -121,10 +136,14 @@ class _AppShellState extends State<AppShell> {
     if (_index == index) {
       return;
     }
-    setState(() => _index = index);
+    setState(() {
+      _index = index;
+      _slipFabVisible = true;
+    });
   }
 
   void _openBuilder() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (routeContext) => BuilderScreen(
@@ -179,27 +198,42 @@ class _AppShellState extends State<AppShell> {
       child: Scaffold(
         body: SafeArea(
           bottom: false,
-          child: IndexedStack(
-            index: _index,
-            children: <Widget>[
-              HomeScreen(
-                onOpenTab: _select,
-                onOpenBuilder: _openBuilder,
-                onOpenLive: _openLive,
-              ),
-              const MatchesScreen(),
-              const AnalyzerScreen(embedded: true),
-              const ResultsScreen(),
-              const AccountScreen(),
-            ],
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScroll,
+            child: IndexedStack(
+              index: _index,
+              children: <Widget>[
+                HomeScreen(
+                  onOpenTab: _select,
+                  onOpenBuilder: _openBuilder,
+                  onOpenLive: _openLive,
+                ),
+                const MatchesScreen(),
+                const AnalyzerScreen(embedded: true),
+                const ResultsScreen(),
+                const AccountScreen(),
+              ],
+            ),
           ),
         ),
-        floatingActionButton: _index == 2
+        floatingActionButton: _index == 0 || _index == 2
             ? null
-            : SlipFab(
-                key: const Key('slip-fab'),
-                count: state.selections.length,
-                onPressed: _openBuilder,
+            : AnimatedSlide(
+                offset: _slipFabVisible ? Offset.zero : const Offset(0, 0.35),
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                child: AnimatedOpacity(
+                  opacity: _slipFabVisible ? 1 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: IgnorePointer(
+                    ignoring: !_slipFabVisible,
+                    child: SlipFab(
+                      key: const Key('slip-fab'),
+                      count: state.selections.length,
+                      onPressed: _openBuilder,
+                    ),
+                  ),
+                ),
               ),
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
         bottomNavigationBar: BetlyBottomNav(index: _index, onSelect: _select),

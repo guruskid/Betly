@@ -196,7 +196,10 @@ class _ResultsScreenState extends State<ResultsScreen> {
                           label: 'Settled',
                         ),
                         _MiniDivider(),
-                        _MiniStat(value: '${stats.pending}', label: 'Pending'),
+                        _MiniStat(
+                          value: Fmt.count(stats.pending),
+                          label: 'Pending',
+                        ),
                         _MiniDivider(),
                         _MiniStat(value: '$winStreak', label: 'Win streak'),
                       ],

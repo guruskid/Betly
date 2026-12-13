@@ -11,7 +11,6 @@ import '../../core/widgets/pills.dart';
 import '../../core/widgets/probability.dart';
 import '../../core/widgets/membership_banner.dart';
 import '../../core/widgets/screen_header.dart';
-import '../../core/widgets/slip_fab.dart';
 import '../../core/widgets/sparkline.dart';
 import '../../core/widgets/team_badge.dart';
 import '../../data/models.dart';
@@ -32,12 +31,6 @@ class MatchDetailScreen extends StatelessWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        floatingActionButton: SlipFab(
-          key: const Key('detail-slip-fab'),
-          count: state.selections.length,
-          onPressed: () => _openBetSlip(context),
-        ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
         body: CustomScrollView(
           slivers: <Widget>[
             SliverToBoxAdapter(
@@ -201,6 +194,7 @@ class MatchDetailScreen extends StatelessWidget {
 }
 
 void _openBetSlip(BuildContext context) {
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
   Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (routeContext) => BuilderScreen(

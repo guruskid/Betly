@@ -12,9 +12,12 @@ class SampleData {
   static DateTime _todayAt(int hour, int minute) {
     final at = DateTime(_now.year, _now.month, _now.day, hour, minute);
 
-    // Keep the demo desk open at any hour: a kick-off that has already passed
-    // rolls to the same time tomorrow instead of becoming an unaddable match.
-    return at.isAfter(_now) ? at : at.add(const Duration(days: 1));
+    // Keep the demo desk open at any hour: a kick-off that has already passed,
+    // or is inside the five-minute slip-building window, rolls to the same
+    // time tomorrow instead of becoming an unaddable match.
+    return at.isAfter(_now.add(Fixture.predictionCutoff))
+        ? at
+        : at.add(const Duration(days: 1));
   }
 
   static DateTime _tomorrowAt(int hour, int minute) {

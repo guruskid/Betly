@@ -23,6 +23,20 @@ return [
     'sportsdb_key' => env('THESPORTSDB_API_KEY'),
     'sportsdb_base_url' => env('THESPORTSDB_BASE_URL', 'https://www.thesportsdb.com/api/v1/json'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Prediction cut-off
+    |--------------------------------------------------------------------------
+    |
+    | Fixtures drop off the prediction lists this many minutes before kick-off.
+    | Building a slip takes time, and a pick that locks while the user is still
+    | assembling it is a dead selection. The same window guards the add and
+    | booking endpoints, so a stale page cannot add a match that is about to
+    | start.
+    |
+    */
+    'prediction_cutoff_minutes' => (int) env('PREDICTION_CUTOFF_MINUTES', 5),
+
     // API-Football driver (legacy)
     'api_key' => env('API_FOOTBALL_KEY'),
     'base_url' => env('API_FOOTBALL_BASE_URL', 'https://v3.football.api-sports.io'),

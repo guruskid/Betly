@@ -64,7 +64,7 @@ class DashboardController extends Controller
         // render an add button that always fails with "no longer open".
         $recommendationsQuery = Fixture::query()
             ->where('status', FixtureStatus::Scheduled->value)
-            ->where('kickoff_at', '>', now())
+            ->where('kickoff_at', '>', Fixture::predictionCutoff())
             ->real()
             ->with([
                 'league',

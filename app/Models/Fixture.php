@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 #[Fillable([
@@ -107,7 +108,16 @@ class Fixture extends Model
     public function scopeOpenForPredictions(Builder $query): Builder
     {
         return $query->where('status', FixtureStatus::Scheduled->value)
-            ->where('kickoff_at', '>', now());
+            ->where('kickoff_at', '>', static::predictionCutoff());
+    }
+
+    /**
+     * Fixtures stop taking predictions a few minutes before kick-off: a slip
+     * takes time to build, and a selection that locks mid-build is wasted.
+     */
+    public static function predictionCutoff(): Carbon
+    {
+        return now()->addMinutes((int) config('football.prediction_cutoff_minutes', 5));
     }
 
     /**
@@ -219,7 +229,8 @@ class Fixture extends Model
 
     public function isPredictionOpen(): bool
     {
-        return $this->status->isOpenForPredictions() && $this->kickoff_at->isFuture();
+        return $this->status->isOpenForPredictions()
+            && $this->kickoff_at->isAfter(static::predictionCutoff());
     }
 
     public function topPrediction(): HasOne

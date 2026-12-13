@@ -73,7 +73,7 @@ class KeystoneService
                     ->openForPredictions()
                     ->real()
                     ->whereBetween('kickoff_at', [
-                        now()->addMinutes((int) config('keystone.lock_minutes', 30)),
+                        now()->addMinutes((int) config('football.prediction_cutoff_minutes', 5)),
                         now()->endOfDay(),
                     ]))
                 ->with([

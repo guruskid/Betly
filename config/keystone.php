@@ -23,8 +23,4 @@ return [
     /** How many legs the board may draw from. */
     'pool' => 12,
 
-    /** Minutes before kick-off a fixture drops off the board. Keystone only
-     *  covers fixtures that kick off later today. */
-    'lock_minutes' => 30,
-
 ];

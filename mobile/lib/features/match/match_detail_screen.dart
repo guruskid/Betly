@@ -216,7 +216,7 @@ void _addOrSwap(
       ..hideCurrentSnackBar()
       ..showSnackBar(
         const SnackBar(
-          content: Text('This match has started. Picks are locked.'),
+          content: Text('This match is starting. Picks are locked.'),
           duration: Duration(milliseconds: 1800),
         ),
       );
@@ -871,7 +871,7 @@ class _MarketAddButton extends StatelessWidget {
       button: enabled,
       enabled: enabled,
       label: !enabled
-          ? 'Match started, this market is locked'
+          ? 'Kick-off is too close, this market is locked'
           : selected
           ? 'Remove this market from the slip'
           : 'Add this market to the slip',
@@ -1309,7 +1309,7 @@ class _DetailActionBar extends StatelessWidget {
                 ),
                 label: Text(
                   !open
-                      ? 'Match started · picks locked'
+                      ? 'Kick-off too close · picks locked'
                       : (inSlip ? 'In your slip · Remove' : 'Add to slip'),
                 ),
               ),

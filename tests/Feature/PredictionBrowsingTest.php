@@ -82,6 +82,39 @@ class PredictionBrowsingTest extends TestCase
             ->assertSeeInOrder(['Quiet Rovers', 'Home Win', 'Lively United', 'Away Win']);
     }
 
+    public function test_fixtures_kicking_off_within_five_minutes_drop_off_the_board(): void
+    {
+        $this->seed();
+
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        $starting = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Kickoff Soon'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Soon Rovers'])->id,
+            'kickoff_at' => now()->addMinutes(3),
+        ]);
+        $later = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Kickoff Later'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Later Rovers'])->id,
+            'kickoff_at' => now()->addMinutes(20),
+        ]);
+
+        $this->predict($starting, $market, 'home', 'Home Win', 61.0);
+        $this->predict($later, $market, 'home', 'Home Win', 61.0);
+
+        // A slip takes time to build, so a match about to start is not offered.
+        $this->get('/predictions')
+            ->assertOk()
+            ->assertSee('Kickoff Later')
+            ->assertDontSee('Kickoff Soon');
+
+        $startingPick = $starting->predictions()->firstOrFail();
+
+        $this->postJson(route('builder.add', $startingPick))
+            ->assertStatus(422)
+            ->assertJson(['ok' => false]);
+    }
+
     private function predict(Fixture $fixture, PredictionMarket $market, string $code, string $label, float $probability): Prediction
     {
         return Prediction::factory()->create([

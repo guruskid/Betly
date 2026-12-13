@@ -48,7 +48,7 @@ class BuilderController extends Controller
         // button on the builder produced "That prediction is no longer open."
         $fixtures = Fixture::query()
             ->where('status', FixtureStatus::Scheduled->value)
-            ->where('kickoff_at', '>', now())
+            ->where('kickoff_at', '>', Fixture::predictionCutoff())
             ->real()
             ->with([
                 'league',

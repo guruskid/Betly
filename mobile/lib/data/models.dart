@@ -468,8 +468,15 @@ class Fixture {
   /// A match only belongs on the prediction table while it is still scheduled
   /// and has not kicked off. Once it is live, at half-time or finished it moves
   /// to the dedicated live scoreboard.
+  ///
+  /// It also drops off [predictionCutoff] before kick-off: building a slip
+  /// takes time, and a pick that locks mid-build is a wasted selection.
   bool get isOpenForPredictions =>
-      status == FixtureStatus.scheduled && kickoff.isAfter(DateTime.now());
+      status == FixtureStatus.scheduled &&
+      kickoff.isAfter(DateTime.now().add(predictionCutoff));
+
+  /// Matches the server's `fixture.prediction_cutoff_minutes`.
+  static const Duration predictionCutoff = Duration(minutes: 5);
 
   bool get isInPlay => status.isLive;
 

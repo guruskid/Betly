@@ -42,10 +42,12 @@
                             </div>
                             <div class="flex items-center justify-between gap-3 pl-0 sm:justify-end">
                                 <span class="font-mono text-sm font-bold text-electric-300">{{ number_format((float) $prediction->probability, 1) }}%</span>
-                                <form method="POST" action="{{ route('builder.add', $prediction) }}">
-                                    @csrf
-                                    <button type="submit" class="icon-btn h-8 w-8" title="Add to builder"><i data-lucide="plus" class="h-3.5 w-3.5"></i></button>
-                                </form>
+                                @if ($prediction->fixture->isPredictionOpen() && ! $prediction->isLocked())
+                                    <form method="POST" action="{{ route('builder.add', $prediction) }}">
+                                        @csrf
+                                        <button type="submit" class="icon-btn h-8 w-8" title="Add to builder"><i data-lucide="plus" class="h-3.5 w-3.5"></i></button>
+                                    </form>
+                                @endif
                             </div>
                         </div>
                     @empty

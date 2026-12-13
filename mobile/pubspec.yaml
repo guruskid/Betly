@@ -10,7 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.11.1
-  cupertino_icons: ^1.0.8
+  cupertino_icons: ^2.0.0
   http: ^1.6.0
   shared_preferences: ^2.5.6
   flutter_secure_storage: ^11.2.0

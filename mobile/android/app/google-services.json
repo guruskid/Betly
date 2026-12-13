@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "230164993577",
+    "project_id": "betly-97ade",
+    "storage_bucket": "betly-97ade.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:230164993577:android:563f7a5839b34925b36e38",
+        "android_client_info": {
+          "package_name": "app.betly.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBUwm0abmR6I949ELk_9st36c-m0xPcr7U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

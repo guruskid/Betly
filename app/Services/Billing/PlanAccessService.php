@@ -12,13 +12,38 @@ use Illuminate\Support\Collection;
 
 class PlanAccessService
 {
+    /**
+     * Request-scoped memo so a page that checks access per row does not run
+     * the subscription and plan queries hundreds of times.
+     *
+     * Keyed by the `User` instance rather than the id: anything that changes a
+     * plan and then hands over a refreshed model (a purchase, a test using
+     * `fresh()`) resolves against the current state instead of a stale entry.
+     *
+     * @var \WeakMap<User, Subscription|null>|null
+     */
+    private ?\WeakMap $subscriptions = null;
+
+    /** @var \WeakMap<User, Plan|null>|null */
+    private ?\WeakMap $plans = null;
+
+    private bool $guestPlanResolved = false;
+
+    private ?Plan $guestPlan = null;
+
     public function activeSubscription(?User $user): ?Subscription
     {
         if (! $user) {
             return null;
         }
 
-        return Subscription::query()
+        $this->subscriptions ??= new \WeakMap;
+
+        if ($this->subscriptions->offsetExists($user)) {
+            return $this->subscriptions[$user];
+        }
+
+        return $this->subscriptions[$user] = Subscription::query()
             ->active()
             ->with('plan')
             ->where('user_id', $user->id)
@@ -28,12 +53,27 @@ class PlanAccessService
 
     public function currentPlan(?User $user): ?Plan
     {
-        $subscription = $this->activeSubscription($user);
+        if (! $user) {
+            if (! $this->guestPlanResolved) {
+                $this->guestPlanResolved = true;
+                $this->guestPlan = $this->defaultPlan();
+            }
 
-        if ($subscription?->plan) {
-            return $subscription->plan;
+            return $this->guestPlan;
         }
 
+        $this->plans ??= new \WeakMap;
+
+        if ($this->plans->offsetExists($user)) {
+            return $this->plans[$user];
+        }
+
+        return $this->plans[$user] = $this->activeSubscription($user)?->plan
+            ?? $this->defaultPlan();
+    }
+
+    private function defaultPlan(): ?Plan
+    {
         return Plan::query()->where('is_active', true)->where('is_default', true)->first()
             ?? Plan::query()->where('is_active', true)->where('price', 0)->first();
     }

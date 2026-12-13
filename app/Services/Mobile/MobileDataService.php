@@ -2,6 +2,7 @@
 
 namespace App\Services\Mobile;
 
+use App\Enums\PredictionStatus;
 use App\Models\Announcement;
 use App\Models\Fixture;
 use App\Models\Prediction;
@@ -35,6 +36,9 @@ class MobileDataService
                 'homeTeam.form' => fn ($query) => $query->latest('played_at'),
                 'awayTeam.form' => fn ($query) => $query->latest('played_at'),
                 'predictions.market',
+                // `bestPrediction()` reads this relation; without it every
+                // fixture in the feed fired its own predictions query.
+                'recommendedPredictions.market',
             ])
             // The prediction feed only carries matches that have not kicked
             // off. Started or stale scheduled rows used to fill the limit and
@@ -65,6 +69,7 @@ class MobileDataService
                 'homeTeam',
                 'awayTeam',
                 'predictions.market',
+                'recommendedPredictions.market',
             ])
             ->orderBy('kickoff_at')
             ->limit(max(1, min($limit, 200)))
@@ -328,37 +333,60 @@ class MobileDataService
      */
     public function stats(): array
     {
-        $histories = PredictionHistory::query()
-            ->where('is_backtest', false)
+        $base = fn () => PredictionHistory::query()->where('is_backtest', false);
+
+        // Aggregated in SQL: hydrating every history row in PHP took seconds
+        // on the mobile bootstrap call.
+        $totals = $base()
+            ->toBase()
+            ->selectRaw(
+                "sum(case when status in ('won','lost') then 1 else 0 end) as settled, "
+                ."sum(case when status = 'won' then 1 else 0 end) as wins, "
+                ."sum(case when status = 'pending' then 1 else 0 end) as pending, "
+                .'avg(probability) as average_probability',
+            )
+            ->first();
+
+        $settledCount = (int) ($totals->settled ?? 0);
+        $wins = (int) ($totals->wins ?? 0);
+
+        // The streak only needs the most recent verdicts, and the weekly
+        // series only covers the last seven weeks.
+        $recentStatuses = $base()
+            ->whereIn('status', ['won', 'lost'])
             ->orderByDesc('settled_at')
             ->orderByDesc('id')
-            ->get();
-        $settled = $histories->filter(
-            fn (PredictionHistory $history): bool => in_array($history->status->value, ['won', 'lost'], true),
-        );
-        $wins = $settled->filter(
-            fn (PredictionHistory $history): bool => $history->status->value === 'won',
-        )->count();
-        $settledCount = $settled->count();
+            ->limit(100)
+            ->pluck('status');
+
         $streak = 0;
 
-        foreach ($settled as $history) {
-            if ($history->status->value !== 'won') {
+        foreach ($recentStatuses as $status) {
+            // `pluck` runs the enum cast, so normalise before comparing.
+            $value = $status instanceof PredictionStatus ? $status->value : (string) $status;
+
+            if ($value !== 'won') {
                 break;
             }
 
             $streak++;
         }
 
+        $weekStart = now()->subWeeks(7)->startOfWeek();
+        $weekly = $base()
+            ->whereIn('status', ['won', 'lost'])
+            ->whereNotNull('kickoff_at')
+            ->whereBetween('kickoff_at', [$weekStart, now()->endOfWeek()])
+            ->get(['kickoff_at', 'status'])
+            ->groupBy(fn (PredictionHistory $history): string => $history->kickoff_at
+                ? $history->kickoff_at->copy()->startOfWeek()->toDateString()
+                : '');
+
         $weeklySeries = [];
 
         for ($weeksAgo = 7; $weeksAgo >= 1; $weeksAgo--) {
             $start = now()->subWeeks($weeksAgo)->startOfWeek();
-            $end = $start->copy()->endOfWeek();
-            $week = $settled->filter(
-                fn (PredictionHistory $history): bool => $history->kickoff_at !== null
-                    && $history->kickoff_at->between($start, $end),
-            );
+            $week = $weekly->get($start->toDateString(), collect());
             $weekWins = $week->filter(
                 fn (PredictionHistory $history): bool => $history->status->value === 'won',
             )->count();
@@ -371,10 +399,8 @@ class MobileDataService
         return [
             'accuracy' => $settledCount > 0 ? round(($wins / $settledCount) * 100, 1) : 0.0,
             'settled' => $settledCount,
-            'pending' => $histories->filter(
-                fn (PredictionHistory $history): bool => $history->status->value === 'pending',
-            )->count(),
-            'average_probability' => round((float) $histories->avg('probability'), 1),
+            'pending' => (int) ($totals->pending ?? 0),
+            'average_probability' => round((float) ($totals->average_probability ?? 0), 1),
             'current_streak' => $streak,
             'weekly_accuracy' => end($weeklySeries) ?: 0.0,
             'weekly_accuracy_series' => $weeklySeries,

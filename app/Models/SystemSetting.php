@@ -19,21 +19,51 @@ class SystemSetting extends Model
         ];
     }
 
+    /**
+     * Per-request memo of the whole settings map. The cache store was hit once
+     * per lookup, which showed up as dozens of round-trips on the mobile
+     * bootstrap.
+     *
+     * @var array<string, string>|null
+     */
+    private static ?array $memo = null;
+
+    private static ?object $memoRequest = null;
+
     protected static function booted(): void
     {
-        static::saved(fn (): bool => Cache::forget('system_settings.all'));
-        static::deleted(fn (): bool => Cache::forget('system_settings.all'));
+        static::saved(function (): void {
+            Cache::forget('system_settings.all');
+            self::forgetMemo();
+        });
+        static::deleted(function (): void {
+            Cache::forget('system_settings.all');
+            self::forgetMemo();
+        });
+    }
+
+    public static function forgetMemo(): void
+    {
+        self::$memo = null;
+        self::$memoRequest = null;
     }
 
     public static function get(string $key, mixed $default = null): mixed
     {
-        $settings = Cache::rememberForever('system_settings.all', fn () => static::query()->pluck('value', 'key')->all());
+        $request = app()->bound('request') ? app('request') : null;
 
-        return $settings[$key] ?? $default;
+        if (self::$memo === null || self::$memoRequest !== $request) {
+            self::$memo = Cache::rememberForever('system_settings.all', fn (): array => static::query()->pluck('value', 'key')->all());
+            self::$memoRequest = $request;
+        }
+
+        return self::$memo[$key] ?? $default;
     }
 
     public static function put(string $key, mixed $value, string $type = 'string', string $group = 'general', ?string $description = null): self
     {
+        self::forgetMemo();
+
         return static::updateOrCreate(
             ['key' => $key],
             [

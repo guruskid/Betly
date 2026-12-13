@@ -287,6 +287,7 @@
                         <li><a href="{{ route('pricing') }}" class="hover:text-white">Plans & pricing</a></li>
                         <li><a href="{{ route('responsible-gambling') }}" class="hover:text-white">Responsible gambling</a></li>
                         <li><a href="{{ route('privacy') }}" class="hover:text-white">Privacy & data protection</a></li>
+                        <li><a href="{{ route('support') }}" class="hover:text-white">Support & contact</a></li>
                         <li><a href="{{ route('home') }}#platform-stats" class="hover:text-white">Model performance</a></li>
                     </ul>
                 </div>

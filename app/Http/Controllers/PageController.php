@@ -26,6 +26,15 @@ class PageController extends Controller
 
     public function privacy(): View
     {
-        return view('pages.privacy');
+        return view('pages.privacy', [
+            'supportEmail' => config('betly.support_email'),
+        ]);
+    }
+
+    public function support(): View
+    {
+        return view('pages.support', [
+            'supportEmail' => config('betly.support_email'),
+        ]);
     }
 }

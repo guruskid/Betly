@@ -33,6 +33,7 @@ class SitemapTest extends TestCase
             ->assertSee(route('leagues.show', $fixture->league))
             ->assertSee(route('predictions.show', $fixture))
             ->assertSee(route('privacy'))
+            ->assertSee(route('support'))
             ->assertDontSee(route('dashboard'))
             ->assertDontSee(route('admin.dashboard'));
     }

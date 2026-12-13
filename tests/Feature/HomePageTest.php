@@ -27,6 +27,13 @@ class HomePageTest extends TestCase
 
         $this->get('/how-it-works')->assertOk()->assertSee('Dixon–Coles');
         $this->get('/responsible-gambling')->assertOk()->assertSee('18+');
-        $this->get('/privacy')->assertOk()->assertSee('Nigeria Data Protection Act 2023');
+        $this->get('/privacy')
+            ->assertOk()
+            ->assertSee('Nigeria Data Protection Act 2023')
+            ->assertSee(config('betly.support_email'));
+        $this->get('/support')
+            ->assertOk()
+            ->assertSee('We are here to')
+            ->assertSee(config('betly.support_email'));
     }
 }

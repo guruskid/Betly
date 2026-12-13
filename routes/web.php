@@ -60,6 +60,7 @@ Route::get('/', HomeController::class)->name('home');
 Route::get('/how-it-works', [PageController::class, 'howItWorks'])->name('how-it-works');
 Route::get('/responsible-gambling', [PageController::class, 'responsibleGambling'])->name('responsible-gambling');
 Route::get('/privacy', [PageController::class, 'privacy'])->name('privacy');
+Route::get('/support', [PageController::class, 'support'])->name('support');
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 Route::get('/predictions', [PredictionController::class, 'index'])->name('predictions.index');

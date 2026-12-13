@@ -35,4 +35,16 @@ return [
     */
     'prediction_refresh_minutes' => (int) env('AI_PREDICTION_REFRESH_MINUTES', 120),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Support contact
+    |--------------------------------------------------------------------------
+    |
+    | The public support address shown on the support and privacy pages. Keep
+    | it on the production domain so store listings and data-protection
+    | contacts stay valid.
+    |
+    */
+    'support_email' => env('SUPPORT_EMAIL', 'support@betly.ng'),
+
 ];

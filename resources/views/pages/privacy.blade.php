@@ -104,7 +104,7 @@
                         @endforeach
                     </div>
                     <p class="mt-4 text-[11px] leading-relaxed text-slate-500">
-                        Email <a href="mailto:support@betly.app" class="font-semibold text-electric-300 hover:text-electric-200">support@betly.app</a> to exercise a right. We respond within the timelines set by the NDP Act. You may also raise a concern with the Nigeria Data Protection Commission.
+                        Email <a href="mailto:{{ $supportEmail }}" class="font-semibold text-electric-300 hover:text-electric-200">{{ $supportEmail }}</a> to exercise a right. We respond within the timelines set by the NDP Act. You may also raise a concern with the Nigeria Data Protection Commission.
                     </p>
                 </div>
 
@@ -133,7 +133,7 @@
                     </div>
                     <p class="mt-2 text-[11px] leading-relaxed text-slate-500">
                         Questions about this notice or a data request? Email
-                        <a href="mailto:support@betly.app" class="font-semibold text-slate-300 hover:text-white">support@betly.app</a>.
+                        <a href="mailto:{{ $supportEmail }}" class="font-semibold text-slate-300 hover:text-white">{{ $supportEmail }}</a>.
                     </p>
                 </div>
 

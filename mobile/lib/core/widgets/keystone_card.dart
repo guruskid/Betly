@@ -98,7 +98,7 @@ class _KeystoneCardState extends State<KeystoneCard> {
           ),
           const SizedBox(height: 4),
           Text(
-            'The goal calls the model trusts most, screened for a 0–0.',
+            'The goal calls the model trusts most in today’s fixtures, screened for a 0–0.',
             style: TextStyle(
               fontFamily: AppTheme.bodyFamily,
               fontSize: 10.5,

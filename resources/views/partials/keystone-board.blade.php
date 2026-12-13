@@ -41,7 +41,7 @@
                                 </span>
                             </div>
                             <p class="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-                                The goal calls the model trusts most, screened for a 0–0.
+                                The goal calls the model trusts most in today’s fixtures, screened for a 0–0.
                                 A single pick lands near
                                 <span class="font-semibold text-slate-300">{{ $keystoneTopProbability !== null ? number_format((float) $keystoneTopProbability, 0) : '95' }}%</span>;
                                 each extra leg multiplies the risk down.

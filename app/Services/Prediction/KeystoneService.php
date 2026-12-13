@@ -7,6 +7,7 @@ use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
+use App\Services\Football\TeamNameMatcher;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -59,19 +60,21 @@ class KeystoneService
     public function picks(?User $user, bool $unlocked = false): array
     {
         /** @var array<int, array<string, mixed>> $rows */
-        $rows = Cache::remember('keystone:board', now()->addMinutes(5), function (): array {
+        $rows = Cache::remember('keystone:board:'.now()->toDateString(), now()->addMinutes(5), function (): array {
             $predictions = Prediction::query()
                 ->where('is_recommended', true)
                 ->where('probability', '>=', (int) config('keystone.min_probability', 85))
                 ->whereHas('market', fn ($market) => $market
                     ->whereIn('code', self::MARKET_CODES)
                     ->where('is_active', true))
+                // Keystone is a same-day board: only fixtures that kick off
+                // later today, never tomorrow's card.
                 ->whereHas('fixture', fn ($fixture) => $fixture
                     ->openForPredictions()
                     ->real()
                     ->whereBetween('kickoff_at', [
                         now()->addMinutes((int) config('keystone.lock_minutes', 30)),
-                        now()->addDays((int) config('keystone.days_ahead', 3)),
+                        now()->endOfDay(),
                     ]))
                 ->with([
                     'market',
@@ -83,11 +86,14 @@ class KeystoneService
                 ->limit(80)
                 ->get();
 
-            return $predictions
+            $ranked = $predictions
                 ->map(fn (Prediction $prediction): array => $this->scorePick($prediction))
                 // A pick that cannot clear the floor is noise, not a Keystone.
                 ->filter(fn (array $row): bool => $row['score'] >= (int) config('keystone.min_score', 90))
                 ->sortByDesc('score')
+                ->values();
+
+            return $this->withoutDuplicateFixtures($ranked)
                 ->take((int) config('keystone.pool', 12))
                 ->values()
                 ->all();
@@ -155,9 +161,11 @@ class KeystoneService
             $score -= 2;
         }
 
-        // Thin form data means the model is guessing.
+        // Thin form data is a coverage gap rather than a 0-0 signal, so it
+        // only nudges the ranking instead of disqualifying a leg. Excluding
+        // these left whole leagues off the same-day board.
         if ($homeForm->count() < 3 || $awayForm->count() < 3) {
-            $score -= 4;
+            $score -= 1;
             $penalties[] = 'Limited recent form for one side.';
         }
 
@@ -165,6 +173,8 @@ class KeystoneService
             'prediction_id' => $prediction->id,
             'fixture_id' => $prediction->fixture_id,
             'fixture_label' => $fixture?->fixtureLabel(),
+            'home_team' => $fixture?->homeTeam?->name,
+            'away_team' => $fixture?->awayTeam?->name,
             'league_name' => $fixture?->league?->name,
             'kickoff_at' => $fixture?->kickoff_at?->toIso8601String(),
             'market_code' => $prediction->market?->code,
@@ -179,6 +189,48 @@ class KeystoneService
             'locked' => false,
             'can_add' => (bool) $fixture?->isPredictionOpen(),
         ];
+    }
+
+    /**
+     * Two feeds can carry the same match under slightly different names. A
+     * board that lists Porto twice is a bug, and both legs would collide in
+     * the slip anyway.
+     *
+     * @param  Collection<int, array<string, mixed>>  $rows
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function withoutDuplicateFixtures(Collection $rows): Collection
+    {
+        $kept = collect();
+
+        foreach ($rows as $row) {
+            $duplicate = $kept->contains(fn (array $candidate): bool => $this->isSameFixture($candidate, $row));
+
+            if (! $duplicate) {
+                $kept->push($row);
+            }
+        }
+
+        return $kept;
+    }
+
+    /**
+     * @param  array<string, mixed>  $a
+     * @param  array<string, mixed>  $b
+     */
+    private function isSameFixture(array $a, array $b): bool
+    {
+        $kickoffA = Carbon::parse($a['kickoff_at']);
+        $kickoffB = Carbon::parse($b['kickoff_at']);
+
+        if ($kickoffA->diffInMinutes($kickoffB) > 60) {
+            return false;
+        }
+
+        $homeMatches = TeamNameMatcher::matches((string) $a['home_team'], (string) $b['home_team']);
+        $awayMatches = TeamNameMatcher::matches((string) $a['away_team'], (string) $b['away_team']);
+
+        return $homeMatches && $awayMatches;
     }
 
     /**

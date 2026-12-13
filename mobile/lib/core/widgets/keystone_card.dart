@@ -14,11 +14,19 @@ class KeystoneCard extends StatefulWidget {
     super.key,
     required this.board,
     this.onOpenFixture,
+    this.onAdd,
+    this.isInSlip,
     this.onLocked,
   });
 
   final KeystoneBoard board;
   final void Function(String fixtureId)? onOpenFixture;
+
+  /// Adds a leg to the slip by prediction id.
+  final void Function(String predictionId)? onAdd;
+
+  /// Whether a leg's prediction is already in the slip.
+  final bool Function(String predictionId)? isInSlip;
   final VoidCallback? onLocked;
 
   @override
@@ -122,6 +130,10 @@ class _KeystoneCardState extends State<KeystoneCard> {
           for (final leg in selected.legs) ...<Widget>[
             _LegRow(
               leg: leg,
+              inSlip: widget.isInSlip?.call(leg.predictionId) ?? false,
+              onAdd: widget.onAdd == null || leg.predictionId.isEmpty
+                  ? null
+                  : () => widget.onAdd?.call(leg.predictionId),
               onTap: locked
                   ? widget.onLocked
                   : (leg.fixtureId.isEmpty
@@ -218,10 +230,17 @@ class _TicketChip extends StatelessWidget {
 }
 
 class _LegRow extends StatelessWidget {
-  const _LegRow({required this.leg, this.onTap});
+  const _LegRow({
+    required this.leg,
+    this.onTap,
+    this.onAdd,
+    this.inSlip = false,
+  });
 
   final KeystoneLeg leg;
   final VoidCallback? onTap;
+  final VoidCallback? onAdd;
+  final bool inSlip;
 
   @override
   Widget build(BuildContext context) {
@@ -268,7 +287,7 @@ class _LegRow extends StatelessWidget {
             const SizedBox(width: 10),
             if (leg.locked)
               Icon(Icons.lock_outline_rounded, size: 15, color: colors.faint)
-            else
+            else ...<Widget>[
               Text(
                 '${leg.probability?.toStringAsFixed(1) ?? '—'}%',
                 style: TextStyle(
@@ -278,7 +297,68 @@ class _LegRow extends StatelessWidget {
                   color: colors.brand,
                 ),
               ),
+              if (inSlip) ...<Widget>[
+                const SizedBox(width: 6),
+                Icon(Icons.check_circle_rounded, size: 15, color: colors.brand),
+                const SizedBox(width: 3),
+                Text(
+                  'Added',
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFamily,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: colors.brand,
+                  ),
+                ),
+              ] else if (onAdd != null) ...<Widget>[
+                const SizedBox(width: 8),
+                _AddChip(onTap: onAdd!),
+              ],
+            ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddChip extends StatelessWidget {
+  const _AddChip({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: colors.brandSoft,
+      borderRadius: BorderRadius.circular(7),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(7),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(color: colors.brand.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.add_rounded, size: 11, color: colors.brand),
+              const SizedBox(width: 2),
+              Text(
+                'Add',
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFamily,
+                  fontSize: 9.5,
+                  height: 1.1,
+                  fontWeight: FontWeight.w700,
+                  color: colors.brand,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

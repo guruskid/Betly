@@ -17,6 +17,9 @@
     $keystoneLocked = $keystoneTickets->contains(fn ($ticket) => $ticket['locked'] ?? false);
     $keystoneTop = $keystoneTickets->firstWhere('key', 'keystone');
     $keystoneTopProbability = $keystoneTop['combined_probability'] ?? null;
+    $slipIds = $slipIds ?? collect((array) session('builder.selections', []))
+        ->map(fn ($id): int => (int) $id)
+        ->all();
 @endphp
 
 @if ($keystoneTickets->isNotEmpty())
@@ -90,7 +93,7 @@
                 @if (! $keystoneLocked && ! empty($keystone['picks']))
                     <ul class="mt-3 grid gap-x-4 gap-y-1 border-t border-[#e8ece7] pt-2 sm:grid-cols-2">
                         @foreach (array_slice($keystone['picks'], 0, 6) as $leg)
-                            <li class="flex items-baseline justify-between gap-3">
+                            <li class="flex items-center justify-between gap-3">
                                 <div class="min-w-0">
                                     <p class="truncate text-[11px] font-semibold text-slate-200">{{ $leg['fixture_label'] }}</p>
                                     <p class="truncate font-mono text-[8px] uppercase tracking-[0.06em] text-slate-500">
@@ -100,7 +103,21 @@
                                         @endif
                                     </p>
                                 </div>
-                                <span class="shrink-0 text-[12px] font-bold tabular text-[#1d7047]">{{ number_format((float) $leg['probability'], 1) }}%</span>
+                                <div class="flex shrink-0 items-center gap-2">
+                                    <span class="text-[12px] font-bold tabular text-[#1d7047]">{{ number_format((float) $leg['probability'], 1) }}%</span>
+                                    @if (in_array($leg['prediction_id'], $slipIds, true))
+                                        <span class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#edf4ee] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047]" title="{{ $leg['outcome_label'] }} is in your slip">
+                                            <i data-lucide="check" class="h-2.5 w-2.5"></i> Added
+                                        </span>
+                                    @elseif ($leg['can_add'])
+                                        <form method="POST" action="{{ route('builder.add', $leg['prediction_id']) }}" data-builder-add>
+                                            @csrf
+                                            <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f5faf6] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $leg['outcome_label'] }} to slip">
+                                                <i data-lucide="plus" class="h-2.5 w-2.5"></i> Add
+                                            </button>
+                                        </form>
+                                    @endif
+                                </div>
                             </li>
                         @endforeach
                     </ul>

@@ -44,6 +44,14 @@ void main() {
         find.textContaining('Probabilities, not guarantees'),
         findsOneWidget,
       );
+
+      // Keystone legs can be added straight from the desk card.
+      expect(find.text('Add'), findsWidgets);
+      await tester.tap(find.text('Add').first);
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Added'), findsWidgets);
+      expect(find.textContaining('in slip'), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );

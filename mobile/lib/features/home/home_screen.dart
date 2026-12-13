@@ -89,6 +89,58 @@ class _HomeScreenState extends State<HomeScreen> {
     return fixtures;
   }
 
+  /// Adds a Keystone leg to the slip from the desk card.
+  void _addKeystonePick(String predictionId) {
+    final state = AppScope.read(context);
+    Prediction? pick;
+    FixtureView? view;
+
+    for (final candidate in state.fixtures) {
+      for (final prediction in candidate.predictions) {
+        if (prediction.id == predictionId) {
+          pick = prediction;
+          view = candidate;
+          break;
+        }
+      }
+      if (pick != null) {
+        break;
+      }
+    }
+
+    if (pick == null || view == null) {
+      return;
+    }
+
+    if (!state.isFixtureInSlip(view.fixture.id) &&
+        state.selections.length >= state.maxSelections) {
+      showPlanPrompt(
+        context,
+        message:
+            'The ${state.isPro ? 'current' : 'free'} plan allows '
+            '${state.maxSelections} slip selections. Upgrade to add more.',
+      );
+      return;
+    }
+
+    final added = state.isFixtureInSlip(view.fixture.id)
+        ? state.selectMarket(view.fixture, pick)
+        : state.addSelection(view.fixture, pick);
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            added
+                ? '${pick.outcomeLabel} added · ${state.selections.length} in slip'
+                : 'That pick is already in your slip.',
+          ),
+          duration: const Duration(milliseconds: 2200),
+        ),
+      );
+  }
+
   void _openFixture(FixtureView view) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => MatchDetailScreen(view: view)),
@@ -296,6 +348,10 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
               child: KeystoneCard(
                 board: state.keystone!,
+                isInSlip: (predictionId) => state.selections.any(
+                  (selection) => selection.prediction.id == predictionId,
+                ),
+                onAdd: _addKeystonePick,
                 onLocked: () => showPlanPrompt(
                   context,
                   message:

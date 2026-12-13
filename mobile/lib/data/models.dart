@@ -1498,6 +1498,7 @@ class RemoteSlip {
 /// the 0–0 risk screen. Locked legs carry no outcome or probability.
 class KeystoneLeg {
   const KeystoneLeg({
+    required this.predictionId,
     required this.fixtureId,
     required this.fixtureLabel,
     required this.leagueName,
@@ -1511,6 +1512,8 @@ class KeystoneLeg {
     this.riskNotes = const <String>[],
   });
 
+  /// Prediction behind the leg, used by the add-to-slip action.
+  final String predictionId;
   final String fixtureId;
   final String fixtureLabel;
   final String leagueName;
@@ -1527,6 +1530,7 @@ class KeystoneLeg {
 
   factory KeystoneLeg.fromJson(Map<String, dynamic> json) {
     return KeystoneLeg(
+      predictionId: _text(json['prediction_id']),
       fixtureId: _text(json['fixture_id']),
       fixtureLabel: _text(json['fixture_label'], fallback: 'Fixture'),
       leagueName: _text(json['league_name']),
@@ -1549,6 +1553,7 @@ class KeystoneLeg {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+    'prediction_id': predictionId,
     'fixture_id': fixtureId,
     'fixture_label': fixtureLabel,
     'league_name': leagueName,

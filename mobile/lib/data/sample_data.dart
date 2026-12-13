@@ -1191,6 +1191,7 @@ class SampleData {
 
   static final List<KeystoneLeg> _keystoneLegs = <KeystoneLeg>[
     KeystoneLeg(
+      predictionId: 'p-101-5',
       fixtureId: 'fx-101',
       fixtureLabel: 'Arsenal vs Liverpool',
       leagueName: 'Premier League',
@@ -1202,6 +1203,7 @@ class SampleData {
       bookmakerListed: true,
     ),
     KeystoneLeg(
+      predictionId: 'p-102-2',
       fixtureId: 'fx-102',
       fixtureLabel: 'Barcelona vs Sevilla',
       leagueName: 'La Liga',
@@ -1213,6 +1215,7 @@ class SampleData {
       bookmakerListed: true,
     ),
     KeystoneLeg(
+      predictionId: 'p-103-2',
       fixtureId: 'fx-103',
       fixtureLabel: 'Bayern Munich vs Dortmund',
       leagueName: 'Bundesliga',
@@ -1224,6 +1227,7 @@ class SampleData {
       bookmakerListed: true,
     ),
     KeystoneLeg(
+      predictionId: 'p-104-1',
       fixtureId: 'fx-104',
       fixtureLabel: 'PSG vs Marseille',
       leagueName: 'Ligue 1',
@@ -1235,6 +1239,7 @@ class SampleData {
       bookmakerListed: true,
     ),
     KeystoneLeg(
+      predictionId: 'p-105-1',
       fixtureId: 'fx-105',
       fixtureLabel: 'Inter vs Milan',
       leagueName: 'Serie A',

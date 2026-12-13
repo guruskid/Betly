@@ -109,6 +109,31 @@ class KeystoneTest extends TestCase
             ]);
     }
 
+    public function test_each_keystone_leg_can_be_added_to_the_slip(): void
+    {
+        $this->seed();
+        $this->board(5);
+
+        $prediction = Prediction::query()
+            ->whereHas('market', fn ($market) => $market->where('code', 'over_under_0_5'))
+            ->orderByDesc('probability')
+            ->firstOrFail();
+
+        $addUrl = route('builder.add', $prediction);
+
+        $this->actingAs($this->proUser())
+            ->get(route('predictions.index'))
+            ->assertOk()
+            ->assertSee($addUrl, false);
+
+        $this->withSession(['builder.selections' => [$prediction->id]])
+            ->actingAs($this->proUser())
+            ->get(route('predictions.index'))
+            ->assertOk()
+            ->assertSee('Added', false)
+            ->assertDontSee($addUrl, false);
+    }
+
     /**
      * Create upcoming fixtures with strong over 0.5 calls.
      */

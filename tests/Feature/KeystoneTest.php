@@ -176,6 +176,7 @@ class KeystoneTest extends TestCase
                 'home_team_id' => $homeTeam->id,
                 'away_team_id' => $awayTeam->id,
                 'kickoff_at' => now()->addHours(3),
+                'external_payload' => ['odds' => ['over_0_5' => 1.03, 'under_0_5' => 11.5]],
             ]);
 
             Prediction::factory()->create([
@@ -195,6 +196,38 @@ class KeystoneTest extends TestCase
         );
 
         $this->assertCount(1, $porto, 'The same fixture should appear once on the board.');
+    }
+
+    public function test_a_half_goal_pick_the_bookmaker_does_not_price_is_not_published(): void
+    {
+        $this->seed();
+
+        $market = PredictionMarket::where('code', 'over_under_0_5')->firstOrFail();
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Real Madrid'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Osasuna'])->id,
+            'kickoff_at' => now()->addHours(3),
+            // Bet9ja hides Over 0.5 on the biggest favourites.
+            'external_payload' => ['odds' => [
+                'over_0_5' => null,
+                'under_0_5' => 24,
+                'over_1_5' => 1.06,
+            ]],
+        ]);
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'over_0_5',
+            'outcome_label' => 'Over 0.5 Goals',
+            'probability' => 96,
+            'confidence' => PredictionConfidence::High,
+            'is_recommended' => true,
+        ]);
+
+        $board = app(KeystoneService::class)->board($this->proUser());
+
+        $this->assertCount(0, $board['picks'], 'An unpriced Over 0.5 pick must not reach the board.');
     }
 
     /**
@@ -219,6 +252,9 @@ class KeystoneTest extends TestCase
                 'home_team_id' => Team::factory()->create(['name' => $clubs[0]])->id,
                 'away_team_id' => Team::factory()->create(['name' => $clubs[1]])->id,
                 'kickoff_at' => now()->addHours($index),
+                'external_payload' => [
+                    'odds' => ['over_0_5' => 1.03, 'under_0_5' => 11.5, 'over_1_5' => 1.22, 'under_1_5' => 4.2],
+                ],
                 ...$overrides,
             ]);
 

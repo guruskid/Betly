@@ -84,6 +84,27 @@ class Bet9jaBookingTest extends TestCase
         $this->assertSame('TEST9JA', $result->code);
     }
 
+    public function test_bet9ja_explains_when_only_the_under_side_of_a_line_is_priced(): void
+    {
+        [$slip] = $this->slipWithSelection('Real Madrid', 'Osasuna', 'over_under_0_5', 'over_0_5', 'Over 0.5 Goals');
+
+        // Bet9ja prices Under 0.5 at 24.00 on the biggest favourites and does
+        // not publish Over 0.5 at all.
+        $this->fakeBet9ja(['event' => 'Real Madrid - Osasuna', 'odds' => [
+            'S_1X2_1' => '1.12',
+            'S_OU@0.5_U' => '24',
+            'S_OU@1.5_O' => '1.06',
+        ]]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($slip->fresh()->code);
+        $this->assertStringContainsString('is listing Real Madrid vs Osasuna', $result->message);
+        $this->assertStringContainsString('not offering Over 0.5 Goals', $result->message);
+        $this->assertStringContainsString('only the Under side is priced', $result->message);
+    }
+
     public function test_bet9ja_does_not_create_a_code_when_it_does_not_list_the_match(): void
     {
         [$slip] = $this->slipWithSelection();
@@ -197,6 +218,7 @@ class Bet9jaBookingTest extends TestCase
         $fixture = Fixture::query()->firstOrFail();
         $eventName = $options['event'] ?? $fixture->homeTeam->name.' - '.$fixture->awayTeam->name;
         $couponUnavailable = $options['coupon_unavailable'] ?? false;
+        $odds = $options['odds'] ?? null;
 
         Http::fake([
             '*/PalimpsestAjax/GetSports*' => Http::response([
@@ -242,7 +264,7 @@ class Bet9jaBookingTest extends TestCase
                     'STARTDATE' => $fixture->kickoff_at->toDateTimeString(),
                     'SG' => 'England',
                     'GN' => 'Premier League',
-                    'O' => [
+                    'O' => $odds ?? [
                         'S_1X2_1' => '1.7',
                         'S_OU@3.5_U' => '1.39',
                         'S_GGNG_Y' => '1.72',

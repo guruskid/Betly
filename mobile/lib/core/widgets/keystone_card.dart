@@ -116,9 +116,9 @@ class _KeystoneCardState extends State<KeystoneCard> {
                     label: entry.value.size == 1
                         ? 'Single'
                         : '${entry.value.size} legs',
-                    value: entry.value.combinedProbability == null
-                        ? 'Pro'
-                        : '${entry.value.combinedProbability!.toStringAsFixed(1)}%',
+                    value: entry.value.combinedProbability != null
+                        ? '${entry.value.combinedProbability!.toStringAsFixed(1)}%'
+                        : (entry.value.locked ? 'Pro' : '—'),
                     selected: entry.value.key == selected.key,
                     onTap: () => setState(() => _index = entry.key),
                   ),

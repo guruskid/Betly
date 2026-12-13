@@ -148,15 +148,7 @@ class Bet9jaBooker
                 $line = $this->findLine($selection);
 
                 if (! $line) {
-                    $days = $selection->kickoff_at ? (int) now()->diffInDays($selection->kickoff_at) : null;
-                    $window = $days !== null && $days > 14
-                        ? " This fixture is {$days} days away, and Bet9ja usually opens markets 7–14 days before kick-off."
-                        : '';
-
-                    return BookingResult::failed(
-                        'Bet9ja does not currently list '.$selection->home_team_name.' vs '.$selection->away_team_name
-                        .' ('.$selection->outcome_label.').'.$window.' Nothing was created.',
-                    );
+                    return BookingResult::failed($this->missingLineMessage($selection));
                 }
 
                 $lines[] = $line;
@@ -237,7 +229,7 @@ class Bet9jaBooker
      * Closing/market odds for an upcoming fixture, used to enrich live
      * prediction features with the same market signal seen in training.
      *
-     * @return array{home: float, draw: float, away: float, over_2_5: float|null, under_2_5: float|null, source: string}|null
+     * @return array{home: float, draw: float, away: float, over_2_5: float|null, under_2_5: float|null, over_0_5: float|null, under_0_5: float|null, over_1_5: float|null, under_1_5: float|null, over_3_5: float|null, under_3_5: float|null, source: string}|null
      */
     public function marketOddsFor(Fixture $fixture): ?array
     {
@@ -265,19 +257,30 @@ class Bet9jaBooker
         $home = $odds['S_1X2_1'] ?? null;
         $draw = $odds['S_1X2_X'] ?? null;
         $away = $odds['S_1X2_2'] ?? null;
-        $over = $odds['S_OU@2.5_O'] ?? null;
-        $under = $odds['S_OU@2.5_U'] ?? null;
 
         if (! is_numeric($home) || ! is_numeric($draw) || ! is_numeric($away)) {
             return null;
+        }
+
+        $lines = [];
+
+        // Store every goal line Bet9ja prices. A missing key is meaningful: on
+        // the biggest favourites Bet9ja publishes only the Under side, and a
+        // selection the bookmaker will not price can never become a code.
+        foreach ([0.5, 1.5, 2.5, 3.5] as $line) {
+            $side = str_replace('.', '_', (string) $line);
+            $over = $odds['S_OU@'.$line.'_O'] ?? null;
+            $under = $odds['S_OU@'.$line.'_U'] ?? null;
+
+            $lines['over_'.$side] = is_numeric($over) ? (float) $over : null;
+            $lines['under_'.$side] = is_numeric($under) ? (float) $under : null;
         }
 
         return [
             'home' => (float) $home,
             'draw' => (float) $draw,
             'away' => (float) $away,
-            'over_2_5' => is_numeric($over) ? (float) $over : null,
-            'under_2_5' => is_numeric($under) ? (float) $under : null,
+            ...$lines,
             'source' => 'bet9ja',
         ];
     }
@@ -337,6 +340,61 @@ class Bet9jaBooker
     /**
      * @return array<string, mixed>|null
      */
+    /**
+     * Explain why a leg cannot be booked. "Not listed" and "listed, but the
+     * line is hidden" are very different problems, and the second one is what
+     * happens on the biggest favourites: Bet9ja prices Under 0.5 at 24.00 and
+     * does not publish Over 0.5 at all.
+     */
+    private function missingLineMessage(BettingSlipSelection $selection): string
+    {
+        $mapping = $this->mapping($selection);
+        $fixture = $selection->fixture;
+        $label = $selection->home_team_name.' vs '.$selection->away_team_name;
+        $days = $selection->kickoff_at ? (int) now()->diffInDays($selection->kickoff_at) : null;
+        $window = $days !== null && $days > 14
+            ? " This fixture is {$days} days away, and Bet9ja usually opens markets 7–14 days before kick-off."
+            : '';
+
+        if ($mapping === null || ! $fixture) {
+            return 'Bet9ja does not currently list '.$label.' ('.$selection->outcome_label.').'.$window.' Nothing was created.';
+        }
+
+        $event = $this->findEvent(
+            (string) $selection->home_team_name,
+            (string) $selection->away_team_name,
+            $selection->kickoff_at,
+            (string) ($fixture->league?->name ?? ''),
+            (string) ($fixture->league?->country ?? ''),
+        );
+
+        if (! $event) {
+            return 'Bet9ja does not currently list '.$label.' ('.$selection->outcome_label.').'.$window.' Nothing was created.';
+        }
+
+        $odds = ($this->eventDetail((int) ($event['ID'] ?? 0)) ?? $event)['O'] ?? [];
+        $sibling = null;
+
+        // e.g. S_OU@0.5_O → S_OU@0.5_U: if the other side is priced, the line
+        // exists but this side is suspended or too short to publish.
+        if (str_ends_with((string) $mapping['key'], '_O')) {
+            $sibling = substr((string) $mapping['key'], 0, -2).'_U';
+        } elseif (str_ends_with((string) $mapping['key'], '_U')) {
+            $sibling = substr((string) $mapping['key'], 0, -2).'_O';
+        }
+
+        if ($sibling !== null && is_numeric($odds[$sibling] ?? null)) {
+            $other = str_ends_with($sibling, '_U') ? 'Under' : 'Over';
+
+            return 'Bet9ja is listing '.$label.' but is not offering '.$selection->outcome_label
+                .' right now — only the '.$other.' side is priced, which usually means the line is suspended or too short to publish. '
+                .'Pick another market for this match. Nothing was created.';
+        }
+
+        return 'Bet9ja is listing '.$label.' but has no '.$selection->outcome_label
+            .' market for it right now.'.$window.' Nothing was created.';
+    }
+
     private function findLine(BettingSlipSelection $selection): ?array
     {
         $mapping = $this->mapping($selection);

@@ -90,6 +90,10 @@ class KeystoneService
                 ->map(fn (Prediction $prediction): array => $this->scorePick($prediction))
                 // A pick that cannot clear the floor is noise, not a Keystone.
                 ->filter(fn (array $row): bool => $row['score'] >= (int) config('keystone.min_score', 90))
+                // And it must be a line the bookmaker actually prices. Bet9ja
+                // hides Over 0.5 on the biggest favourites, so a "sure thing"
+                // there could never be turned into a code.
+                ->filter(fn (array $row): bool => $row['bookmaker_listed'] === true)
                 ->sortByDesc('score')
                 ->values();
 
@@ -154,11 +158,24 @@ class KeystoneService
             $penalties[] = 'One side has failed to score in three of six.';
         }
 
-        // A fixture nobody has priced is harder to actually play.
-        $listed = data_get($fixture?->external_payload, 'odds') !== null;
+        // "Playable" is not a nice-to-have: Bet9ja publishes only the Under
+        // side on the biggest favourites, so an Over 0.5 pick there can never
+        // become a booking code. When we hold odds for the fixture, require
+        // this exact line to be priced; without odds data we cannot tell, so it
+        // only costs a point.
+        $odds = data_get($fixture?->external_payload, 'odds');
+        $hasOdds = is_array($odds) && $odds !== [];
 
-        if (! $listed) {
-            $score -= 2;
+        // Match the odds payload key: over_0_5 / over_1_5 (and the under side).
+        $line = $prediction->market?->code === 'over_under_1_5' ? '1.5' : '0.5';
+        $side = str_contains(strtolower((string) $prediction->outcome_code), 'under') ? 'under' : 'over';
+        $lineKey = $side.'_'.str_replace('.', '_', $line);
+        $listed = $hasOdds && is_numeric($odds[$lineKey] ?? null);
+
+        if ($hasOdds && ! $listed) {
+            $score = 0;
+        } elseif (! $hasOdds) {
+            $score -= 1;
         }
 
         // Thin form data is a coverage gap rather than a 0-0 signal, so it

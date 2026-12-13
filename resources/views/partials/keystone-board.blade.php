@@ -78,12 +78,17 @@
                                     <span class="text-[10px] font-semibold text-[#1d7047]">%</span>
                                     <span class="ml-auto font-mono text-[8px] uppercase tracking-[0.08em] text-slate-500">combined chance</span>
                                 </div>
-                            @else
+                            @elseif ($ticket['locked'] ?? false)
                                 <div class="mt-1 flex items-center justify-between gap-2">
                                     <span class="inline-flex items-center gap-1 rounded-[5px] border border-[#d9ded7] bg-[#f7f7f2] px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[#8a6b2a]">
                                         <i data-lucide="lock" class="h-2.5 w-2.5"></i> Pro
                                     </span>
                                     <span class="font-mono text-[8px] uppercase tracking-[0.08em] text-slate-500">{{ $ticket['size'] }} {{ \Illuminate\Support\Str::plural('leg', $ticket['size']) }}</span>
+                                </div>
+                            @else
+                                <div class="mt-1 flex items-center justify-between gap-2">
+                                    <span class="text-[11px] font-medium text-slate-500">Not enough priced picks today</span>
+                                    <span class="font-mono text-[8px] uppercase tracking-[0.08em] text-slate-500">{{ count($ticket['legs']) }}/{{ $ticket['size'] }}</span>
                                 </div>
                             @endif
                         </div>

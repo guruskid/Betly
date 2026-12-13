@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/data_status_banner.dart';
+import '../../core/widgets/filter_chip.dart';
 import '../../core/widgets/live_now_button.dart';
 import '../../core/widgets/pills.dart';
 import '../../core/widgets/probability.dart';
@@ -37,6 +38,7 @@ class LiveScreen extends StatefulWidget {
 class _LiveScreenState extends State<LiveScreen> {
   final TextEditingController _search = TextEditingController();
   String? _leagueShortName;
+  int _minGoals = 0;
   Timer? _refreshTimer;
 
   @override
@@ -73,12 +75,8 @@ class _LiveScreenState extends State<LiveScreen> {
   }
 
   List<FixtureView> _liveOnly(List<FixtureView> source) {
-    return source
-        .where((view) => view.fixture.isInPlay)
-        .toList()
-      ..sort(
-        (a, b) => a.fixture.kickoff.compareTo(b.fixture.kickoff),
-      );
+    return source.where((view) => view.fixture.isInPlay).toList()
+      ..sort((a, b) => a.fixture.kickoff.compareTo(b.fixture.kickoff));
   }
 
   List<FixtureView> _filtered(List<FixtureView> source) {
@@ -98,26 +96,30 @@ class _LiveScreenState extends State<LiveScreen> {
           _leagueShortName == null ||
           fixture.league.shortName == _leagueShortName;
 
-      return matchesQuery && matchesLeague;
+      final totalGoals = (fixture.homeScore ?? 0) + (fixture.awayScore ?? 0);
+
+      return matchesQuery && matchesLeague && totalGoals >= _minGoals;
     }).toList();
   }
 
   List<_LeagueGroup> _grouped(List<FixtureView> views) {
     final buckets = <String, List<FixtureView>>{};
     for (final view in views) {
-      buckets.putIfAbsent(view.fixture.league.shortName, () => <FixtureView>[])
-        .add(view);
+      buckets
+          .putIfAbsent(view.fixture.league.shortName, () => <FixtureView>[])
+          .add(view);
     }
 
-    final groups = buckets.values
-        .map(
-          (group) => _LeagueGroup(
-            league: group.first.fixture.league,
-            views: group,
-          ),
-        )
-        .toList()
-      ..sort((a, b) => b.views.length.compareTo(a.views.length));
+    final groups =
+        buckets.values
+            .map(
+              (group) => _LeagueGroup(
+                league: group.first.fixture.league,
+                views: group,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.views.length.compareTo(a.views.length));
 
     return groups;
   }
@@ -128,75 +130,164 @@ class _LiveScreenState extends State<LiveScreen> {
     );
   }
 
-  Future<void> _openLeagueFilter(List<FixtureView> all) async {
+  int _sheetCount(List<FixtureView> live, String? league, int minGoals) {
+    return live.where((view) {
+      final matchesLeague =
+          league == null || view.fixture.league.shortName == league;
+      final goals =
+          (view.fixture.homeScore ?? 0) + (view.fixture.awayScore ?? 0);
+
+      return matchesLeague && goals >= minGoals;
+    }).length;
+  }
+
+  Future<void> _openFilters(List<FixtureView> all) async {
     final live = _liveOnly(all);
     final leagues = <String, String>{
       for (final view in live)
         view.fixture.league.shortName: view.fixture.league.name,
     };
 
-    if (leagues.isEmpty) {
+    if (live.isEmpty) {
       return;
     }
 
-    final selected = await showModalBottomSheet<String?>(
+    var league = _leagueShortName;
+    var minGoals = _minGoals;
+
+    final result = await showModalBottomSheet<(String?, int)>(
       context: context,
       showDragHandle: true,
-      builder: (context) {
-        final colors = context.colors;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  'Filter live matches',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.headlineSmall?.copyWith(fontSize: 18),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final colors = sheetContext.colors;
+
+            return SafeArea(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(sheetContext).size.height * 0.8,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Only competitions with a match in play right now.',
-                  style: TextStyle(
-                    fontFamily: AppTheme.bodyFamily,
-                    fontSize: 11,
-                    color: colors.muted,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'Filter live matches',
+                            style: Theme.of(sheetContext)
+                                .textTheme
+                                .headlineSmall
+                                ?.copyWith(fontSize: 18),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Only competitions with a match in play right now.',
+                            style: TextStyle(
+                              fontFamily: AppTheme.bodyFamily,
+                              fontSize: 11,
+                              color: colors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Flexible(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                        children: <Widget>[
+                          Text(
+                            'Minimum goals so far',
+                            style: TextStyle(
+                              fontFamily: AppTheme.monoFamily,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1,
+                              color: colors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: <Widget>[
+                              for (final floor in <int>[0, 1, 2, 3])
+                                BetlyFilterChip(
+                                  label: floor == 0 ? 'Any' : '$floor+',
+                                  selected: minGoals == floor,
+                                  onTap: () =>
+                                      setSheetState(() => minGoals = floor),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'League',
+                            style: TextStyle(
+                              fontFamily: AppTheme.monoFamily,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1,
+                              color: colors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          _LeagueOption(
+                            label: 'All live leagues',
+                            count: live.length,
+                            selected: league == null,
+                            onTap: () => setSheetState(() => league = null),
+                          ),
+                          for (final entry in leagues.entries)
+                            _LeagueOption(
+                              label: entry.value,
+                              count: live
+                                  .where(
+                                    (view) =>
+                                        view.fixture.league.shortName ==
+                                        entry.key,
+                                  )
+                                  .length,
+                              selected: league == entry.key,
+                              onTap: () =>
+                                  setSheetState(() => league = entry.key),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () =>
+                              Navigator.of(sheetContext)
+                                  .pop((league, minGoals)),
+                          child: Text(
+                            'Show ${_sheetCount(live, league, minGoals)} matches',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                _LeagueOption(
-                  label: 'All live leagues',
-                  count: live.length,
-                  selected: _leagueShortName == null,
-                  onTap: () => Navigator.of(context).pop('__all__'),
-                ),
-                for (final entry in leagues.entries)
-                  _LeagueOption(
-                    label: entry.value,
-                    count: live
-                        .where(
-                          (view) =>
-                              view.fixture.league.shortName == entry.key,
-                        )
-                        .length,
-                    selected: _leagueShortName == entry.key,
-                    onTap: () => Navigator.of(context).pop(entry.key),
-                  ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
 
-    if (selected == null) {
+    if (result == null || !mounted) {
       return;
     }
+
     setState(() {
-      _leagueShortName = selected == '__all__' ? null : selected;
+      _leagueShortName = result.$1;
+      _minGoals = result.$2;
     });
   }
 
@@ -238,9 +329,9 @@ class _LiveScreenState extends State<LiveScreen> {
                   '$halfTime at half-time',
               trailing: HeaderIconButton(
                 icon: Icons.tune_rounded,
-                showDot: _leagueShortName != null,
-                tooltip: 'Filter by league',
-                onTap: () => _openLeagueFilter(state.fixtures),
+                showDot: _leagueShortName != null || _minGoals > 0,
+                tooltip: 'Filter live matches',
+                onTap: () => _openFilters(state.fixtures),
               ),
             ),
           ),
@@ -290,10 +381,8 @@ class _LiveScreenState extends State<LiveScreen> {
                 controller: _search,
                 onChanged: (_) => setState(() {}),
                 textInputAction: TextInputAction.search,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colors.ink,
-                  fontWeight: FontWeight.w500,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: colors.ink, fontWeight: FontWeight.w500),
                 decoration: InputDecoration(
                   hintText: 'Search a live team, league or venue',
                   prefixIcon: const Icon(Icons.search_rounded, size: 19),
@@ -310,7 +399,7 @@ class _LiveScreenState extends State<LiveScreen> {
               ),
             ),
           ),
-          if (_leagueShortName != null)
+          if (_leagueShortName != null || _minGoals > 0)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
@@ -329,7 +418,10 @@ class _LiveScreenState extends State<LiveScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
                           Text(
-                            _leagueShortName!,
+                            <String>[
+                              ?_leagueShortName,
+                              if (_minGoals > 0) '$_minGoals+ goals',
+                            ].join(' · '),
                             style: TextStyle(
                               fontFamily: AppTheme.monoFamily,
                               fontSize: 9.5,
@@ -340,8 +432,10 @@ class _LiveScreenState extends State<LiveScreen> {
                           ),
                           const SizedBox(width: 6),
                           GestureDetector(
-                            onTap: () =>
-                                setState(() => _leagueShortName = null),
+                            onTap: () => setState(() {
+                              _leagueShortName = null;
+                              _minGoals = 0;
+                            }),
                             child: Icon(
                               Icons.close_rounded,
                               size: 13,
@@ -640,7 +734,8 @@ class _LiveMatchCard extends StatelessWidget {
     final isHalfTime = fixture.status == FixtureStatus.halftime;
     final minute = isHalfTime ? 45 : (fixture.minute ?? 0);
     final progress = (minute.clamp(0, 90) / 90).toDouble();
-    final halfTimeScore = fixture.htHomeScore != null && fixture.htAwayScore != null
+    final halfTimeScore =
+        fixture.htHomeScore != null && fixture.htAwayScore != null
         ? '${fixture.htHomeScore} - ${fixture.htAwayScore}'
         : null;
 
@@ -754,11 +849,7 @@ class _LiveMatchCard extends StatelessWidget {
                 const SizedBox(height: 9),
                 Row(
                   children: <Widget>[
-                    Icon(
-                      Icons.place_outlined,
-                      size: 11,
-                      color: colors.faint,
-                    ),
+                    Icon(Icons.place_outlined, size: 11, color: colors.faint),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(

@@ -22,6 +22,40 @@ void main() {
   });
 
   testWidgets(
+    'the desk offers the same detailed filters as the predictions tab',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pump(const Duration(milliseconds: 450));
+
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Filters'), findsOneWidget);
+      expect(find.text('Market'), findsOneWidget);
+
+      await tester.dragUntilVisible(
+        find.text('Minimum model probability'),
+        find.byType(ListView).last,
+        const Offset(0, -140),
+      );
+      expect(find.text('Minimum model probability'), findsOneWidget);
+      expect(find.text('90%+'), findsOneWidget);
+
+      await tester.tap(find.text('90%+'));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.textContaining('Show '), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'the desk shows the Keystone board with an honest combined figure',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);

@@ -10,16 +10,33 @@ use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\PredictionResult;
 use App\Services\PredictionNotificationDispatcher;
+use Closure;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class PredictionSettlementService
 {
+    /**
+     * How long a fixture settlement lock is held, and how long a competing
+     * worker waits before giving up for this cycle.
+     */
+    private const LOCK_SECONDS = 120;
+
+    private const LOCK_WAIT_SECONDS = 5;
+
     public function __construct(private readonly PredictionNotificationDispatcher $notifications) {}
 
     /**
      * Settle every open prediction for a finished fixture. Existing results are
      * immutable: once settled, a prediction is never rewritten.
+     *
+     * The scheduled job, the repair command and admin actions can target the
+     * same fixture at the same time. A per-fixture lock serialises those runs
+     * so the unique prediction_results constraint is never raced.
      */
     public function settleFixture(Fixture $fixture, bool $notify = true): int
     {
@@ -27,6 +44,11 @@ class PredictionSettlementService
             return 0;
         }
 
+        return $this->withFixtureLock($fixture, fn (): int => $this->settleFixtureLocked($fixture, $notify));
+    }
+
+    private function settleFixtureLocked(Fixture $fixture, bool $notify): int
+    {
         $settled = 0;
         $settledPredictions = collect();
 
@@ -80,25 +102,71 @@ class PredictionSettlementService
 
     public function voidFixturePredictions(Fixture $fixture, string $reason): int
     {
-        $count = 0;
+        return $this->withFixtureLock($fixture, function () use ($fixture, $reason): int {
+            $count = 0;
 
-        DB::transaction(function () use ($fixture, $reason, &$count): void {
-            foreach (Prediction::where('fixture_id', $fixture->id)->whereDoesntHave('result')->get() as $prediction) {
-                PredictionResult::create([
-                    'prediction_id' => $prediction->id,
-                    'status' => PredictionStatus::Void,
-                    'actual_outcome' => 'Void — '.$reason,
-                    'home_score' => $fixture->home_score,
-                    'away_score' => $fixture->away_score,
-                    'resolved_at' => now(),
-                    'notes' => $reason,
-                ]);
-                $this->archive($prediction, $fixture, PredictionStatus::Void, 'Void — '.$reason, collect());
-                $count++;
-            }
+            DB::transaction(function () use ($fixture, $reason, &$count): void {
+                foreach (Prediction::where('fixture_id', $fixture->id)->whereDoesntHave('result')->get() as $prediction) {
+                    $result = PredictionResult::firstOrCreate(
+                        ['prediction_id' => $prediction->id],
+                        [
+                            'status' => PredictionStatus::Void,
+                            'actual_outcome' => 'Void — '.$reason,
+                            'home_score' => $fixture->home_score,
+                            'away_score' => $fixture->away_score,
+                            'resolved_at' => now(),
+                            'notes' => $reason,
+                        ],
+                    );
+
+                    if (! $result->wasRecentlyCreated) {
+                        continue;
+                    }
+
+                    $this->archive($prediction, $fixture, PredictionStatus::Void, 'Void — '.$reason, collect());
+                    $count++;
+                }
+            });
+
+            return $count;
         });
+    }
 
-        return $count;
+    /**
+     * Run a settlement mutation under a fixture-scoped lock.
+     *
+     * If another worker holds the lock the run is skipped for this cycle and
+     * the scheduler retries later. If the lock store is unavailable the run
+     * continues unlocked rather than leaving predictions unsettled; that is
+     * the pre-existing behaviour and is still protected by the unique index.
+     */
+    private function withFixtureLock(Fixture $fixture, Closure $callback): int
+    {
+        $lock = null;
+
+        try {
+            $lock = Cache::lock('prediction-settlement:fixture:'.$fixture->id, self::LOCK_SECONDS);
+            $lock->block(self::LOCK_WAIT_SECONDS);
+        } catch (LockTimeoutException) {
+            Log::info('Prediction settlement skipped; another worker holds the fixture lock', [
+                'fixture_id' => $fixture->id,
+            ]);
+
+            return 0;
+        } catch (Throwable $exception) {
+            Log::warning('Prediction settlement lock unavailable; continuing without a lock', [
+                'fixture_id' => $fixture->id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            $lock = null;
+        }
+
+        try {
+            return $callback();
+        } finally {
+            $lock?->release();
+        }
     }
 
     /**

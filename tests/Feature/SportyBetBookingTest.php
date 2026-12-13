@@ -12,7 +12,9 @@ use App\Models\User;
 use App\Services\Billing\SubscriptionService;
 use App\Services\Bookmakers\BettingSlipService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
 class SportyBetBookingTest extends TestCase
@@ -61,15 +63,70 @@ class SportyBetBookingTest extends TestCase
         $this->assertNull($slip->fresh()->code);
     }
 
+    public function test_goal_line_code_is_booked_without_loading_full_market_details(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'over_under_3_5',
+            outcomeCode: 'under_3_5',
+            outcomeLabel: 'Under 3.5 Goals',
+        );
+
+        $this->fakeSportyBet([], marketId: '18', outcomeId: '13');
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('TESTSPORTY', $result->code);
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_ends_with($request->url(), '/orders/share')) {
+                return false;
+            }
+
+            $leg = $request->data()['selections'][0] ?? [];
+
+            return ($leg['marketId'] ?? null) === '18'
+                && ($leg['specifier'] ?? null) === 'total=3.5'
+                && ($leg['outcomeId'] ?? null) === '13';
+        });
+
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'factsCenter/event'));
+    }
+
+    public function test_rate_limited_sportybet_feed_reports_a_retry_message(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        Sleep::fake();
+
+        Http::fake([
+            '*/api/ng/factsCenter/pcUpcomingEvents*' => Http::response([
+                'bizCode' => 19411,
+                'innerMsg' => 'Rate Limit Exceeded',
+                'message' => 'Rate limit exceeded. Please try again later.',
+                'data' => [],
+            ]),
+        ]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($result->code);
+        $this->assertStringContainsString('limiting code requests', $result->message);
+    }
+
     /**
      * @return array{0: BettingSlip}
      */
-    private function slipWithSelection(): array
-    {
+    private function slipWithSelection(
+        string $marketCode = 'match_result',
+        string $outcomeCode = 'home',
+        string $outcomeLabel = 'Home Win',
+    ): array {
         $this->seed();
 
         $user = User::factory()->create();
-        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $market = PredictionMarket::where('code', $marketCode)->firstOrFail();
 
         $fixture = Fixture::factory()->create([
             'kickoff_at' => now()->addDay()->setTime(20, 0),
@@ -78,8 +135,8 @@ class SportyBetBookingTest extends TestCase
         $prediction = Prediction::factory()->create([
             'fixture_id' => $fixture->id,
             'prediction_market_id' => $market->id,
-            'outcome_code' => 'home',
-            'outcome_label' => 'Home Win',
+            'outcome_code' => $outcomeCode,
+            'outcome_label' => $outcomeLabel,
             'probability' => 55,
         ]);
 
@@ -96,8 +153,11 @@ class SportyBetBookingTest extends TestCase
     /**
      * @param  array{home?: string, verify?: bool}  $options
      */
-    private function fakeSportyBet(array $options = []): void
-    {
+    private function fakeSportyBet(
+        array $options = [],
+        string $marketId = '1',
+        string $outcomeId = '1',
+    ): void {
         $selection = BettingSlipSelection::query()->firstOrFail();
         $home = $options['home'] ?? $selection->home_team_name;
         $verify = $options['verify'] ?? true;
@@ -156,8 +216,8 @@ class SportyBetBookingTest extends TestCase
                     'deadline' => $deadline,
                     'ticket' => ['selections' => [[
                         'eventId' => 'sr:match:75661408',
-                        'marketId' => '1',
-                        'outcomeId' => '1',
+                        'marketId' => $marketId,
+                        'outcomeId' => $outcomeId,
                     ]]],
                 ],
             ]),
@@ -168,8 +228,8 @@ class SportyBetBookingTest extends TestCase
                     'deadline' => $deadline,
                     'ticket' => ['selections' => [[
                         'eventId' => $verify ? 'sr:match:75661408' : 'sr:match:999',
-                        'marketId' => '1',
-                        'outcomeId' => '1',
+                        'marketId' => $marketId,
+                        'outcomeId' => $outcomeId,
                     ]]],
                 ],
             ]),

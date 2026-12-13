@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -21,6 +22,11 @@ use Throwable;
  * or partner key is involved. Every code is read back through the public share
  * endpoint before it is shown, so Betly never presents a code SportyBet cannot
  * resolve.
+ *
+ * Market availability is validated by SportyBet when the coupon is shared and
+ * again when the returned code is read back. Betly therefore only loads the
+ * lightweight fixture feed here; fetching the full market list for every leg
+ * trips SportyBet's rate limiter on large slips.
  */
 class SportyBetBooker
 {
@@ -28,15 +34,19 @@ class SportyBetBooker
 
     private const FEED = 'https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents';
 
-    private const EVENT = 'https://www.sportybet.com/api/ng/factsCenter/event';
-
     private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36';
 
     /**
      * The listing endpoint only needs one market per event to discover the
-     * fixture; full market data is loaded per matched event on demand.
+     * fixture.
      */
     private const SCAN_MARKET_IDS = '1';
+
+    /**
+     * Pages fetched per parallel batch. SportyBet rate limits bursts, so a
+     * cold feed is loaded a few pages at a time instead of all at once.
+     */
+    private const FEED_BATCH_SIZE = 4;
 
     /**
      * Our market code → SportyBet market id, goal line, and outcome ids.
@@ -87,10 +97,14 @@ class SportyBetBooker
         }
 
         try {
+            // One feed load covers every leg, even when the slip spans days.
+            $feed = $this->events($this->hoursAhead($slip));
+
             $events = [];
 
             foreach ($slip->selections as $selection) {
-                $event = $this->findEvent(
+                $event = $this->matchEvent(
+                    $feed,
                     (string) $selection->home_team_name,
                     (string) $selection->away_team_name,
                     $selection->kickoff_at,
@@ -105,13 +119,6 @@ class SportyBetBooker
 
                 $events[$selection->id] = $event;
             }
-
-            // Load all matched events at once so a three-leg slip pays for one
-            // round-trip instead of three.
-            $this->warmDetails(array_map(
-                fn (array $event): string => (string) $event['eventId'],
-                $events,
-            ));
 
             $legs = [];
 
@@ -128,22 +135,16 @@ class SportyBetBooker
                 $legs[] = $leg;
             }
 
-            $response = Http::withHeaders($this->headers())
-                ->connectTimeout(8)
-                ->timeout(30)
-                ->post(self::SHARE, ['selections' => $legs]);
-
-            $body = $response->json() ?? [];
+            $body = $this->postJson(self::SHARE, ['selections' => $legs]);
             $code = $body['data']['shareCode'] ?? null;
 
-            if (! $response->successful() || (int) ($body['bizCode'] ?? 0) !== 10000 || ! is_string($code) || $code === '') {
+            if ((int) ($body['bizCode'] ?? 0) !== 10000 || ! is_string($code) || $code === '') {
                 Log::warning('SportyBet booking was rejected', [
-                    'status' => $response->status(),
-                    'response' => Str::limit($response->body(), 500),
+                    'response' => Str::limit(json_encode($body) ?: '', 500),
                 ]);
 
                 return BookingResult::failed(
-                    'SportyBet rejected the coupon'.($body['message'] ?? '' ? ' ('.$body['message'].')' : '').'. No code was created.',
+                    $this->rejectionMessage($body),
                     [],
                     ['status' => $body['bizCode'] ?? null],
                 );
@@ -167,6 +168,12 @@ class SportyBetBooker
                 [],
                 ['status' => 10000, 'deadline' => $verified],
                 filled($verified) ? Carbon::createFromTimestampMs((int) $verified) : null,
+            );
+        } catch (SportyBetRateLimited) {
+            Log::warning('SportyBet rate limited a booking attempt');
+
+            return BookingResult::failed(
+                'SportyBet is limiting code requests right now. Please wait a minute and try again. Nothing was created.',
             );
         } catch (Throwable $exception) {
             Log::warning('SportyBet booking failed', ['error' => $exception->getMessage()]);
@@ -204,6 +211,26 @@ class SportyBetBooker
     }
 
     /**
+     * The feed only needs to reach the latest kick-off in the slip.
+     */
+    private function hoursAhead(BettingSlip $slip): int
+    {
+        $latest = $slip->selections
+            ->pluck('kickoff_at')
+            ->filter()
+            ->sortDesc()
+            ->first();
+
+        if (! $latest) {
+            return 24;
+        }
+
+        $hours = (int) ceil(now()->diffInMinutes(Carbon::parse($latest), false) / 60) + 1;
+
+        return max(1, $hours);
+    }
+
+    /**
      * @param  array<string, mixed>|null  $event
      * @return array<string, mixed>|null
      */
@@ -216,62 +243,31 @@ class SportyBetBooker
             return null;
         }
 
-        $details = $this->details((string) $event['eventId']);
-
-        if ($details === null) {
-            return null;
-        }
-
-        $specifier = $market['line'] !== null ? 'total='.$market['line'] : null;
-
-        $listed = collect($details['markets'] ?? [])->first(function (array $candidate) use ($market, $specifier): bool {
-            if ((string) ($candidate['id'] ?? '') !== $market['market']) {
-                return false;
-            }
-
-            return $specifier === null
-                ? blank($candidate['specifier'] ?? null)
-                : (string) ($candidate['specifier'] ?? '') === $specifier;
-        });
-
-        if (! $listed) {
-            return null;
-        }
-
-        $active = collect($listed['outcomes'] ?? [])->contains(
-            fn (array $candidate): bool => (string) ($candidate['id'] ?? '') === $outcome
-                && (int) ($candidate['isActive'] ?? 1) === 1,
-        );
-
-        if (! $active) {
-            return null;
-        }
-
+        // SportyBet validates the market and outcome when the coupon is shared,
+        // so betting is never blocked by a market-detail lookup that the rate
+        // limiter can refuse on a large slip.
         return [
             'eventId' => (string) $event['eventId'],
             'marketId' => $market['market'],
-            'specifier' => $specifier,
+            'specifier' => $market['line'] !== null ? 'total='.$market['line'] : null,
             'outcomeId' => $outcome,
         ];
     }
 
     /**
+     * @param  array<int, array<string, mixed>>  $feed
      * @return array<string, mixed>|null
      */
-    private function findEvent(string $home, string $away, ?Carbon $kickoff): ?array
+    private function matchEvent(array $feed, string $home, string $away, ?Carbon $kickoff): ?array
     {
         if (! $kickoff) {
             return null;
         }
 
-        // SportyBet's timeline is measured in hours, and the feed only goes a
-        // few weeks ahead; ask for the window that reaches the latest kick-off.
-        $hours = max(1, (int) ceil(now()->diffInMinutes($kickoff->copy(), false) / 60) + 1);
-
         $best = null;
         $bestGap = null;
 
-        foreach ($this->events(min($hours, 24 * 30)) as $event) {
+        foreach ($feed as $event) {
             if (! is_array($event) || ! isset($event['homeTeamName'], $event['awayTeamName'])) {
                 continue;
             }
@@ -303,80 +299,17 @@ class SportyBetBooker
         return $best;
     }
 
-    /**
-     * @param  array<int, string>  $eventIds
-     */
-    private function warmDetails(array $eventIds): void
+    private function rejectionMessage(array $body): string
     {
-        $missing = array_values(array_filter(
-            array_unique($eventIds),
-            fn (string $eventId): bool => $eventId !== '' && ! Cache::has('sportybet:event:'.$eventId),
-        ));
+        $reason = strtolower((string) ($body['innerMsg'] ?? $body['message'] ?? ''));
 
-        if ($missing === []) {
-            return;
+        if (str_contains($reason, 'invalid outcome')
+            || str_contains($reason, 'no market there')
+            || str_contains($reason, 'invalid event')) {
+            return 'SportyBet is no longer offering one of the selections in this slip (the market may be suspended). Remove that selection and try again. Nothing was created.';
         }
 
-        $responses = Http::pool(function ($pool) use ($missing): array {
-            $requests = [];
-
-            foreach ($missing as $eventId) {
-                $requests[] = $pool->as($eventId)
-                    ->withHeaders($this->headers())
-                    ->connectTimeout(8)
-                    ->timeout(25)
-                    ->get(self::EVENT, ['eventId' => $eventId]);
-            }
-
-            return $requests;
-        });
-
-        foreach ($responses as $eventId => $response) {
-            if (! is_object($response) || ! method_exists($response, 'successful') || ! $response->successful()) {
-                continue;
-            }
-
-            $event = $response->json('data');
-
-            if (is_array($event) && isset($event['markets'])) {
-                Cache::put('sportybet:event:'.$eventId, $event, now()->addMinutes(30));
-            }
-        }
-    }
-
-    /**
-     * Full market list for one event, cached because it is only fetched for
-     * selections that actually matched a fixture.
-     *
-     * @return array<string, mixed>|null
-     */
-    private function details(string $eventId): ?array
-    {
-        $cached = Cache::get('sportybet:event:'.$eventId);
-
-        if (is_array($cached)) {
-            return $cached;
-        }
-
-        try {
-            $response = Http::withHeaders($this->headers())
-                ->connectTimeout(8)
-                ->timeout(25)
-                ->get(self::EVENT, ['eventId' => $eventId]);
-
-            $payload = $response->json() ?? [];
-            $event = $payload['data'] ?? null;
-
-            if (! $response->successful() || ! is_array($event) || ! isset($event['markets'])) {
-                return null;
-            }
-
-            Cache::put('sportybet:event:'.$eventId, $event, now()->addMinutes(30));
-
-            return $event;
-        } catch (Throwable) {
-            return null;
-        }
+        return 'SportyBet rejected the coupon'.($body['message'] ?? '' ? ' ('.$body['message'].')' : '').'. No code was created.';
     }
 
     /**
@@ -403,40 +336,47 @@ class SportyBetBooker
             'timeline' => $timeline,
         ];
 
-        $first = Http::withHeaders($this->headers())
-            ->connectTimeout(8)
-            ->timeout(30)
-            ->get(self::FEED, $query + ['pageNum' => 1]);
-
-        if (! $first->successful()) {
-            return [];
-        }
-
-        $data = $first->json('data') ?? [];
+        $data = $this->getJson(self::FEED, $query + ['pageNum' => 1])['data'] ?? [];
         $events = $this->collectEvents($data);
         $total = (int) ($data['totalNum'] ?? 0);
         $pages = min(20, (int) ceil($total / 100));
 
-        // Fetch the remaining pages in parallel; a full window can span
-        // several hundred events.
         if ($pages > 1) {
-            $responses = Http::pool(function ($pool) use ($query, $pages): array {
-                $requests = [];
+            // Fetch the remaining pages in small batches; a full window can
+            // span several hundred events and a single large burst is limited.
+            foreach (array_chunk(range(2, $pages), self::FEED_BATCH_SIZE) as $batch) {
+                $responses = Http::pool(function ($pool) use ($batch, $query): array {
+                    $requests = [];
 
-                for ($page = 2; $page <= $pages; $page++) {
-                    $requests[] = $pool->as((string) $page)
-                        ->withHeaders($this->headers())
-                        ->connectTimeout(8)
-                        ->timeout(30)
-                        ->get(self::FEED, $query + ['pageNum' => $page]);
-                }
+                    foreach ($batch as $page) {
+                        $requests[] = $pool->as((string) $page)
+                            ->withHeaders($this->headers())
+                            ->connectTimeout(8)
+                            ->timeout(30)
+                            ->get(self::FEED, $query + ['pageNum' => $page]);
+                    }
 
-                return $requests;
-            });
+                    return $requests;
+                });
 
-            foreach ($responses as $response) {
-                if (is_object($response) && method_exists($response, 'successful') && $response->successful()) {
-                    $events = array_merge($events, $this->collectEvents($response->json('data') ?? []));
+                foreach ($responses as $page => $response) {
+                    if (! is_object($response) || ! method_exists($response, 'successful') || ! $response->successful()) {
+                        throw new SportyBetUnavailable;
+                    }
+
+                    $body = $response->json() ?? [];
+
+                    if ($this->isRateLimited($body)) {
+                        // Retry through the single-request helper, which backs
+                        // off and throws when the limiter is still active.
+                        $body = $this->getJson(self::FEED, $query + ['pageNum' => (int) $page]);
+                    }
+
+                    if ((int) ($body['bizCode'] ?? 0) !== 10000) {
+                        throw new SportyBetUnavailable;
+                    }
+
+                    $events = array_merge($events, $this->collectEvents($body['data'] ?? []));
                 }
             }
         }
@@ -472,17 +412,6 @@ class SportyBetBooker
         return TeamNameMatcher::matches($sportyBet, $ours);
     }
 
-    private function normalise(string $value): string
-    {
-        $value = Str::ascii($value);
-        $value = strtolower($value);
-        $value = preg_replace('/[^a-z0-9 ]+/', ' ', $value) ?? '';
-        $value = preg_replace('/\s+/', ' ', $value) ?? '';
-        $value = preg_replace('/\b(fc|afc|cf|sc|ac|bc|sv|sk|utd|united|town|city|club)\b/', ' ', $value) ?? '';
-
-        return trim(preg_replace('/\s+/', ' ', $value) ?? '');
-    }
-
     /**
      * @param  array<int, array<string, mixed>>  $legs
      * @return string|null The bracketed deadline when the code resolves, null when it does not.
@@ -490,40 +419,134 @@ class SportyBetBooker
     private function verifies(string $code, array $legs): ?string
     {
         try {
-            $response = Http::withHeaders($this->headers())
-                ->connectTimeout(5)
-                ->timeout(25)
-                ->get(self::SHARE.'/'.rawurlencode($code));
+            for ($attempt = 1; $attempt <= 3; $attempt++) {
+                $response = Http::withHeaders($this->headers())
+                    ->connectTimeout(5)
+                    ->timeout(25)
+                    ->get(self::SHARE.'/'.rawurlencode($code));
 
-            $body = $response->json() ?? [];
-            $data = $body['data'] ?? [];
+                $body = $response->json() ?? [];
 
-            if (! $response->successful() || (int) ($body['bizCode'] ?? 0) !== 10000 || ($data['shareCode'] ?? null) !== $code) {
-                return null;
+                if ($this->isRateLimited($body)) {
+                    if ($attempt < 3) {
+                        Sleep::usleep(500_000 * $attempt);
+
+                        continue;
+                    }
+
+                    throw new SportyBetRateLimited;
+                }
+
+                $data = $body['data'] ?? [];
+
+                if (! $response->successful() || (int) ($body['bizCode'] ?? 0) !== 10000 || ($data['shareCode'] ?? null) !== $code) {
+                    return null;
+                }
+
+                $listed = array_map(
+                    fn (array $selection): string => implode('|', [
+                        (string) ($selection['eventId'] ?? ''),
+                        (string) ($selection['marketId'] ?? ''),
+                        (string) ($selection['outcomeId'] ?? ''),
+                    ]),
+                    $data['ticket']['selections'] ?? [],
+                );
+
+                $expected = array_map(
+                    fn (array $leg): string => implode('|', [$leg['eventId'], $leg['marketId'], $leg['outcomeId']]),
+                    $legs,
+                );
+
+                if (count($listed) !== count($expected) || array_diff($expected, $listed) !== []) {
+                    return null;
+                }
+
+                return isset($data['deadline']) ? (string) $data['deadline'] : '';
             }
-
-            $listed = array_map(
-                fn (array $selection): string => implode('|', [
-                    (string) ($selection['eventId'] ?? ''),
-                    (string) ($selection['marketId'] ?? ''),
-                    (string) ($selection['outcomeId'] ?? ''),
-                ]),
-                $data['ticket']['selections'] ?? [],
-            );
-
-            $expected = array_map(
-                fn (array $leg): string => implode('|', [$leg['eventId'], $leg['marketId'], $leg['outcomeId']]),
-                $legs,
-            );
-
-            if (count($listed) !== count($expected) || array_diff($expected, $listed) !== []) {
-                return null;
-            }
-
-            return isset($data['deadline']) ? (string) $data['deadline'] : '';
+        } catch (SportyBetRateLimited $exception) {
+            throw $exception;
         } catch (Throwable) {
             return null;
         }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    private function getJson(string $url, array $query = []): array
+    {
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            $response = Http::withHeaders($this->headers())
+                ->connectTimeout(8)
+                ->timeout(30)
+                ->get($url, $query);
+
+            $body = $response->json() ?? [];
+
+            if ($this->isRateLimited($body)) {
+                if ($attempt < 3) {
+                    Sleep::usleep(500_000 * $attempt);
+
+                    continue;
+                }
+
+                throw new SportyBetRateLimited;
+            }
+
+            if (! $response->successful() || ! is_array($body) || (int) ($body['bizCode'] ?? 0) !== 10000) {
+                throw new SportyBetUnavailable;
+            }
+
+            return $body;
+        }
+
+        throw new SportyBetRateLimited;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function postJson(string $url, array $payload): array
+    {
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            $response = Http::withHeaders($this->headers())
+                ->connectTimeout(8)
+                ->timeout(30)
+                ->post($url, $payload);
+
+            $body = $response->json() ?? [];
+
+            if ($this->isRateLimited($body)) {
+                if ($attempt < 3) {
+                    Sleep::usleep(500_000 * $attempt);
+
+                    continue;
+                }
+
+                throw new SportyBetRateLimited;
+            }
+
+            if (! $response->successful() || ! is_array($body)) {
+                throw new SportyBetUnavailable;
+            }
+
+            return $body;
+        }
+
+        throw new SportyBetRateLimited;
+    }
+
+    /**
+     * @param  array<string, mixed>  $body
+     */
+    private function isRateLimited(array $body): bool
+    {
+        return (int) ($body['bizCode'] ?? 0) === 19411
+            || str_contains(strtolower((string) ($body['message'] ?? '')), 'rate limit');
     }
 
     /**

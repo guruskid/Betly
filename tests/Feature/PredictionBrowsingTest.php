@@ -48,6 +48,53 @@ class PredictionBrowsingTest extends TestCase
             ->assertSee('Home Win');
     }
 
+    public function test_the_market_filter_shows_that_market_and_ranks_by_its_probability(): void
+    {
+        $this->seed();
+
+        $result = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $btts = PredictionMarket::where('code', 'btts')->firstOrFail();
+
+        $quiet = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Quiet Rovers'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Quiet Town'])->id,
+            'kickoff_at' => now()->addHour(),
+        ]);
+        $lively = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Lively United'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Lively City'])->id,
+            'kickoff_at' => now()->addHours(4),
+        ]);
+
+        $this->predict($quiet, $result, 'home', 'Home Win', 71.4);
+        $this->predict($quiet, $btts, 'yes', 'Both Teams To Score', 41.2);
+        $this->predict($lively, $result, 'away', 'Away Win', 55.0);
+        $this->predict($lively, $btts, 'no', 'Both Teams To Score', 88.6);
+
+        $this->get('/predictions?market=btts')
+            ->assertOk()
+            ->assertSeeInOrder(['Lively United', 'Quiet Rovers'])
+            ->assertDontSee('Away Win')
+            ->assertDontSee('Home Win');
+
+        $this->get('/predictions?market=match_result')
+            ->assertOk()
+            ->assertSeeInOrder(['Quiet Rovers', 'Home Win', 'Lively United', 'Away Win']);
+    }
+
+    private function predict(Fixture $fixture, PredictionMarket $market, string $code, string $label, float $probability): Prediction
+    {
+        return Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => $code,
+            'outcome_label' => $label,
+            'probability' => $probability,
+            'confidence' => PredictionConfidence::Medium,
+            'is_recommended' => true,
+        ]);
+    }
+
     public function test_a_fixture_without_predictions_has_an_honest_pending_state(): void
     {
         $this->seed();

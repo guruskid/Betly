@@ -85,7 +85,7 @@
                 <div class="hidden grid-cols-[110px_minmax(0,1.25fr)_minmax(0,0.9fr)_110px_140px] gap-3 border-b border-[#e8ece7] bg-[#fafcf9] px-4 py-2.5 text-[8px] font-bold uppercase tracking-[0.1em] text-slate-500 md:grid">
                     <span>Kick-off</span>
                     <span>Match</span>
-                    <span>Model pick</span>
+                    <span>{{ $marketFilterName ?? 'Model pick' }}</span>
                     <span class="text-right">Probability</span>
                     <span class="text-right">Actions</span>
                 </div>
@@ -93,7 +93,9 @@
                 <div class="divide-y divide-[#edf0eb]">
                     @foreach ($fixtures as $fixture)
                         @php
-                            $pick = $fixture->bestPrediction();
+                            $pick = $marketFilter
+                                ? $fixture->recommendedPredictions->first(fn ($item) => $item->market?->code === $marketFilter)
+                                : $fixture->bestPrediction();
                             $marketCode = $pick?->market?->code;
                         @endphp
                         <div class="grid gap-2.5 px-4 py-3.5 transition hover:bg-[#fbfcfa] md:grid-cols-[110px_minmax(0,1.25fr)_minmax(0,0.9fr)_110px_140px] md:items-center md:gap-3">

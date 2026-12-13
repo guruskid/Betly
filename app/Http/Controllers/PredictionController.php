@@ -62,6 +62,21 @@ class PredictionController extends Controller
                 $prediction->where('is_recommended', true)
                     ->whereHas('market', fn ($market) => $market->where('code', $marketCode));
             });
+
+            // Every fixture carries every market, so filtering alone left the
+            // board looking identical. Rank by the chosen market's probability
+            // so the strongest calls for that market surface first.
+            $query->orderByDesc(
+                Prediction::query()
+                    ->select('probability')
+                    ->whereColumn('predictions.fixture_id', 'fixtures.id')
+                    ->where('is_recommended', true)
+                    ->whereIn(
+                        'prediction_market_id',
+                        PredictionMarket::query()->select('id')->where('code', $marketCode),
+                    )
+                    ->limit(1),
+            );
         }
 
         if (! empty($filters['confidence'])) {
@@ -75,6 +90,8 @@ class PredictionController extends Controller
 
         $fixtures = $query->orderBy('kickoff_at')->paginate(20)->withQueryString();
         $user = $request->user();
+        $marketFilter = $filters['market'] ?? null;
+        $selectedMarket = $marketFilter ? PredictionMarket::where('code', $marketFilter)->first() : null;
 
         $fixtures->getCollection()->each(function (Fixture $fixture) use ($access, $user): void {
             $allRecommended = $fixture->recommendedPredictions;
@@ -83,15 +100,25 @@ class PredictionController extends Controller
             $fixture->setRelation('recommendedPredictions', $accessible);
         });
 
+        $markets = PredictionMarket::active()
+            ->when(! $access->hasPremium($user), fn ($query) => $query->whereIn('code', config('plans.free_markets', [])))
+            ->get();
+
+        // Keeps the control honest when the URL names a market the visitor's
+        // plan does not list, otherwise it reads "All markets" while the board
+        // is filtered.
+        if ($selectedMarket && ! $markets->contains('id', $selectedMarket->id)) {
+            $markets->prepend($selectedMarket);
+        }
+
         return view('predictions.index', [
             'fixtures' => $fixtures,
             'qualityByFixture' => $qualityService->forFixtures($fixtures->getCollection()),
             'leagues' => League::active()->get(['id', 'name', 'country', 'logo_url']),
-            'markets' => PredictionMarket::active()
-                ->when(! $access->hasPremium($user), fn ($query) => $query->whereIn('code', config('plans.free_markets', [])))
-                ->get(),
+            'markets' => $markets,
             'filters' => $filters,
-            'marketFilter' => $filters['market'] ?? null,
+            'marketFilter' => $marketFilter,
+            'marketFilterName' => $selectedMarket?->name,
         ]);
     }
 

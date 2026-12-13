@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Billing\SubscriptionService;
 use App\Services\Bookmakers\BettingSlipService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 use Tests\TestCase;
@@ -113,15 +114,45 @@ class BetKingBookingTest extends TestCase
         $this->assertStringContainsString('verification service is busy', $result->message);
     }
 
+    public function test_over_zero_point_five_goal_line_is_booked(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'over_under_0_5',
+            outcomeCode: 'over_0_5',
+            outcomeLabel: 'Over 0.5 Goals',
+        );
+
+        $this->fakeBetKing(['goal_line' => 0.5]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_contains($request->url(), '/bet/Book/')) {
+                return false;
+            }
+
+            $selection = $request->data()['Odds'][0] ?? [];
+
+            return ($selection['MarketTypeId'] ?? null) === 160
+                && ($selection['SelectionName'] ?? null) === 'Over'
+                && ($selection['OddValue'] ?? null) === 1.05;
+        });
+    }
+
     /**
      * @return array{0: BettingSlip}
      */
-    private function slipWithSelection(): array
-    {
+    private function slipWithSelection(
+        string $marketCode = 'match_result',
+        string $outcomeCode = 'home',
+        string $outcomeLabel = 'Home Win',
+    ): array {
         $this->seed();
 
         $user = User::factory()->create();
-        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $market = PredictionMarket::where('code', $marketCode)->firstOrFail();
 
         $fixture = Fixture::factory()->create([
             'kickoff_at' => now()->addDay()->setTime(20, 0),
@@ -130,8 +161,8 @@ class BetKingBookingTest extends TestCase
         $prediction = Prediction::factory()->create([
             'fixture_id' => $fixture->id,
             'prediction_market_id' => $market->id,
-            'outcome_code' => 'home',
-            'outcome_label' => 'Home Win',
+            'outcome_code' => $outcomeCode,
+            'outcome_label' => $outcomeLabel,
             'probability' => 55,
         ]);
 
@@ -146,16 +177,40 @@ class BetKingBookingTest extends TestCase
     }
 
     /**
-     * @param  array{event?: string, verify?: bool, verify_unavailable?: bool}  $options
+     * @param  array{event?: string, verify?: bool, verify_unavailable?: bool, goal_line?: float}  $options
      */
     private function fakeBetKing(array $options = []): void
     {
         $eventName = $options['event'] ?? null;
+        $goalLine = $options['goal_line'] ?? null;
 
         $selection = BettingSlipSelection::query()->firstOrFail();
         $matchName = $eventName ?? $selection->home_team_name.' - '.$selection->away_team_name;
         $verify = $options['verify'] ?? true;
         $verifyUnavailable = $options['verify_unavailable'] ?? false;
+
+        $collections = [[
+            'OddCollectionID' => 839641648,
+            'SpecialBetValue' => 0,
+            'OddsType' => ['OddsTypeID' => 110, 'OddsTypeName' => '1X2'],
+            'MatchOdds' => [
+                ['MatchOddsID' => 2682851587, 'OddAttribute' => ['OddName' => '1'], 'Outcome' => ['OddOutcome' => 1.64, 'UnboostedOddValue' => null]],
+                ['MatchOddsID' => 2682851592, 'OddAttribute' => ['OddName' => 'X'], 'Outcome' => ['OddOutcome' => 4.25, 'UnboostedOddValue' => null]],
+                ['MatchOddsID' => 2682851605, 'OddAttribute' => ['OddName' => '2'], 'Outcome' => ['OddOutcome' => 4.85, 'UnboostedOddValue' => null]],
+            ],
+        ]];
+
+        if ($goalLine !== null) {
+            $collections[] = [
+                'OddCollectionID' => 839641700,
+                'SpecialBetValue' => $goalLine,
+                'OddsType' => ['OddsTypeID' => 160, 'OddsTypeName' => 'Over/Under'],
+                'MatchOdds' => [
+                    ['MatchOddsID' => 2682851700, 'OddAttribute' => ['OddName' => 'Over'], 'Outcome' => ['OddOutcome' => 1.05, 'UnboostedOddValue' => null]],
+                    ['MatchOddsID' => 2682851701, 'OddAttribute' => ['OddName' => 'Under'], 'Outcome' => ['OddOutcome' => 12.0, 'UnboostedOddValue' => null]],
+                ],
+            ];
+        }
 
         Http::fake([
             '*/api/settings/globalvariables' => Http::response([
@@ -176,16 +231,7 @@ class BetKingBookingTest extends TestCase
                         'TournamentName' => 'Championship ',
                         'SmartBetCode' => 116472,
                         'EventCategory' => 'F',
-                        'OddsCollection' => [[
-                            'OddCollectionID' => 839641648,
-                            'SpecialBetValue' => 0,
-                            'OddsType' => ['OddsTypeID' => 110, 'OddsTypeName' => '1X2'],
-                            'MatchOdds' => [
-                                ['MatchOddsID' => 2682851587, 'OddAttribute' => ['OddName' => '1'], 'Outcome' => ['OddOutcome' => 1.64, 'UnboostedOddValue' => null]],
-                                ['MatchOddsID' => 2682851592, 'OddAttribute' => ['OddName' => 'X'], 'Outcome' => ['OddOutcome' => 4.25, 'UnboostedOddValue' => null]],
-                                ['MatchOddsID' => 2682851605, 'OddAttribute' => ['OddName' => '2'], 'Outcome' => ['OddOutcome' => 4.85, 'UnboostedOddValue' => null]],
-                            ],
-                        ]],
+                        'OddsCollection' => $collections,
                     ]],
                 ]],
             ]),

@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use Closure;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -40,5 +42,43 @@ class League extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true)->orderBy('priority')->orderBy('name');
+    }
+
+    /**
+     * Leagues for filter dropdowns, one row per competition.
+     *
+     * The feed registers the same competition under several providers and
+     * seasons, and many unrelated competitions share a name across countries.
+     * Keeping the highest-priority row per name/country avoids duplicate
+     * entries while the label adds the country so the rest stay distinct.
+     *
+     * Each row also carries `matches_count`, scoped to the fixtures the page
+     * actually lists. Pass a closure to override the default (upcoming, real
+     * fixtures) with that page's scope.
+     *
+     * @param  (Closure(Builder): mixed)|null  $fixtureScope
+     * @return Collection<int, static>
+     */
+    public static function filterOptions(?Closure $fixtureScope = null): Collection
+    {
+        return static::query()
+            ->active()
+            ->withCount(['fixtures as matches_count' => function (Builder $query) use ($fixtureScope): void {
+                if ($fixtureScope !== null) {
+                    $fixtureScope($query);
+
+                    return;
+                }
+
+                $query->upcoming()->real();
+            }])
+            ->get(['id', 'name', 'country', 'logo_url', 'priority'])
+            ->unique(fn (self $league): string => mb_strtolower(trim($league->name)).'|'.mb_strtolower(trim((string) $league->country)))
+            ->values();
+    }
+
+    public function filterLabel(): string
+    {
+        return filled($this->country) ? $this->name.' ('.$this->country.')' : $this->name;
     }
 }

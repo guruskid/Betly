@@ -41,6 +41,7 @@ class BetKingDriver extends ConfigurableBookmakerDriver
             'Match Result' => ['Home Win' => '1', 'Draw' => 'X', 'Away Win' => '2'],
             'Double Chance' => ['Home or Draw' => '1X', 'Home or Away' => '12', 'Draw or Away' => 'X2'],
             'Draw No Bet' => ['Home (Draw No Bet)' => '1 DNB', 'Away (Draw No Bet)' => '2 DNB'],
+            'Total Goals 0.5' => ['Over 0.5 Goals' => 'Over 0.5', 'Under 0.5 Goals' => 'Under 0.5'],
             'Total Goals 1.5' => ['Over 1.5 Goals' => 'Over 1.5', 'Under 1.5 Goals' => 'Under 1.5'],
             'Total Goals 2.5' => ['Over 2.5 Goals' => 'Over 2.5', 'Under 2.5 Goals' => 'Under 2.5'],
             'Total Goals 3.5' => ['Over 3.5 Goals' => 'Over 3.5', 'Under 3.5 Goals' => 'Under 3.5'],
@@ -50,7 +51,7 @@ class BetKingDriver extends ConfigurableBookmakerDriver
 
     protected function defaultInstructions(BookmakerIntegration $integration): string
     {
-        return 'Betly can create a real BetKing code for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the goal lines. '
+        return 'Betly can create a real BetKing code for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the 0.5 to 3.5 goal lines. '
             .'If BetKing is not listing one of the selections, copy it in manually — Betly never invents a code.';
     }
 }

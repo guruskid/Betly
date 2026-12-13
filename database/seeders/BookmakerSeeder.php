@@ -20,7 +20,7 @@ class BookmakerSeeder extends Seeder
                 'is_enabled' => true,
                 'supports_direct_booking' => false,
                 'configuration' => [
-                    'manual_instructions' => 'Betly can create a real SportyBet code for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the goal lines. '
+                    'manual_instructions' => 'Betly can create a real SportyBet code for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the 0.5 to 3.5 goal lines. '
                         .'For any other market, add the selection in SportyBet and use its Share slip option.',
                 ],
             ],
@@ -53,7 +53,7 @@ class BookmakerSeeder extends Seeder
                 'is_enabled' => true,
                 'supports_direct_booking' => false,
                 'configuration' => [
-                    'manual_instructions' => 'Betly can create a real BetKing code for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the goal lines. '
+                    'manual_instructions' => 'Betly can create a real BetKing code for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the 0.5 to 3.5 goal lines. '
                         .'For any other market, add the selection in the BetKing app and use its share/save option.',
                 ],
             ],

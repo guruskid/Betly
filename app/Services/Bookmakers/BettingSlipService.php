@@ -130,6 +130,21 @@ class BettingSlipService
             throw ValidationException::withMessages(['selections' => 'This slip has no selections.']);
         }
 
+        $started = $slip->selections->filter(
+            fn ($selection): bool => $selection->kickoff_at !== null && $selection->kickoff_at->isPast(),
+        );
+
+        if ($started->isNotEmpty()) {
+            $matches = $started
+                ->map(fn ($selection): string => $selection->home_team_name.' vs '.$selection->away_team_name)
+                ->implode(', ');
+
+            return BookingResult::failed(
+                'These selections have already kicked off, so the bookmaker no longer lists them: '.$matches.'. '
+                .'Remove them from the slip and try again. Nothing was created.',
+            );
+        }
+
         if (! $this->access->hasPremium($slip->user)) {
             $message = 'A Pro plan is required to request a bookmaker code. '
                 .'Copy the selections manually or upgrade to Pro for an automatic code.';

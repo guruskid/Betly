@@ -16,7 +16,7 @@ class SavedFilterController extends Controller
     {
         return view('dashboard.saved-filters.index', [
             'savedFilters' => $request->user()->savedFilters()->latest()->paginate(20),
-            'leagues' => League::active()->orderBy('name')->get(['id', 'name', 'country']),
+            'leagues' => League::filterOptions(),
             'markets' => PredictionMarket::active()->orderBy('sort_order')->get(['id', 'code', 'name']),
             'currentFilters' => $request->only(['q', 'league', 'date', 'market', 'confidence', 'custom_date']),
         ]);

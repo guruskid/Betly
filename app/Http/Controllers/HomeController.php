@@ -11,6 +11,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\PredictionAnalyticsService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -191,7 +192,11 @@ class HomeController extends Controller
             'selectedMarkets' => $this->selectedMarkets($selected, $user, $access),
             'selectedPrediction' => $selected ? $access->bestAccessiblePrediction($selected, $user) : null,
             'slipSelections' => $slipSelections,
-            'leagues' => League::active()->get(['id', 'name', 'country', 'logo_url']),
+            'leagues' => League::filterOptions(fn (Builder $query) => $query->openForPredictions()->when(
+                $useDemo,
+                fn (Builder $inner) => $inner->demo(),
+                fn (Builder $inner) => $inner->real(),
+            )),
             'bookmakers' => BookmakerIntegration::where('is_enabled', true)->orderBy('name')->get(),
             'markets' => $markets,
             'stats' => $analytics->platformStats(),

@@ -60,7 +60,7 @@
                         <select name="league" class="select h-9 text-xs" onchange="this.form.requestSubmit()" aria-label="Filter by league">
                             <option value="">All leagues</option>
                             @foreach ($leagues as $league)
-                                <option value="{{ $league->id }}" @selected((string) ($filters['league'] ?? '') === (string) $league->id)>{{ $league->name }}</option>
+                                <option value="{{ $league->id }}" @selected((string) ($filters['league'] ?? '') === (string) $league->id)>{{ $league->filterLabel() }} ({{ $league->matches_count }})</option>
                             @endforeach
                         </select>
                         <select name="date" class="select h-9 text-xs" onchange="this.form.requestSubmit()" aria-label="Filter by date">

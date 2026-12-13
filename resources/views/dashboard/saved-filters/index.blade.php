@@ -89,7 +89,7 @@
                         <select id="saved_filter_league" name="filters[league]" class="select">
                             <option value="">All leagues</option>
                             @foreach ($leagues as $league)
-                                <option value="{{ $league->id }}" @selected((string) $value('league') === (string) $league->id)>{{ $league->name }}</option>
+                                <option value="{{ $league->id }}" @selected((string) $value('league') === (string) $league->id)>{{ $league->filterLabel() }} ({{ $league->matches_count }})</option>
                             @endforeach
                         </select>
                     </div>

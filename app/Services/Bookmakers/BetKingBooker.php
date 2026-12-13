@@ -48,6 +48,7 @@ class BetKingBooker
         ]],
         'draw_no_bet' => ['type' => 147, 'line' => null, 'names' => ['home_dnb' => '1 DNB', 'away_dnb' => '2 DNB']],
         'btts' => ['type' => 302, 'line' => null, 'names' => ['yes' => 'GG', 'no' => 'NG']],
+        'over_under_0_5' => ['type' => 160, 'line' => 0.5, 'names' => ['over_0_5' => 'Over', 'under_0_5' => 'Under']],
         'over_under_1_5' => ['type' => 160, 'line' => 1.5, 'names' => ['over_1_5' => 'Over', 'under_1_5' => 'Under']],
         'over_under_2_5' => ['type' => 160, 'line' => 2.5, 'names' => ['over_2_5' => 'Over', 'under_2_5' => 'Under']],
         'over_under_3_5' => ['type' => 160, 'line' => 3.5, 'names' => ['over_3_5' => 'Over', 'under_3_5' => 'Under']],
@@ -63,6 +64,7 @@ class BetKingBooker
         'Double Chance' => 'double_chance',
         'Draw No Bet' => 'draw_no_bet',
         'Both Teams To Score' => 'btts',
+        'Total Goals 0.5' => 'over_under_0_5',
         'Total Goals 1.5' => 'over_under_1_5',
         'Total Goals 2.5' => 'over_under_2_5',
         'Total Goals 3.5' => 'over_under_3_5',
@@ -86,7 +88,7 @@ class BetKingBooker
         );
 
         if ($unsupported) {
-            return BookingResult::failed('BetKing codes are only generated for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the 1.5/2.5/3.5 goal lines. This slip includes another market.');
+            return BookingResult::failed('BetKing codes are only generated for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the 0.5/1.5/2.5/3.5 goal lines. This slip includes another market.');
         }
 
         try {

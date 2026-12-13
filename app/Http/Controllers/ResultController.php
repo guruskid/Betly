@@ -7,6 +7,7 @@ use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Services\Billing\PlanAccessService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
@@ -97,7 +98,7 @@ class ResultController extends Controller
 
         return view('results.index', [
             'history' => $history,
-            'leagues' => League::active()->get(['id', 'name']),
+            'leagues' => League::filterOptions(fn (Builder $query) => $query->finished()->real()),
             'markets' => PredictionMarket::query()
                 ->where('is_active', true)
                 ->when($marketCodes !== null, fn ($query) => $query->whereIn('code', $marketCodes))

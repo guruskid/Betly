@@ -10,6 +10,7 @@ use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Bookmakers\BettingSlipService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -88,7 +89,7 @@ class BuilderController extends Controller
             'selections' => $selections,
             'available' => $available,
             'bookmakers' => BookmakerIntegration::where('is_enabled', true)->get(),
-            'leagues' => League::active()->get(['id', 'name']),
+            'leagues' => League::filterOptions(fn (Builder $query) => $query->openForPredictions()->real()),
             'markets' => PredictionMarket::active()
                 ->when(! $this->access->hasPremium($user), fn ($query) => $query->whereIn('code', config('plans.free_markets', [])))
                 ->get(),

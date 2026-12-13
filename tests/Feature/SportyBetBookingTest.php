@@ -93,6 +93,92 @@ class SportyBetBookingTest extends TestCase
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'factsCenter/event'));
     }
 
+    public function test_over_zero_point_five_goal_line_is_booked(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'over_under_0_5',
+            outcomeCode: 'over_0_5',
+            outcomeLabel: 'Over 0.5 Goals',
+        );
+
+        $this->fakeSportyBet([], marketId: '18', outcomeId: '12');
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_ends_with($request->url(), '/orders/share')) {
+                return false;
+            }
+
+            $leg = $request->data()['selections'][0] ?? [];
+
+            return ($leg['marketId'] ?? null) === '18'
+                && ($leg['specifier'] ?? null) === 'total=0.5'
+                && ($leg['outcomeId'] ?? null) === '12';
+        });
+    }
+
+    public function test_shortened_bookmaker_names_still_match_the_fixture(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        $slip->selections()->update([
+            'home_team_name' => 'KV Mechelen',
+            'away_team_name' => 'Union St. Gilloise',
+        ]);
+        $slip->load('selections.prediction.market');
+
+        $this->fakeSportyBet([
+            'home' => 'Yellow-Red KV Mechelen',
+            'away' => 'Union Gilloise',
+        ]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('TESTSPORTY', $result->code);
+    }
+
+    public function test_started_selections_are_reported_before_loading_the_feed(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        $slip->selections()->update(['kickoff_at' => now()->subMinutes(10)]);
+        $slip->load('selections.prediction.market');
+
+        Http::fake();
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($result->code);
+        $this->assertStringContainsString('already kicked off', $result->message);
+        $this->assertStringNotContainsString('does not currently list', $result->message);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_unsupported_market_is_rejected_before_calling_sportybet(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'ht_result',
+            outcomeCode: 'home',
+            outcomeLabel: 'Home Win',
+        );
+
+        Http::fake();
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($slip->fresh()->code);
+        $this->assertStringContainsString('This slip includes another market', $result->message);
+
+        Http::assertNothingSent();
+    }
+
     public function test_rate_limited_sportybet_feed_reports_a_retry_message(): void
     {
         [$slip] = $this->slipWithSelection();
@@ -173,7 +259,7 @@ class SportyBetBookingTest extends TestCase
     }
 
     /**
-     * @param  array{home?: string, verify?: bool}  $options
+     * @param  array{home?: string, away?: string, verify?: bool}  $options
      */
     private function fakeSportyBet(
         array $options = [],
@@ -182,6 +268,7 @@ class SportyBetBookingTest extends TestCase
     ): void {
         $selection = BettingSlipSelection::query()->firstOrFail();
         $home = $options['home'] ?? $selection->home_team_name;
+        $away = $options['away'] ?? $selection->away_team_name;
         $verify = $options['verify'] ?? true;
         $deadline = now()->addDays(5)->getTimestampMs();
 

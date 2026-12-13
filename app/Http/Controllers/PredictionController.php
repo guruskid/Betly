@@ -12,6 +12,7 @@ use App\Models\SystemSetting;
 use App\Models\TeamForm;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\PredictionQualityService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -114,7 +115,7 @@ class PredictionController extends Controller
         return view('predictions.index', [
             'fixtures' => $fixtures,
             'qualityByFixture' => $qualityService->forFixtures($fixtures->getCollection()),
-            'leagues' => League::active()->get(['id', 'name', 'country', 'logo_url']),
+            'leagues' => League::filterOptions(fn (Builder $query) => $query->openForPredictions()->real()),
             'markets' => $markets,
             'filters' => $filters,
             'marketFilter' => $marketFilter,
@@ -178,7 +179,7 @@ class PredictionController extends Controller
         return view('live.index', [
             'fixtures' => $fixtures,
             'summary' => $summary,
-            'leagues' => League::active()->get(['id', 'name', 'country', 'logo_url']),
+            'leagues' => League::filterOptions(fn (Builder $query) => $query->liveNow()->real()),
             'filters' => $filters,
         ]);
     }

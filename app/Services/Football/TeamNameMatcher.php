@@ -9,7 +9,9 @@ use Illuminate\Support\Str;
  *
  * Bookmaker feeds shorten or expand club names differently ("Wolves" for
  * Wolverhampton Wanderers, "Hamburg" for Hamburger SV, "Inter" for Inter
- * Milan). The canonical aliases below keep those from being false negatives.
+ * Milan). The canonical aliases below keep those from being false negatives;
+ * the structural rules in {@see TeamNameKey} handle legal forms, suffixes and
+ * spelling differences without merging genuinely different clubs.
  */
 final class TeamNameMatcher
 {
@@ -22,7 +24,7 @@ final class TeamNameMatcher
         'spurs' => 'tottenham',
         'qpr' => 'queens park rangers',
         'sheffield weds' => 'sheffield wednesday',
-        "nott'm forest" => 'nottingham forest',
+        'nott m forest' => 'nottingham forest',
         'nottm forest' => 'nottingham forest',
         'nottingham forest' => 'nottingham forest',
         'man city' => 'manchester city',
@@ -39,7 +41,7 @@ final class TeamNameMatcher
         'stade rennais' => 'rennes',
         'stade rennais fc' => 'rennes',
         'celta vigo' => 'celta',
-        'az alkmaar' => 'az',
+        'az alkmaar' => 'alkmaar',
         'sk sturm graz' => 'sturm graz',
         'tsg 1899 hoffenheim' => 'hoffenheim',
         'atl madrid' => 'atletico madrid',
@@ -69,30 +71,31 @@ final class TeamNameMatcher
 
     public static function matches(string $feed, string $ours): bool
     {
-        $feedKey = self::normalise($feed);
-        $ourKey = self::normalise($ours);
-        $left = self::normalise(self::ALIASES[$feedKey] ?? $feed);
-        $right = self::normalise(self::ALIASES[$ourKey] ?? $ours);
-
-        if ($left === '' || $right === '') {
+        if (trim($feed) === '' || trim($ours) === '') {
             return false;
         }
 
-        return $left === $right
-            || str_contains($left, $right)
-            || str_contains($right, $left)
-            || TeamNameKey::matches($feed, $ours)
-            || TeamNameKey::matches($left, $right);
+        $feed = self::resolveAlias($feed);
+        $ours = self::resolveAlias($ours);
+
+        return TeamNameKey::matches($feed, $ours);
     }
 
-    private static function normalise(string $value): string
+    /**
+     * Replace a provider's short name with the canonical club name.
+     *
+     * The lookup key keeps descriptive words ("United", "City") so that
+     * "Newcastle" can expand to "Newcastle United" while "Manchester United"
+     * and "Manchester City" stay distinct.
+     */
+    private static function resolveAlias(string $name): string
     {
-        $value = Str::ascii($value);
-        $value = strtolower($value);
-        $value = preg_replace('/[^a-z0-9 ]+/', ' ', $value) ?? '';
-        $value = preg_replace('/\s+/', ' ', $value) ?? '';
-        $value = preg_replace('/\b(fc|afc|cf|sc|ac|bc|sv|sk|utd|united|town|city|club|calcio)\b/', ' ', $value) ?? '';
+        $key = Str::ascii($name);
+        $key = strtolower($key);
+        $key = preg_replace('/[^a-z0-9 ]+/', ' ', $key) ?? '';
+        $key = preg_replace('/\s+/', ' ', $key) ?? '';
+        $key = trim($key);
 
-        return trim(preg_replace('/\s+/', ' ', $value) ?? '');
+        return self::ALIASES[$key] ?? $name;
     }
 }

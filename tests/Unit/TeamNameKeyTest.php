@@ -54,8 +54,16 @@ class TeamNameKeyTest extends TestCase
             ['Wigan', 'Wigan Athletic', true],
             ['Real Sociedad', 'Real Sociedad de Fútbol', true],
             ['FC Bayern München', 'Bayern Munich', true],
+            ['Union Gilloise', 'Union St. Gilloise', true],
+            ['St Etienne', 'Saint-Etienne', true],
+            ['CD Marathon San Pedro Sula', 'CD Marathon', true],
+            ['FC Motagua Tegucigalpa', 'CD Motagua', true],
+            ['Brighton & Hove Albion U21', 'Brighton U21', true],
             ['Manchester United', 'Manchester City', false],
             ['Bristol City', 'Bristol Rovers', false],
+            ['Arsenal WFC', 'Arsenal', false],
+            ['Benfica U23', 'Benfica', false],
+            ['Chelsea W', 'Chelsea', false],
         ];
     }
 

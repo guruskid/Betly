@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -137,7 +138,17 @@ class BetKingBooker
             }
 
             // Never present a code the bookmaker itself cannot resolve.
-            if (! $this->verifies($code)) {
+            $verified = $this->verifies($code);
+
+            if ($verified === null) {
+                return BookingResult::failed(
+                    'BetKing created a code but the verification service is busy right now, so it was not stored. Wait a minute and try again.',
+                    [],
+                    ['code' => $code],
+                );
+            }
+
+            if (! $verified) {
                 return BookingResult::failed(
                     'BetKing returned a code that could not be verified, so it was discarded. Use the manual transfer list instead.',
                     [],
@@ -151,6 +162,18 @@ class BetKingBooker
                 'BetKing confirmed the code. Open the BetKing betslip and load it to stake.',
                 [],
                 ['status' => 1],
+            );
+        } catch (BookmakerRateLimited) {
+            Log::warning('BetKing rate limited a booking attempt');
+
+            return BookingResult::failed(
+                'BetKing is limiting code requests right now. Please wait a minute and try again. Nothing was created.',
+            );
+        } catch (BookmakerUnavailable $exception) {
+            Log::warning('BetKing booking was unavailable', ['error' => $exception->getMessage()]);
+
+            return BookingResult::failed(
+                'BetKing could not be reached or did not answer correctly. This is temporary, so wait a minute and try again. Nothing was created.',
             );
         } catch (Throwable $exception) {
             Log::warning('BetKing booking failed', ['error' => $exception->getMessage()]);
@@ -313,10 +336,17 @@ class BetKingBooker
             $response = $responses[$date] ?? null;
 
             if (! $response instanceof Response || ! $response->successful()) {
-                continue;
+                // Do not silently treat a blocked or throttled feed as "no
+                // fixtures": retry that day individually with backoff.
+                $payload = $this->fetchFeedPage($date);
+            } else {
+                $payload = $response->json() ?? [];
             }
 
-            $payload = $response->json() ?? [];
+            if (! is_array($payload) || $payload === []) {
+                throw new BookmakerUnavailable('BetKing returned an unreadable feed for '.$date.'.');
+            }
+
             $items = $payload['AreaMatches'][0]['Items'] ?? [];
             $events = is_array($items) ? array_values(array_filter($items, 'is_array')) : [];
 
@@ -340,16 +370,8 @@ class BetKingBooker
         $skip = count($events);
 
         while ($total > $skip) {
-            $response = Http::withHeaders(['Accept' => 'application/json', 'User-Agent' => self::USER_AGENT])
-                ->connectTimeout(8)
-                ->timeout(30)
-                ->get(self::FEED.'/en/'.$date.'/0/0/1/'.$skip.'/500');
-
-            if (! $response->successful()) {
-                break;
-            }
-
-            $items = $response->json('AreaMatches.0.Items') ?? [];
+            $payload = $this->fetchFeedPage($date, $skip);
+            $items = $payload['AreaMatches'][0]['Items'] ?? [];
 
             if (! is_array($items) || $items === []) {
                 break;
@@ -365,6 +387,62 @@ class BetKingBooker
         }
 
         return $events;
+    }
+
+    /**
+     * Fetch one feed page and retry the transient blocks BetKing applies to
+     * bursts from one address.
+     *
+     * @return array<string, mixed>
+     */
+    private function fetchFeedPage(string $date, int $skip = 0): array
+    {
+        $attempts = 0;
+
+        while (true) {
+            $attempts++;
+
+            try {
+                $response = Http::withHeaders(['Accept' => 'application/json', 'User-Agent' => self::USER_AGENT])
+                    ->connectTimeout(8)
+                    ->timeout(30)
+                    ->get(self::FEED.'/en/'.$date.'/0/0/1/'.$skip.'/500');
+            } catch (Throwable $exception) {
+                if ($attempts >= 3) {
+                    throw new BookmakerUnavailable('BetKing feed request failed: '.$exception->getMessage(), previous: $exception);
+                }
+
+                Sleep::usleep(250_000 * $attempts);
+
+                continue;
+            }
+
+            $status = $response->status();
+
+            if ($status === 403 || $status === 429 || $status >= 500) {
+                if ($attempts >= 3) {
+                    throw $status === 403 || $status === 429
+                        ? new BookmakerRateLimited('BetKing rejected the feed request with HTTP '.$status.'.')
+                        : new BookmakerUnavailable('BetKing returned HTTP '.$status.' for its feed.');
+                }
+
+                Sleep::usleep(250_000 * $attempts);
+
+                continue;
+            }
+
+            if (! $response->successful()) {
+                throw new BookmakerUnavailable('BetKing returned HTTP '.$status.' for its feed.');
+            }
+
+            $payload = $response->json();
+
+            if (! is_array($payload)) {
+                throw new BookmakerUnavailable('BetKing returned an unreadable feed.');
+            }
+
+            return $payload;
+        }
     }
 
     private function teamMatches(string $betKing, string $ours): bool
@@ -534,7 +612,12 @@ class BetKingBooker
         return $result;
     }
 
-    private function verifies(string $code): bool
+    /**
+     * @return bool|null True when the code resolves, false when BetKing clearly
+     *                   rejects it, and null when the verification endpoint
+     *                   itself is temporarily unavailable.
+     */
+    private function verifies(string $code): ?bool
     {
         for ($attempt = 1; $attempt <= 2; $attempt++) {
             try {
@@ -543,17 +626,16 @@ class BetKingBooker
                     ->timeout(30)
                     ->get(self::API.'/Booked/'.rawurlencode($code).'/en');
 
-                $body = $response->json() ?? [];
+                if ($response->successful()) {
+                    $body = $response->json() ?? [];
 
-                if ($response->successful()
-                    && (int) ($body['ResponseStatus'] ?? 0) === 1
-                    && ! empty($body['BookedCoupon']['Odds'])) {
-                    return true;
+                    return (int) ($body['ResponseStatus'] ?? 0) === 1
+                        && ! empty($body['BookedCoupon']['Odds']);
                 }
 
                 // A readable negative answer means the code is not valid; there
                 // is no point retrying that.
-                if ($response->successful()) {
+                if ($response->status() < 500 && ! in_array($response->status(), [403, 429], true)) {
                     return false;
                 }
             } catch (Throwable) {
@@ -561,11 +643,11 @@ class BetKingBooker
             }
 
             if ($attempt < 2) {
-                usleep(250_000);
+                Sleep::usleep(250_000);
             }
         }
 
-        return false;
+        return null;
     }
 
     /**

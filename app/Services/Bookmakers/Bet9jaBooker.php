@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -163,6 +164,7 @@ class Bet9jaBooker
 
             $payload = $this->payload($lines);
             $response = Http::withHeaders($this->headers())
+                ->withOptions(['version' => '2.0'])
                 ->connectTimeout(8)
                 ->timeout(30)
                 ->asForm()
@@ -187,7 +189,17 @@ class Bet9jaBooker
                 );
             }
 
-            if (! $this->verifies($code)) {
+            $verified = $this->verifies($code);
+
+            if ($verified === null) {
+                return BookingResult::failed(
+                    'Bet9ja created a code but the verification service is busy right now, so it was not stored. Wait a minute and try again.',
+                    [],
+                    ['code' => $code],
+                );
+            }
+
+            if (! $verified) {
                 return BookingResult::failed(
                     'Bet9ja returned a code that could not be loaded back, so it was discarded. Use the manual transfer list instead.',
                     [],
@@ -201,6 +213,18 @@ class Bet9jaBooker
                 'Bet9ja confirmed the code. Open Bet9ja, load the booking code and enter your own stake.',
                 [],
                 ['status' => data_get($body, 'status')],
+            );
+        } catch (BookmakerRateLimited) {
+            Log::warning('Bet9ja rate limited a booking attempt');
+
+            return BookingResult::failed(
+                'Bet9ja is limiting code requests right now. Please wait a minute and try again. Nothing was created.',
+            );
+        } catch (BookmakerUnavailable $exception) {
+            Log::warning('Bet9ja booking was unavailable', ['error' => $exception->getMessage()]);
+
+            return BookingResult::failed(
+                'Bet9ja could not be reached or did not answer correctly. This is temporary, so wait a minute and try again. Nothing was created.',
             );
         } catch (Throwable $exception) {
             Log::warning('Bet9ja booking failed', ['error' => $exception->getMessage()]);
@@ -511,20 +535,16 @@ class Bet9jaBooker
     private function sportsGroups(): array
     {
         return Cache::remember('bet9ja:groups', now()->addMinutes(15), function (): array {
-            $response = Http::withHeaders($this->headers())
-                ->connectTimeout(8)
-                ->timeout(25)
-                ->get(self::PALIMPSEST.'/GetSports', [
-                    'DISP' => 0,
-                    'v_cache_version' => self::CACHE_VERSION,
-                ]);
+            $payload = $this->requestJson(self::PALIMPSEST.'/GetSports', [
+                'DISP' => 0,
+                'v_cache_version' => self::CACHE_VERSION,
+            ]);
 
-            $payload = $response->json() ?? [];
             $sports = data_get($payload, 'D.PAL', []);
             $groups = [];
 
-            if (! is_array($sports)) {
-                return [];
+            if (! is_array($sports) || $sports === []) {
+                throw new BookmakerUnavailable('Bet9ja returned no competition list.');
             }
 
             foreach ($sports as $sport) {
@@ -565,20 +585,20 @@ class Bet9jaBooker
             return $cached;
         }
 
-        $response = Http::withHeaders($this->headers())
-            ->connectTimeout(8)
-            ->timeout(25)
-            ->get(self::PALIMPSEST.'/GetEventsInGroup', [
-                'GROUPID' => $groupId,
-                'SGID' => $sgid,
-                'SID' => 1,
-                'MKEY' => 1,
-                'v_cache_version' => self::CACHE_VERSION,
-            ]);
+        $payload = $this->requestJson(self::PALIMPSEST.'/GetEventsInGroup', [
+            'GROUPID' => $groupId,
+            'SGID' => $sgid,
+            'SID' => 1,
+            'MKEY' => 1,
+            'v_cache_version' => self::CACHE_VERSION,
+        ]);
 
-        $events = data_get($response->json() ?? [], 'D.E', []);
+        $events = data_get($payload, 'D.E', []);
         $events = is_array($events) ? array_values(array_filter($events, 'is_array')) : [];
 
+        // Never cache an empty result caused by a provider error. A genuinely
+        // empty group is still cached; requestJson() throws before we get here
+        // when Bet9ja refuses the request.
         Cache::put($cacheKey, $events, now()->addMinutes(10));
 
         return $events;
@@ -594,36 +614,92 @@ class Bet9jaBooker
         }
 
         return Cache::remember('bet9ja:event:'.$eventId, now()->addMinutes(10), function () use ($eventId): ?array {
-            $response = Http::withHeaders($this->headers())
-                ->connectTimeout(8)
-                ->timeout(25)
-                ->get(self::PALIMPSEST.'/GetEvent', [
-                    'EVENTID' => $eventId,
-                    'v_cache_version' => self::CACHE_VERSION,
-                ]);
+            $payload = $this->requestJson(self::PALIMPSEST.'/GetEvent', [
+                'EVENTID' => $eventId,
+                'v_cache_version' => self::CACHE_VERSION,
+            ]);
 
-            $event = data_get($response->json() ?? [], 'D');
+            $event = data_get($payload, 'D');
 
             return is_array($event) && isset($event['O']) ? $event : null;
         });
     }
 
-    private function verifies(string $code): bool
+    private function verifies(string $code): ?bool
     {
         try {
-            $response = Http::withHeaders($this->headers())
-                ->connectTimeout(8)
-                ->timeout(20)
-                ->get(self::COUPON.'/GetBookABetCouponV2', [
-                    'couponCode' => $code,
-                    'v_cache_version' => self::CACHE_VERSION,
-                ]);
+            $payload = $this->requestJson(self::COUPON.'/GetBookABetCouponV2', [
+                'couponCode' => $code,
+                'v_cache_version' => self::CACHE_VERSION,
+            ]);
 
-            return $response->successful() && data_get($response->json() ?? [], 'R') === 'OK';
-        } catch (Throwable $exception) {
-            report($exception);
+            return data_get($payload, 'R') === 'OK';
+        } catch (BookmakerRateLimited|BookmakerUnavailable $exception) {
+            Log::warning('Bet9ja code verification was unavailable', ['error' => $exception->getMessage()]);
 
-            return false;
+            return null;
+        }
+    }
+
+    /**
+     * Read a JSON endpoint, retrying the short bursts Bet9ja's edge blocks.
+     *
+     * Bet9ja sits behind a WAF that rejects requests which do not look like a
+     * real browser fetch. The browser headers below are required; without the
+     * language and Sec-Fetch headers every call returns a 403 HTML page, which
+     * used to look like "no fixtures listed".
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    private function requestJson(string $url, array $query = []): array
+    {
+        $attempts = 0;
+
+        while (true) {
+            $attempts++;
+
+            try {
+                $response = Http::withHeaders($this->headers())
+                    ->withOptions(['version' => '2.0'])
+                    ->connectTimeout(8)
+                    ->timeout(25)
+                    ->get($url, $query);
+            } catch (Throwable $exception) {
+                if ($attempts >= 3) {
+                    throw new BookmakerUnavailable('Bet9ja request failed: '.$exception->getMessage(), previous: $exception);
+                }
+
+                Sleep::usleep(250_000 * $attempts);
+
+                continue;
+            }
+
+            $status = $response->status();
+
+            if ($status === 403 || $status === 429 || $status >= 500) {
+                if ($attempts >= 3) {
+                    throw $status === 403 || $status === 429
+                        ? new BookmakerRateLimited('Bet9ja rejected the request with HTTP '.$status.'.')
+                        : new BookmakerUnavailable('Bet9ja returned HTTP '.$status.'.');
+                }
+
+                Sleep::usleep(250_000 * $attempts);
+
+                continue;
+            }
+
+            if (! $response->successful()) {
+                throw new BookmakerUnavailable('Bet9ja returned HTTP '.$status.'.');
+            }
+
+            $payload = $response->json();
+
+            if (! is_array($payload)) {
+                throw new BookmakerUnavailable('Bet9ja returned an unreadable response.');
+            }
+
+            return $payload;
         }
     }
 
@@ -634,9 +710,17 @@ class Bet9jaBooker
     {
         return [
             'Accept' => 'application/json, text/plain, */*',
+            'Accept-Encoding' => 'gzip, deflate, br',
+            'Accept-Language' => 'en-GB,en;q=0.9',
             'User-Agent' => self::USER_AGENT,
             'Origin' => 'https://sports.bet9ja.com',
             'Referer' => 'https://sports.bet9ja.com/',
+            'sec-ch-ua' => '"Chromium";v="122", "Not(A:Brand";v="24"',
+            'sec-ch-ua-mobile' => '?0',
+            'sec-ch-ua-platform' => '"Windows"',
+            'Sec-Fetch-Dest' => 'empty',
+            'Sec-Fetch-Mode' => 'cors',
+            'Sec-Fetch-Site' => 'same-origin',
         ];
     }
 

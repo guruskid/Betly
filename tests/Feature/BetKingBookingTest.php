@@ -13,6 +13,7 @@ use App\Services\Billing\SubscriptionService;
 use App\Services\Bookmakers\BettingSlipService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
 class BetKingBookingTest extends TestCase
@@ -79,6 +80,39 @@ class BetKingBookingTest extends TestCase
         $this->assertNull($slip->fresh()->code);
     }
 
+    public function test_betking_rate_limit_is_reported_as_a_retry_not_a_missing_match(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        Sleep::fake();
+
+        Http::fake([
+            '*/api/feeds/prematch/GetPagedEvents/*' => Http::response('Too Many Requests', 429),
+        ]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($result->code);
+        $this->assertStringContainsString('limiting code requests', $result->message);
+        $this->assertStringNotContainsString('does not currently list', $result->message);
+    }
+
+    public function test_betking_code_is_not_stored_when_verification_is_temporarily_unavailable(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        Sleep::fake();
+
+        $this->fakeBetKing(['verify_unavailable' => true]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($slip->fresh()->code);
+        $this->assertStringContainsString('verification service is busy', $result->message);
+    }
+
     /**
      * @return array{0: BettingSlip}
      */
@@ -112,7 +146,7 @@ class BetKingBookingTest extends TestCase
     }
 
     /**
-     * @param  array{event?: string, verify?: bool}  $options
+     * @param  array{event?: string, verify?: bool, verify_unavailable?: bool}  $options
      */
     private function fakeBetKing(array $options = []): void
     {
@@ -121,6 +155,7 @@ class BetKingBookingTest extends TestCase
         $selection = BettingSlipSelection::query()->firstOrFail();
         $matchName = $eventName ?? $selection->home_team_name.' - '.$selection->away_team_name;
         $verify = $options['verify'] ?? true;
+        $verifyUnavailable = $options['verify_unavailable'] ?? false;
 
         Http::fake([
             '*/api/settings/globalvariables' => Http::response([
@@ -158,10 +193,12 @@ class BetKingBookingTest extends TestCase
                 'ResponseStatus' => 1,
                 'BookedCouponCode' => 'TESTKING',
             ]),
-            '*/api/sports/v1/bet/Booked/*' => Http::response([
-                'ResponseStatus' => $verify ? 1 : 0,
-                'BookedCoupon' => $verify ? ['Odds' => [['MatchName' => $matchName]]] : null,
-            ]),
+            '*/api/sports/v1/bet/Booked/*' => $verifyUnavailable
+                ? Http::response('Service Unavailable', 503)
+                : Http::response([
+                    'ResponseStatus' => $verify ? 1 : 0,
+                    'BookedCoupon' => $verify ? ['Odds' => [['MatchName' => $matchName]]] : null,
+                ]),
         ]);
     }
 }

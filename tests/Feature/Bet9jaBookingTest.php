@@ -13,7 +13,9 @@ use App\Models\User;
 use App\Services\Billing\SubscriptionService;
 use App\Services\Bookmakers\BettingSlipService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
 class Bet9jaBookingTest extends TestCase
@@ -95,6 +97,54 @@ class Bet9jaBookingTest extends TestCase
         $this->assertStringContainsString('does not currently list', $result->message);
     }
 
+    public function test_bet9ja_requests_use_the_browser_headers_its_edge_requires(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        $this->fakeBet9ja();
+
+        app(BettingSlipService::class)->generateCode($slip);
+
+        Http::assertSent(function (Request $request): bool {
+            return str_contains($request->url(), 'PalimpsestAjax/GetSports')
+                && $request->hasHeader('Accept-Language')
+                && $request->hasHeader('Sec-Fetch-Site', 'same-origin');
+        });
+    }
+
+    public function test_bet9ja_rate_limit_is_reported_as_a_retry_not_a_missing_match(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        Sleep::fake();
+
+        Http::fake([
+            '*/PalimpsestAjax/GetSports*' => Http::response('Access Denied', 403),
+        ]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($result->code);
+        $this->assertStringContainsString('limiting code requests', $result->message);
+        $this->assertStringNotContainsString('does not currently list', $result->message);
+    }
+
+    public function test_bet9ja_code_is_not_stored_when_verification_is_temporarily_unavailable(): void
+    {
+        [$slip] = $this->slipWithSelection();
+
+        Sleep::fake();
+
+        $this->fakeBet9ja(['coupon_unavailable' => true]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($slip->fresh()->code);
+        $this->assertStringContainsString('verification service is busy', $result->message);
+    }
+
     /**
      * @return array{0: BettingSlip}
      */
@@ -140,12 +190,13 @@ class Bet9jaBookingTest extends TestCase
     }
 
     /**
-     * @param  array{event?: string}  $options
+     * @param  array{event?: string, coupon_unavailable?: bool}  $options
      */
     private function fakeBet9ja(array $options = []): void
     {
         $fixture = Fixture::query()->firstOrFail();
         $eventName = $options['event'] ?? $fixture->homeTeam->name.' - '.$fixture->awayTeam->name;
+        $couponUnavailable = $options['coupon_unavailable'] ?? false;
 
         Http::fake([
             '*/PalimpsestAjax/GetSports*' => Http::response([
@@ -202,10 +253,12 @@ class Bet9jaBookingTest extends TestCase
                 'status' => 1,
                 'data' => [['RIS' => 'TEST9JA']],
             ]),
-            '*/CouponAjax/GetBookABetCouponV2*' => Http::response([
-                'R' => 'OK',
-                'D' => ['BTYPE' => 3],
-            ]),
+            '*/CouponAjax/GetBookABetCouponV2*' => $couponUnavailable
+                ? Http::response('Service Unavailable', 503)
+                : Http::response([
+                    'R' => 'OK',
+                    'D' => ['BTYPE' => 3],
+                ]),
         ]);
     }
 }

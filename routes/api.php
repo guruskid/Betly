@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\Mobile\BootstrapController;
 use App\Http\Controllers\Api\Mobile\DeviceController;
 use App\Http\Controllers\Api\Mobile\FixtureController;
 use App\Http\Controllers\Api\Mobile\HistoryController;
+use App\Http\Controllers\Api\Mobile\KeystoneController;
 use App\Http\Controllers\Api\Mobile\NotificationController;
 use App\Http\Controllers\Api\Mobile\PlanController;
 use App\Http\Controllers\Api\Mobile\ProfileController;
@@ -22,6 +23,7 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
         Route::get('fixtures/live', [FixtureController::class, 'live'])->name('fixtures.live');
         Route::get('fixtures/{fixture}', [FixtureController::class, 'show'])->name('fixtures.show');
         Route::get('history', HistoryController::class)->name('history');
+        Route::get('keystone', KeystoneController::class)->name('keystone');
         Route::get('bookmakers', BookmakerController::class)->name('bookmakers');
         Route::get('plans', PlanController::class)->name('plans');
         Route::post('analyzer', AnalyzerController::class)->name('analyzer');

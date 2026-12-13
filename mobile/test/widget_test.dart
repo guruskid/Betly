@@ -21,6 +21,33 @@ void main() {
     expect(find.byKey(const Key('slip-fab')), findsNothing);
   });
 
+  testWidgets(
+    'the desk shows the Keystone board with an honest combined figure',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pump(const Duration(milliseconds: 450));
+
+      expect(find.text('KEYSTONE'), findsOneWidget);
+      expect(find.text('95.0%'), findsWidgets);
+
+      await tester.tap(find.text('5 LEGS'));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('75.7%'), findsOneWidget);
+      expect(
+        find.textContaining('Probabilities, not guarantees'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('navigates every primary tab without errors', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -71,6 +98,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the filter sheet narrows fixtures by market and confidence', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 450));
+
+    await tester.tap(find.text('Predictions'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Filters'), findsOneWidget);
+    expect(find.text('Market'), findsOneWidget);
+
+    await tester.dragUntilVisible(
+      find.text('Both teams to score'),
+      find.byType(ListView).last,
+      const Offset(0, -120),
+    );
+    await tester.tap(find.text('Both teams to score'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('Show '), findsOneWidget);
+    expect(find.text('Confidence'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('adds a pick to the slip directly from the desk', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -85,7 +146,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('In slip'), findsOneWidget);
+    expect(find.text('Added'), findsOneWidget);
     expect(find.text('Bet slip · 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

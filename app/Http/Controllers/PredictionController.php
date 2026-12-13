@@ -11,6 +11,7 @@ use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Models\TeamForm;
 use App\Services\Billing\PlanAccessService;
+use App\Services\Prediction\KeystoneService;
 use App\Services\Prediction\PredictionQualityService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -20,8 +21,12 @@ use Illuminate\View\View;
 
 class PredictionController extends Controller
 {
-    public function index(Request $request, PredictionQualityService $qualityService, PlanAccessService $access): View
-    {
+    public function index(
+        Request $request,
+        PredictionQualityService $qualityService,
+        PlanAccessService $access,
+        KeystoneService $keystone,
+    ): View {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
             'league' => ['nullable', 'integer', 'exists:leagues,id'],
@@ -120,6 +125,7 @@ class PredictionController extends Controller
             'filters' => $filters,
             'marketFilter' => $marketFilter,
             'marketFilterName' => $selectedMarket?->name,
+            'keystone' => $keystone->board($user),
         ]);
     }
 

@@ -10,6 +10,7 @@ use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
+use App\Services\Prediction\KeystoneService;
 use App\Services\Prediction\PredictionAnalyticsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -20,8 +21,12 @@ use Illuminate\View\View;
 
 class HomeController extends Controller
 {
-    public function __invoke(Request $request, PredictionAnalyticsService $analytics, PlanAccessService $access): View
-    {
+    public function __invoke(
+        Request $request,
+        PredictionAnalyticsService $analytics,
+        PlanAccessService $access,
+        KeystoneService $keystone,
+    ): View {
         $user = $request->user();
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
@@ -200,6 +205,7 @@ class HomeController extends Controller
             'bookmakers' => BookmakerIntegration::where('is_enabled', true)->orderBy('name')->get(),
             'markets' => $markets,
             'stats' => $analytics->platformStats(),
+            'keystone' => $keystone->board($user),
             'filters' => $filters,
             'dataMode' => $useDemo ? 'demo' : 'live',
             'sampleFallback' => $sampleFallback,

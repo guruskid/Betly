@@ -18,9 +18,14 @@ class FixtureTile extends StatelessWidget {
     this.inSlip = false,
     this.showStatus = true,
     this.showDay = true,
+    this.pick,
   });
 
   final FixtureView view;
+
+  /// Overrides the default best pick, so a market filter can show the
+  /// prediction for the chosen market instead of the overall top call.
+  final Prediction? pick;
   final VoidCallback? onTap;
   final VoidCallback? onAdd;
   final bool inSlip;
@@ -32,7 +37,7 @@ class FixtureTile extends StatelessWidget {
     final colors = context.colors;
     final text = Theme.of(context).textTheme;
     final fixture = view.fixture;
-    final pick = view.topPick;
+    final pick = this.pick ?? view.topPick;
     final showScore =
         fixture.hasScore &&
         (fixture.status.isLive || fixture.status.isFinished);
@@ -295,7 +300,7 @@ class _SlipAddButton extends StatelessWidget {
               ),
               const SizedBox(width: 3),
               Text(
-                added ? 'In slip' : 'Add',
+                added ? 'Added' : 'Add',
                 style: TextStyle(
                   fontFamily: AppTheme.bodyFamily,
                   fontSize: 9.5,

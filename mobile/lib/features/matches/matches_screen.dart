@@ -12,6 +12,7 @@ import '../../core/widgets/screen_header.dart';
 import '../../core/widgets/section_header.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../builder/builder_screen.dart';
 import '../match/match_detail_screen.dart';
 
 enum _DateFilter {
@@ -21,6 +22,15 @@ enum _DateFilter {
   weekend('Weekend');
 
   const _DateFilter(this.label);
+
+  final String label;
+}
+
+enum _SortMode {
+  kickoff('Kick-off'),
+  probability('Top probability');
+
+  const _SortMode(this.label);
 
   final String label;
 }
@@ -36,6 +46,9 @@ class _MatchesScreenState extends State<MatchesScreen> {
   final TextEditingController _search = TextEditingController();
   _DateFilter _dateFilter = _DateFilter.all;
   String? _leagueShortName;
+  String? _marketCode;
+  Confidence? _confidence;
+  _SortMode _sort = _SortMode.kickoff;
 
   @override
   void dispose() {
@@ -43,9 +56,31 @@ class _MatchesScreenState extends State<MatchesScreen> {
     super.dispose();
   }
 
+  bool get _hasFilters =>
+      _leagueShortName != null ||
+      _marketCode != null ||
+      _confidence != null ||
+      _dateFilter != _DateFilter.all ||
+      _search.text.trim().isNotEmpty;
+
+  /// The pick shown for a fixture: the chosen market's prediction when a
+  /// market filter is on, otherwise the model's overall best call.
+  Prediction? _pickFor(FixtureView view) {
+    final code = _marketCode;
+    if (code == null) {
+      return view.topPick;
+    }
+    for (final pick in view.predictions) {
+      if (pick.marketCode == code) {
+        return pick;
+      }
+    }
+    return null;
+  }
+
   List<FixtureView> _filtered(List<FixtureView> source) {
     final query = _search.text.trim().toLowerCase();
-    return source.where((view) {
+    final filtered = source.where((view) {
       final fixture = view.fixture;
 
       // Started games live on the dedicated Live tab, never in the
@@ -72,16 +107,80 @@ class _MatchesScreenState extends State<MatchesScreen> {
         _DateFilter.weekend => fixture.isWeekend,
       };
 
-      return matchesQuery && matchesLeague && matchesDate;
-    }).toList()..sort((a, b) => a.fixture.kickoff.compareTo(b.fixture.kickoff));
+      final pick = _pickFor(view);
+
+      if (_marketCode != null && pick == null) {
+        return false;
+      }
+
+      final matchesConfidence =
+          _confidence == null || pick?.confidence == _confidence;
+
+      return matchesQuery && matchesLeague && matchesDate && matchesConfidence;
+    }).toList();
+
+    return switch (_sort) {
+      _SortMode.kickoff =>
+        filtered
+          ..sort((a, b) => a.fixture.kickoff.compareTo(b.fixture.kickoff)),
+      _SortMode.probability =>
+        filtered..sort((a, b) {
+          final left = _pickFor(a)?.probability ?? 0;
+          final right = _pickFor(b)?.probability ?? 0;
+          final byProbability = right.compareTo(left);
+          return byProbability != 0
+              ? byProbability
+              : a.fixture.kickoff.compareTo(b.fixture.kickoff);
+        }),
+    };
   }
 
-  void _addToSlip(FixtureView view) {
-    final state = AppScope.read(context);
-    final pick = view.topPick;
-    if (pick == null) {
-      return;
+  /// Markets present in the current feed, with how many fixtures carry a
+  /// model call for each. Built from the loaded data so the list never
+  /// advertises a market the feed cannot show.
+  Map<String, String> _availableMarkets(List<FixtureView> source) {
+    final markets = <String, String>{};
+    for (final view in source) {
+      if (!view.fixture.isOpenForPredictions) {
+        continue;
+      }
+      for (final pick in view.predictions) {
+        markets.putIfAbsent(pick.marketCode, () => pick.marketName);
+      }
     }
+    return markets;
+  }
+
+  /// Resets every filter. Callers wrap this in `setState` so the sheet and
+  /// the list refresh together.
+  void _clearFilterValues() {
+    _leagueShortName = null;
+    _marketCode = null;
+    _confidence = null;
+    _sort = _SortMode.kickoff;
+    _dateFilter = _DateFilter.all;
+    _search.clear();
+  }
+
+  int get _matchCount => _filtered(AppScope.read(context).fixtures).length;
+
+  String? _marketCodeName(List<FixtureView> source) {
+    final code = _marketCode;
+    if (code == null) {
+      return null;
+    }
+    for (final view in source) {
+      for (final pick in view.predictions) {
+        if (pick.marketCode == code) {
+          return pick.marketName;
+        }
+      }
+    }
+    return null;
+  }
+
+  void _addToSlip(FixtureView view, Prediction pick) {
+    final state = AppScope.read(context);
     if (!state.isFixtureInSlip(view.fixture.id) &&
         state.selections.length >= state.maxSelections) {
       showPlanPrompt(
@@ -92,17 +191,34 @@ class _MatchesScreenState extends State<MatchesScreen> {
       );
       return;
     }
-    final added = state.addSelection(view.fixture, pick);
+    final alreadyInSlip = state.isFixtureInSlip(view.fixture.id);
+    final changed = alreadyInSlip
+        ? state.selectMarket(view.fixture, pick)
+        : state.addSelection(view.fixture, pick);
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(
-            added
+            alreadyInSlip
+                ? 'Swapped to ${pick.outcomeLabel} · ${state.selections.length} in slip'
+                : changed
                 ? '${pick.outcomeLabel} added · ${state.selections.length} in slip'
                 : 'One market per fixture — open the analysis to change the pick.',
           ),
-          duration: const Duration(milliseconds: 1900),
+          action: SnackBarAction(
+            label: 'View slip',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (routeContext) => BuilderScreen(
+                  onClose: () => Navigator.of(routeContext).pop(),
+                  onBrowse: () => Navigator.of(routeContext).pop(),
+                ),
+              ),
+            ),
+          ),
+          duration: const Duration(milliseconds: 2600),
         ),
       );
   }
@@ -113,68 +229,199 @@ class _MatchesScreenState extends State<MatchesScreen> {
     );
   }
 
-  Future<void> _openLeagueFilter(List<FixtureView> all) async {
+  Future<void> _openFilters(List<FixtureView> all) async {
     final leagues = <String, String>{
       for (final view in all)
-        view.fixture.league.shortName: view.fixture.league.name,
+        if (view.fixture.isOpenForPredictions)
+          view.fixture.league.shortName: view.fixture.league.name,
     };
-    final selected = await showModalBottomSheet<String?>(
+    final markets = _availableMarkets(all);
+
+    int countForLeague(String? shortName) => all
+        .where(
+          (view) =>
+              view.fixture.isOpenForPredictions &&
+              (shortName == null || view.fixture.league.shortName == shortName),
+        )
+        .length;
+
+    int countForMarket(String? code) => all
+        .where(
+          (view) =>
+              view.fixture.isOpenForPredictions &&
+              (code == null ||
+                  view.predictions.any((pick) => pick.marketCode == code)),
+        )
+        .length;
+
+    if (!mounted) {
+      return;
+    }
+
+    await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) {
-        final colors = context.colors;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  'Filter by league',
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontSize: 18),
-                ),
-                const SizedBox(height: 12),
-                _LeagueOption(
-                  label: 'All leagues',
-                  count: all.length,
-                  selected: _leagueShortName == null,
-                  onTap: () => Navigator.of(context).pop('__all__'),
-                ),
-                for (final entry in leagues.entries)
-                  _LeagueOption(
-                    label: entry.value,
-                    count: all
-                        .where(
-                          (view) => view.fixture.league.shortName == entry.key,
-                        )
-                        .length,
-                    selected: _leagueShortName == entry.key,
-                    onTap: () => Navigator.of(context).pop(entry.key),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final colors = sheetContext.colors;
+            void apply(VoidCallback change) {
+              setSheetState(change);
+              setState(change);
+            }
+
+            Widget section(String title, List<Widget> children) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6, top: 14),
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFamily,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.1,
+                        color: colors.muted,
+                      ),
+                    ),
                   ),
-                const SizedBox(height: 8),
-                Text(
-                  'Filters apply instantly to the fixture list.',
-                  style: TextStyle(
-                    fontFamily: AppTheme.bodyFamily,
-                    fontSize: 11,
-                    color: colors.muted,
-                  ),
+                  ...children,
+                ],
+              );
+            }
+
+            return SafeArea(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(sheetContext).size.height * 0.82,
                 ),
-              ],
-            ),
-          ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              'Filters',
+                              style: Theme.of(sheetContext)
+                                  .textTheme
+                                  .headlineSmall
+                                  ?.copyWith(fontSize: 19),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => apply(_clearFilterValues),
+                            child: const Text('Reset'),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(sheetContext).pop(),
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            tooltip: 'Done',
+                          ),
+                        ],
+                      ),
+                    ),
+                    Flexible(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                        children: <Widget>[
+                          section('Market', <Widget>[
+                            _FilterOption(
+                              label: 'All markets',
+                              count: countForMarket(null),
+                              selected: _marketCode == null,
+                              onTap: () => apply(() => _marketCode = null),
+                            ),
+                            for (final entry in markets.entries)
+                              _FilterOption(
+                                label: entry.value,
+                                count: countForMarket(entry.key),
+                                selected: _marketCode == entry.key,
+                                onTap: () =>
+                                    apply(() => _marketCode = entry.key),
+                              ),
+                          ]),
+                          section('Confidence', <Widget>[
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: <Widget>[
+                                for (final entry in <Confidence?>[
+                                  null,
+                                  Confidence.high,
+                                  Confidence.medium,
+                                  Confidence.low,
+                                ])
+                                  BetlyFilterChip(
+                                    label: switch (entry) {
+                                      null => 'Any',
+                                      Confidence.high => 'High',
+                                      Confidence.medium => 'Medium',
+                                      Confidence.low => 'Low',
+                                    },
+                                    selected: _confidence == entry,
+                                    onTap: () =>
+                                        apply(() => _confidence = entry),
+                                  ),
+                              ],
+                            ),
+                          ]),
+                          section('League', <Widget>[
+                            _FilterOption(
+                              label: 'All leagues',
+                              count: countForLeague(null),
+                              selected: _leagueShortName == null,
+                              onTap: () => apply(() => _leagueShortName = null),
+                            ),
+                            for (final entry in leagues.entries)
+                              _FilterOption(
+                                label: entry.value,
+                                count: countForLeague(entry.key),
+                                selected: _leagueShortName == entry.key,
+                                onTap: () =>
+                                    apply(() => _leagueShortName = entry.key),
+                              ),
+                          ]),
+                          section('Sort by', <Widget>[
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: <Widget>[
+                                for (final mode in _SortMode.values)
+                                  BetlyFilterChip(
+                                    label: mode.label,
+                                    selected: _sort == mode,
+                                    onTap: () => apply(() => _sort = mode),
+                                  ),
+                              ],
+                            ),
+                          ]),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          child: Text('Show $_matchCount fixtures'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );
-
-    if (selected == null) {
-      return;
-    }
-    setState(() {
-      _leagueShortName = selected == '__all__' ? null : selected;
-    });
   }
 
   @override
@@ -202,9 +449,9 @@ class _MatchesScreenState extends State<MatchesScreen> {
                       : 'demo data'}',
               trailing: HeaderIconButton(
                 icon: Icons.tune_rounded,
-                showDot: _leagueShortName != null,
-                tooltip: 'Filter by league',
-                onTap: () => _openLeagueFilter(state.fixtures),
+                showDot: _hasFilters,
+                tooltip: 'Filter fixtures',
+                onTap: () => _openFilters(state.fixtures),
               ),
             ),
           ),
@@ -252,50 +499,47 @@ class _MatchesScreenState extends State<MatchesScreen> {
               ),
             ),
           ),
-          if (_leagueShortName != null)
+          if (_leagueShortName != null ||
+              _marketCode != null ||
+              _confidence != null ||
+              _sort != _SortMode.kickoff)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: Row(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
+                    if (_marketCode != null)
+                      _ActiveFilterChip(
+                        label: _marketCodeName(state.fixtures) ?? _marketCode!,
+                        onClear: () => setState(() => _marketCode = null),
                       ),
-                      decoration: BoxDecoration(
-                        color: colors.brandSoft,
-                        borderRadius: BorderRadius.circular(8),
+                    if (_leagueShortName != null)
+                      _ActiveFilterChip(
+                        label: _leagueShortName!,
+                        onClear: () => setState(() => _leagueShortName = null),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            _leagueShortName!,
-                            style: TextStyle(
-                              fontFamily: AppTheme.monoFamily,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.5,
-                              color: colors.brand,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          GestureDetector(
-                            onTap: () =>
-                                setState(() => _leagueShortName = null),
-                            child: Icon(
-                              Icons.close_rounded,
-                              size: 13,
-                              color: colors.brand,
-                            ),
-                          ),
-                        ],
+                    if (_confidence != null)
+                      _ActiveFilterChip(
+                        label: switch (_confidence!) {
+                          Confidence.high => 'High confidence',
+                          Confidence.medium => 'Medium confidence',
+                          Confidence.low => 'Low confidence',
+                        },
+                        onClear: () => setState(() => _confidence = null),
                       ),
-                    ),
-                    const Spacer(),
+                    if (_sort != _SortMode.kickoff)
+                      _ActiveFilterChip(
+                        label: _sort.label,
+                        onClear: () =>
+                            setState(() => _sort = _SortMode.kickoff),
+                      ),
                     Text(
-                      'Sorted by kick-off',
+                      _sort == _SortMode.probability
+                          ? 'Sorted by probability'
+                          : 'Sorted by kick-off',
                       style: TextStyle(
                         fontFamily: AppTheme.monoFamily,
                         fontSize: 8.5,
@@ -359,14 +603,20 @@ class _MatchesScreenState extends State<MatchesScreen> {
                         ),
                       ] else
                         const SizedBox(height: 0),
-                      FixtureTile(
-                        view: view,
-                        showDay: false,
-                        inSlip: state.isFixtureInSlip(view.fixture.id),
-                        onAdd: view.topPick == null
-                            ? null
-                            : () => _addToSlip(view),
-                        onTap: () => _openFixture(view),
+                      Builder(
+                        builder: (context) {
+                          final pick = _pickFor(view);
+                          return FixtureTile(
+                            view: view,
+                            pick: pick,
+                            showDay: false,
+                            inSlip: state.isFixtureInSlip(view.fixture.id),
+                            onAdd: pick == null
+                                ? null
+                                : () => _addToSlip(view, pick),
+                            onTap: () => _openFixture(view),
+                          );
+                        },
                       ),
                     ],
                   );
@@ -394,8 +644,8 @@ class _MatchesScreenState extends State<MatchesScreen> {
   }
 }
 
-class _LeagueOption extends StatelessWidget {
-  const _LeagueOption({
+class _FilterOption extends StatelessWidget {
+  const _FilterOption({
     required this.label,
     required this.count,
     required this.selected,
@@ -453,6 +703,45 @@ class _LeagueOption extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ActiveFilterChip extends StatelessWidget {
+  const _ActiveFilterChip({required this.label, required this.onClear});
+
+  final String label;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: colors.brandSoft,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: AppTheme.monoFamily,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+              color: colors.brand,
+            ),
+          ),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: onClear,
+            child: Icon(Icons.close_rounded, size: 13, color: colors.brand),
+          ),
+        ],
       ),
     );
   }

@@ -27,6 +27,8 @@
         </div>
 
         {{-- Filters --}}
+        @include('partials.keystone-board')
+
         <form method="GET" action="{{ route('predictions.index') }}" data-ajax="true" class="surface mt-3 grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-12">
             <div class="lg:col-span-4">
                 <label class="label" for="q">Search</label>

@@ -9,6 +9,7 @@ import '../../core/widgets/data_status_banner.dart';
 import '../../core/widgets/filter_chip.dart';
 import '../../core/widgets/auth_prompt.dart';
 import '../../core/widgets/fixture_tile.dart';
+import '../../core/widgets/keystone_card.dart';
 import '../../core/widgets/live_now_button.dart';
 import '../../core/widgets/membership_banner.dart';
 import '../../core/widgets/screen_header.dart';
@@ -290,6 +291,31 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+          if (state.keystone != null && !state.keystone!.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+              child: KeystoneCard(
+                board: state.keystone!,
+                onLocked: () => showPlanPrompt(
+                  context,
+                  message:
+                      'Keystone uses goal markets, which are part of Pro. '
+                      'Upgrade to see the picks and their combined chance.',
+                ),
+                onOpenFixture: (fixtureId) {
+                  FixtureView? view;
+                  for (final candidate in state.fixtures) {
+                    if (candidate.fixture.id == fixtureId) {
+                      view = candidate;
+                      break;
+                    }
+                  }
+                  if (view != null) {
+                    _openFixture(view);
+                  }
+                },
+              ),
+            ),
           const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),

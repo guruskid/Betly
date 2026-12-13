@@ -1152,4 +1152,98 @@ class SampleData {
       read: true,
     ),
   ];
+
+  /// A representative Keystone board for the sample dataset.
+  static KeystoneBoard get keystone => KeystoneBoard(
+    hitRate: 94.8,
+    settled: 309,
+    wins: 293,
+    tickets: <KeystoneTicket>[
+      KeystoneTicket(
+        key: 'keystone',
+        label: 'Keystone',
+        size: 1,
+        available: true,
+        locked: false,
+        combinedProbability: 95.0,
+        legs: _keystoneLegs.take(1).toList(),
+      ),
+      KeystoneTicket(
+        key: 'keystone_3',
+        label: 'Keystone 3',
+        size: 3,
+        available: true,
+        locked: false,
+        combinedProbability: 81.5,
+        legs: _keystoneLegs.take(3).toList(),
+      ),
+      KeystoneTicket(
+        key: 'keystone_5',
+        label: 'Keystone 5',
+        size: 5,
+        available: true,
+        locked: false,
+        combinedProbability: 75.7,
+        legs: _keystoneLegs,
+      ),
+    ],
+  );
+
+  static final List<KeystoneLeg> _keystoneLegs = <KeystoneLeg>[
+    KeystoneLeg(
+      fixtureId: 'fx-101',
+      fixtureLabel: 'Arsenal vs Liverpool',
+      leagueName: 'Premier League',
+      marketName: 'Total Goals 0.5',
+      kickoff: DateTime.now().add(const Duration(hours: 3)),
+      outcomeLabel: 'Over 0.5',
+      probability: 95.0,
+      canAdd: true,
+      bookmakerListed: true,
+    ),
+    KeystoneLeg(
+      fixtureId: 'fx-102',
+      fixtureLabel: 'Barcelona vs Sevilla',
+      leagueName: 'La Liga',
+      marketName: 'Total Goals 0.5',
+      kickoff: DateTime.now().add(const Duration(hours: 5)),
+      outcomeLabel: 'Over 0.5',
+      probability: 94.6,
+      canAdd: true,
+      bookmakerListed: true,
+    ),
+    KeystoneLeg(
+      fixtureId: 'fx-103',
+      fixtureLabel: 'Bayern Munich vs Dortmund',
+      leagueName: 'Bundesliga',
+      marketName: 'Total Goals 0.5',
+      kickoff: DateTime.now().add(const Duration(hours: 7)),
+      outcomeLabel: 'Over 0.5',
+      probability: 93.9,
+      canAdd: true,
+      bookmakerListed: true,
+    ),
+    KeystoneLeg(
+      fixtureId: 'fx-104',
+      fixtureLabel: 'PSG vs Marseille',
+      leagueName: 'Ligue 1',
+      marketName: 'Total Goals 0.5',
+      kickoff: DateTime.now().add(const Duration(hours: 9)),
+      outcomeLabel: 'Over 0.5',
+      probability: 93.2,
+      canAdd: true,
+      bookmakerListed: true,
+    ),
+    KeystoneLeg(
+      fixtureId: 'fx-105',
+      fixtureLabel: 'Inter vs Milan',
+      leagueName: 'Serie A',
+      marketName: 'Total Goals 0.5',
+      kickoff: DateTime.now().add(const Duration(hours: 11)),
+      outcomeLabel: 'Over 0.5',
+      probability: 92.8,
+      canAdd: true,
+      bookmakerListed: false,
+    ),
+  ];
 }

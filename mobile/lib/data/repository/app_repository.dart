@@ -8,6 +8,7 @@ class BootstrapData {
     this.notifications = const <AppNotification>[],
     this.announcements = const <AppAnnouncement>[],
     this.savedPredictionIds = const <String>{},
+    this.keystone,
     this.dataMode = 'demo',
   });
 
@@ -36,6 +37,9 @@ class BootstrapData {
           .map((value) => HistoryRecord.fromJson(_asMap(value)))
           .toList(),
       stats: ModelStats.fromJson(_asMap(json['stats'] ?? json['model_stats'])),
+      keystone: _asMap(json['keystone']).isEmpty
+          ? null
+          : KeystoneBoard.fromJson(_asMap(json['keystone'])),
       notifications: rawNotifications
           .whereType<Object>()
           .map((value) => AppNotification.fromJson(_asMap(value)))
@@ -62,6 +66,7 @@ class BootstrapData {
   final List<AppNotification> notifications;
   final List<AppAnnouncement> announcements;
   final Set<String> savedPredictionIds;
+  final KeystoneBoard? keystone;
   final String dataMode;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -71,6 +76,7 @@ class BootstrapData {
     'notifications': notifications.map((item) => item.toJson()).toList(),
     'announcements': announcements.map((item) => item.toJson()).toList(),
     'saved_prediction_ids': savedPredictionIds.toList()..sort(),
+    'keystone': keystone?.toJson(),
     'model': <String, dynamic>{'data_mode': dataMode},
   };
 }

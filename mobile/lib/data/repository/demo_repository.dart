@@ -13,6 +13,7 @@ class DemoAppRepository implements AppRepository {
     history: SampleData.history,
     stats: SampleData.stats,
     notifications: SampleData.notifications,
+    keystone: SampleData.keystone,
     dataMode: 'demo',
   );
 

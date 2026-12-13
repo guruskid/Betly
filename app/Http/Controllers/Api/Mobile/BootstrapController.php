@@ -4,13 +4,17 @@ namespace App\Http\Controllers\Api\Mobile;
 
 use App\Http\Controllers\Controller;
 use App\Services\Mobile\MobileDataService;
+use App\Services\Prediction\KeystoneService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class BootstrapController extends Controller
 {
-    public function __invoke(Request $request, MobileDataService $mobile): JsonResponse
-    {
+    public function __invoke(
+        Request $request,
+        MobileDataService $mobile,
+        KeystoneService $keystone,
+    ): JsonResponse {
         $user = $request->user();
 
         // The prediction feed is intentionally limited to fixtures that have
@@ -29,6 +33,7 @@ class BootstrapController extends Controller
             'data' => [
                 'fixtures' => $fixtures,
                 'history' => $mobile->history($request->user()),
+                'keystone' => $keystone->board($user),
                 'stats' => $mobile->stats(),
                 'announcements' => $mobile->announcements($request->user()),
                 'model' => $mobile->model(),

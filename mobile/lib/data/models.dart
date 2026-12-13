@@ -1493,3 +1493,164 @@ class RemoteSlip {
   bool get hasConfirmedCode =>
       codeStatus == 'confirmed' && (code ?? '').isNotEmpty;
 }
+
+/// One leg on the Keystone board: a goal market the model trusts most, after
+/// the 0–0 risk screen. Locked legs carry no outcome or probability.
+class KeystoneLeg {
+  const KeystoneLeg({
+    required this.fixtureId,
+    required this.fixtureLabel,
+    required this.leagueName,
+    required this.marketName,
+    required this.kickoff,
+    this.outcomeLabel,
+    this.probability,
+    this.locked = false,
+    this.canAdd = false,
+    this.bookmakerListed = false,
+    this.riskNotes = const <String>[],
+  });
+
+  final String fixtureId;
+  final String fixtureLabel;
+  final String leagueName;
+  final String marketName;
+  final DateTime kickoff;
+  final String? outcomeLabel;
+
+  /// 0–100, or null when the leg is locked.
+  final double? probability;
+  final bool locked;
+  final bool canAdd;
+  final bool bookmakerListed;
+  final List<String> riskNotes;
+
+  factory KeystoneLeg.fromJson(Map<String, dynamic> json) {
+    return KeystoneLeg(
+      fixtureId: _text(json['fixture_id']),
+      fixtureLabel: _text(json['fixture_label'], fallback: 'Fixture'),
+      leagueName: _text(json['league_name']),
+      marketName: _text(json['market_name'], fallback: 'Model pick'),
+      kickoff: _date(json['kickoff_at']) ?? DateTime.now(),
+      outcomeLabel: json['outcome_label'] == null
+          ? null
+          : _text(json['outcome_label']),
+      probability: json['probability'] == null
+          ? null
+          : _number(json['probability']),
+      locked: _boolean(json['locked']),
+      canAdd: _boolean(json['can_add']),
+      bookmakerListed: _boolean(json['bookmaker_listed']),
+      riskNotes: _listOf(json['risk_notes'])
+          .map((value) => _text(value))
+          .where((note) => note.isNotEmpty)
+          .toList(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'fixture_id': fixtureId,
+    'fixture_label': fixtureLabel,
+    'league_name': leagueName,
+    'market_name': marketName,
+    'kickoff_at': kickoff.toIso8601String(),
+    'outcome_label': outcomeLabel,
+    'probability': probability,
+    'locked': locked,
+    'can_add': canAdd,
+    'bookmaker_listed': bookmakerListed,
+    'risk_notes': riskNotes,
+  };
+}
+
+class KeystoneTicket {
+  const KeystoneTicket({
+    required this.key,
+    required this.label,
+    required this.size,
+    required this.available,
+    required this.locked,
+    required this.legs,
+    this.combinedProbability,
+  });
+
+  final String key;
+  final String label;
+  final int size;
+  final bool available;
+  final bool locked;
+  final List<KeystoneLeg> legs;
+
+  /// Combined chance of every leg winning. Honest multiplication, never a
+  /// promise.
+  final double? combinedProbability;
+
+  factory KeystoneTicket.fromJson(Map<String, dynamic> json) {
+    return KeystoneTicket(
+      key: _text(json['key']),
+      label: _text(json['label'], fallback: 'Keystone'),
+      size: _number(json['size']).round(),
+      available: _boolean(json['available']),
+      locked: _boolean(json['locked']),
+      combinedProbability: json['combined_probability'] == null
+          ? null
+          : _number(json['combined_probability']),
+      legs: _listOf(json['legs']).map(KeystoneLeg.fromJson).toList(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'key': key,
+    'label': label,
+    'size': size,
+    'available': available,
+    'locked': locked,
+    'combined_probability': combinedProbability,
+    'legs': legs.map((leg) => leg.toJson()).toList(),
+  };
+}
+
+class KeystoneBoard {
+  const KeystoneBoard({
+    required this.tickets,
+    this.hitRate,
+    this.settled,
+    this.wins,
+    this.disclaimer = 'Probabilities, not guarantees.',
+  });
+
+  final List<KeystoneTicket> tickets;
+  final double? hitRate;
+  final int? settled;
+  final int? wins;
+  final String disclaimer;
+
+  bool get isEmpty => tickets.every((ticket) => ticket.legs.isEmpty);
+  bool get isLocked => tickets.any((ticket) => ticket.locked);
+
+  factory KeystoneBoard.fromJson(Map<String, dynamic> json) {
+    final record = _jsonMap(json['record']);
+    return KeystoneBoard(
+      tickets: _listOf(json['tickets']).map(KeystoneTicket.fromJson).toList(),
+      hitRate: record['hit_rate'] == null ? null : _number(record['hit_rate']),
+      settled: record['settled'] == null
+          ? null
+          : _number(record['settled']).round(),
+      wins: record['wins'] == null ? null : _number(record['wins']).round(),
+      disclaimer: _text(
+        json['disclaimer'],
+        fallback: 'Probabilities, not guarantees.',
+      ),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'tickets': tickets.map((ticket) => ticket.toJson()).toList(),
+    'record': <String, dynamic>{
+      'hit_rate': hitRate,
+      'settled': settled,
+      'wins': wins,
+    },
+    'disclaimer': disclaimer,
+  };
+}

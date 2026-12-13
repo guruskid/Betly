@@ -1070,7 +1070,22 @@ class _SuggestionRow extends StatelessWidget {
               ),
             )
           else if (inSlip)
-            Icon(Icons.check_circle_rounded, size: 20, color: colors.brand)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(Icons.check_circle_rounded, size: 15, color: colors.brand),
+                const SizedBox(width: 3),
+                Text(
+                  'Added',
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFamily,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: colors.brand,
+                  ),
+                ),
+              ],
+            )
           else
             OutlinedButton.icon(
               onPressed: onAdd,

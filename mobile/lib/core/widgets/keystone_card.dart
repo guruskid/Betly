@@ -1,0 +1,286 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/models.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../utils/formatters.dart';
+import 'app_card.dart';
+
+/// The day's Keystone board: the goal markets the model trusts most, shown
+/// as an honest 1, 3 or 5-leg ticket. The combined figure is the product of
+/// the legs, never a promise.
+class KeystoneCard extends StatefulWidget {
+  const KeystoneCard({
+    super.key,
+    required this.board,
+    this.onOpenFixture,
+    this.onLocked,
+  });
+
+  final KeystoneBoard board;
+  final void Function(String fixtureId)? onOpenFixture;
+  final VoidCallback? onLocked;
+
+  @override
+  State<KeystoneCard> createState() => _KeystoneCardState();
+}
+
+class _KeystoneCardState extends State<KeystoneCard> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final board = widget.board;
+    final tickets = board.tickets
+        .where((ticket) => ticket.legs.isNotEmpty)
+        .toList();
+
+    if (tickets.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final selected = tickets[_index.clamp(0, tickets.length - 1)];
+    final locked = board.isLocked;
+
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                height: 24,
+                width: 24,
+                decoration: BoxDecoration(
+                  color: colors.brand,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Icon(
+                  Icons.diamond_outlined,
+                  size: 13,
+                  color: colors.onBrand,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'KEYSTONE',
+                style: TextStyle(
+                  fontFamily: AppTheme.monoFamily,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.1,
+                  color: colors.ink,
+                ),
+              ),
+              const Spacer(),
+              if (board.hitRate != null)
+                Text(
+                  '${board.hitRate!.toStringAsFixed(1)}% · '
+                  '${Fmt.count(board.settled ?? 0)} settled',
+                  style: TextStyle(
+                    fontFamily: AppTheme.monoFamily,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w600,
+                    color: colors.muted,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'The goal calls the model trusts most, screened for a 0–0.',
+            style: TextStyle(
+              fontFamily: AppTheme.bodyFamily,
+              fontSize: 10.5,
+              height: 1.35,
+              color: colors.muted,
+            ),
+          ),
+          const SizedBox(height: 11),
+          Row(
+            children: <Widget>[
+              for (final entry in tickets.asMap().entries) ...<Widget>[
+                if (entry.key > 0) const SizedBox(width: 7),
+                Expanded(
+                  child: _TicketChip(
+                    label: entry.value.size == 1
+                        ? 'Single'
+                        : '${entry.value.size} legs',
+                    value: entry.value.combinedProbability == null
+                        ? 'Pro'
+                        : '${entry.value.combinedProbability!.toStringAsFixed(1)}%',
+                    selected: entry.value.key == selected.key,
+                    onTap: () => setState(() => _index = entry.key),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 11),
+          for (final leg in selected.legs) ...<Widget>[
+            _LegRow(
+              leg: leg,
+              onTap: locked
+                  ? widget.onLocked
+                  : (leg.fixtureId.isEmpty
+                        ? null
+                        : () => widget.onOpenFixture?.call(leg.fixtureId)),
+            ),
+            if (leg != selected.legs.last)
+              Divider(height: 14, color: colors.line, thickness: 0.8),
+          ],
+          if (locked) ...<Widget>[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: widget.onLocked,
+                icon: const Icon(Icons.lock_outline_rounded, size: 15),
+                label: Text(
+                  'Unlock the ${selected.size == 1 ? 'pick' : '${selected.size} legs'} with Pro',
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            board.disclaimer,
+            style: TextStyle(
+              fontFamily: AppTheme.bodyFamily,
+              fontSize: 9,
+              color: colors.faint,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TicketChip extends StatelessWidget {
+  const _TicketChip({
+    required this.label,
+    required this.value,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: selected ? colors.brand : colors.surfaceMuted,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                label.toUpperCase(),
+                style: TextStyle(
+                  fontFamily: AppTheme.monoFamily,
+                  fontSize: 7.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                  color: selected
+                      ? colors.onBrand.withValues(alpha: 0.72)
+                      : colors.faint,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                style: TextStyle(
+                  fontFamily: AppTheme.displayFamily,
+                  fontSize: 14,
+                  height: 1,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? colors.onBrand : colors.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LegRow extends StatelessWidget {
+  const _LegRow({required this.leg, this.onTap});
+
+  final KeystoneLeg leg;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    leg.fixtureLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFamily,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: colors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    leg.locked
+                        ? '${leg.marketName} · Pro'
+                        : '${leg.marketName} · ${leg.outcomeLabel ?? '—'}'
+                              '${leg.bookmakerListed ? ' · listed' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFamily,
+                      fontSize: 9.5,
+                      color: colors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            if (leg.locked)
+              Icon(Icons.lock_outline_rounded, size: 15, color: colors.faint)
+            else
+              Text(
+                '${leg.probability?.toStringAsFixed(1) ?? '—'}%',
+                style: TextStyle(
+                  fontFamily: AppTheme.displayFamily,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: colors.brand,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

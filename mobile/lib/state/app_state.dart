@@ -227,7 +227,8 @@ class AppState extends ChangeNotifier {
       _fixtures = <FixtureView>[
         ...live,
         ..._fixtures.where(
-          (view) => !view.fixture.isInPlay && !liveIds.contains(view.fixture.id),
+          (view) =>
+              !view.fixture.isInPlay && !liveIds.contains(view.fixture.id),
         ),
       ];
       _refreshSelectionFixtures();
@@ -300,7 +301,16 @@ class AppState extends ChangeNotifier {
     await _storage.setLastSyncedAt(_lastSyncedAt ?? DateTime.now());
   }
 
+  KeystoneBoard? _keystone;
+
+  /// Today's Keystone board: the goal calls the model trusts most, with the
+  /// combined probability of the 1, 3 and 5-leg tickets.
+  KeystoneBoard? get keystone => _keystone;
+
   void _applyBootstrap(BootstrapData data, {bool replace = false}) {
+    if (replace || data.keystone != null) {
+      _keystone = data.keystone;
+    }
     if (replace || data.fixtures.isNotEmpty) {
       _fixtures = List<FixtureView>.of(data.fixtures);
       _refreshSelectionFixtures();
@@ -515,7 +525,7 @@ class AppState extends ChangeNotifier {
     } finally {
       _token = null;
       _repository.setAccessToken(null);
-        _userName = null;
+      _userName = null;
       _userEmail = null;
       _isPro = false;
       _planName = 'Free';

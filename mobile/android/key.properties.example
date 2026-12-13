@@ -1,0 +1,6 @@
+# Copy to android/key.properties and fill in your upload keystore details.
+# Never commit key.properties, the .jks file or these passwords.
+storePassword=REPLACE_STORE_PASSWORD
+keyPassword=REPLACE_KEY_PASSWORD
+keyAlias=betly
+storeFile=/absolute/path/to/betly-upload.jks

@@ -152,6 +152,48 @@ class PredictionBrowsingTest extends TestCase
             ->assertDontSee('Add Home Win to slip');
     }
 
+    public function test_the_head_to_head_panel_shows_each_clubs_previous_match(): void
+    {
+        $this->seed();
+
+        $arsenal = Team::factory()->create(['name' => 'Arsenal', 'short_name' => 'Arsenal']);
+        $chelsea = Team::factory()->create(['name' => 'Chelsea', 'short_name' => 'Chelsea']);
+
+        $upcoming = Fixture::factory()->create([
+            'home_team_id' => $arsenal->id,
+            'away_team_id' => $chelsea->id,
+            'kickoff_at' => now()->addDays(2),
+        ]);
+
+        // Arsenal's last match: a 3-1 away win at Everton.
+        Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Everton', 'short_name' => 'Everton'])->id,
+            'away_team_id' => $arsenal->id,
+            'home_score' => 1,
+            'away_score' => 3,
+            'status' => 'finished',
+            'kickoff_at' => now()->subDays(4),
+        ]);
+
+        // Chelsea's last match: a 0-0 at home to Fulham.
+        Fixture::factory()->create([
+            'home_team_id' => $chelsea->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Fulham', 'short_name' => 'Fulham'])->id,
+            'home_score' => 0,
+            'away_score' => 0,
+            'status' => 'finished',
+            'kickoff_at' => now()->subDays(6),
+        ]);
+
+        $this->get(route('predictions.show', $upcoming))
+            ->assertOk()
+            ->assertSee('Last match played')
+            ->assertSee('Everton')
+            ->assertSee('1–3')
+            ->assertSee('Fulham')
+            ->assertSee('0–0');
+    }
+
     public function test_a_fixture_without_predictions_has_an_honest_pending_state(): void
     {
         $this->seed();

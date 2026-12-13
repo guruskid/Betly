@@ -334,6 +334,38 @@
                             <p class="py-5 text-center text-[9px] text-slate-500">No previous meetings in the dataset.</p>
                         @endforelse
                     </div>
+
+                    {{-- Each club's last completed match before this one. --}}
+                    <div class="mt-3 border-t border-[#e8ece7] pt-2.5">
+                        <p class="text-[8px] font-bold uppercase tracking-[0.1em] text-slate-500">Last match played</p>
+                        <div class="mt-1.5 space-y-2">
+                            @foreach ([['side' => 'Home', 'team' => $fixture->homeTeam, 'match' => $previousMatches['home'] ?? null], ['side' => 'Away', 'team' => $fixture->awayTeam, 'match' => $previousMatches['away'] ?? null]] as $row)
+                                @php
+                                    $previous = $row['match'];
+                                    $result = $previous?->resultFor($row['team']->id);
+                                @endphp
+                                <div class="flex items-center gap-2">
+                                    <x-team-crest :team="$row['team']" size="xs" />
+                                    @if ($previous)
+                                        <div class="min-w-0 flex-1">
+                                            <p class="truncate text-[9px] font-semibold text-slate-300">
+                                                {{ $previous->homeTeam->short_name ?: $previous->homeTeam->name }}
+                                                <span class="font-normal text-slate-500">vs</span>
+                                                {{ $previous->awayTeam->short_name ?: $previous->awayTeam->name }}
+                                            </p>
+                                            <p class="text-[8px] text-slate-500">{{ $previous->kickoff_at->format('d M Y') }} · {{ $row['side'] }} team</p>
+                                        </div>
+                                        <div class="flex shrink-0 items-center gap-1.5">
+                                            <span class="rounded bg-[#f5f7f4] px-1.5 py-0.5 text-[9px] font-bold tabular text-slate-200">{{ $previous->home_score }}–{{ $previous->away_score }}</span>
+                                            <span class="grid h-5 w-5 place-items-center rounded text-[8px] font-bold {{ $result === 'W' ? 'bg-[#e6f1e9] text-[#1d7047]' : ($result === 'D' ? 'bg-[#f6efdf] text-amber-300' : 'bg-[#f8e7e7] text-rose-300') }}">{{ $result }}</span>
+                                        </div>
+                                    @else
+                                        <p class="text-[9px] text-slate-500">No completed match in the dataset</p>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
                 </div>
 
                 @if ($homeStats || $awayStats)

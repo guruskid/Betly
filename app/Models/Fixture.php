@@ -204,6 +204,41 @@ class Fixture extends Model
             ->get();
     }
 
+    /**
+     * The last finished match either club played before this fixture.
+     */
+    public function previousMatchFor(int $teamId): ?self
+    {
+        return static::query()
+            ->whereKeyNot($this->id)
+            ->where('status', FixtureStatus::Finished->value)
+            ->whereNotNull('home_score')
+            ->whereNotNull('away_score')
+            ->where('kickoff_at', '<', $this->kickoff_at)
+            ->where(fn (Builder $query) => $query
+                ->where('home_team_id', $teamId)
+                ->orWhere('away_team_id', $teamId))
+            ->with(['homeTeam', 'awayTeam'])
+            ->latest('kickoff_at')
+            ->first();
+    }
+
+    /**
+     * W/D/L from one team's point of view.
+     */
+    public function resultFor(int $teamId): ?string
+    {
+        if ($this->home_score === null || $this->away_score === null) {
+            return null;
+        }
+
+        $home = $this->home_team_id === $teamId;
+        $scored = $home ? (int) $this->home_score : (int) $this->away_score;
+        $conceded = $home ? (int) $this->away_score : (int) $this->home_score;
+
+        return $scored > $conceded ? 'W' : ($scored === $conceded ? 'D' : 'L');
+    }
+
     public function fixtureLabel(): string
     {
         return "{$this->homeTeam->name} vs {$this->awayTeam->name}";

@@ -138,6 +138,12 @@ class MobileDataService
                         || TeamNameMatcher::matches($meeting->homeTeam->name, $fixture->homeTeam->name),
                 ])->all()
                 : [],
+            'previous_matches' => $withHeadToHead
+                ? [
+                    'home' => $this->previousMatchPayload($fixture->previousMatchFor($fixture->home_team_id), $fixture->home_team_id),
+                    'away' => $this->previousMatchPayload($fixture->previousMatchFor($fixture->away_team_id), $fixture->away_team_id),
+                ]
+                : null,
             'predictions' => $fixture->predictions
                 ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active === true
                     && $this->canAccessMarket($prediction, $user))
@@ -148,6 +154,25 @@ class MobileDataService
                     ['is_best' => $best !== null && $prediction->id === $best->id],
                 ))
                 ->all(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function previousMatchPayload(?Fixture $match, int $teamId): ?array
+    {
+        if (! $match) {
+            return null;
+        }
+
+        return [
+            'kickoff_at' => $match->kickoff_at?->toIso8601String(),
+            'home_team' => $match->homeTeam?->short_name ?: $match->homeTeam?->name,
+            'away_team' => $match->awayTeam?->short_name ?: $match->awayTeam?->name,
+            'home_score' => $match->home_score,
+            'away_score' => $match->away_score,
+            'result' => $match->resultFor($teamId),
         ];
     }
 

@@ -296,6 +296,47 @@ class Team {
 }
 
 @immutable
+class PreviousMatch {
+  const PreviousMatch({
+    required this.kickoff,
+    required this.homeTeam,
+    required this.awayTeam,
+    required this.homeScore,
+    required this.awayScore,
+    this.result,
+  });
+
+  factory PreviousMatch.fromJson(Map<String, dynamic> json) {
+    return PreviousMatch(
+      kickoff:
+          _date(json['kickoff_at']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+      homeTeam: _text(json['home_team'], fallback: 'Home'),
+      awayTeam: _text(json['away_team'], fallback: 'Away'),
+      homeScore: _integer(json['home_score']) ?? 0,
+      awayScore: _integer(json['away_score']) ?? 0,
+      result: json['result'] == null ? null : _text(json['result']),
+    );
+  }
+
+  final DateTime kickoff;
+  final String homeTeam;
+  final String awayTeam;
+  final int homeScore;
+  final int awayScore;
+
+  /// W/D/L from the club's own point of view.
+  final String? result;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'kickoff_at': kickoff.toIso8601String(),
+    'home_team': homeTeam,
+    'away_team': awayTeam,
+    'home_score': homeScore,
+    'away_score': awayScore,
+    'result': result,
+  };
+}
+
 class HeadToHeadMatch {
   const HeadToHeadMatch({
     required this.id,
@@ -357,6 +398,8 @@ class Fixture {
     this.htAwayScore,
     this.minute,
     this.headToHead = const <HeadToHeadMatch>[],
+    this.previousHome,
+    this.previousAway,
   });
 
   final String id;
@@ -373,6 +416,10 @@ class Fixture {
   final int? htAwayScore;
   final int? minute;
   final List<HeadToHeadMatch> headToHead;
+
+  /// Each club's last completed match before this one.
+  final PreviousMatch? previousHome;
+  final PreviousMatch? previousAway;
 
   factory Fixture.fromJson(Map<String, dynamic> json) {
     final homeTeam = _jsonMap(
@@ -408,6 +455,8 @@ class Fixture {
                   : const <Object?>[])
               .map((value) => HeadToHeadMatch.fromJson(_jsonMap(value)))
               .toList(),
+      previousHome: _previousMatch(json['previous_matches'], 'home'),
+      previousAway: _previousMatch(json['previous_matches'], 'away'),
     );
   }
 
@@ -426,6 +475,10 @@ class Fixture {
     'ht_away_score': htAwayScore,
     'minute': minute,
     'head_to_head': headToHead.map((item) => item.toJson()).toList(),
+    'previous_matches': <String, dynamic>{
+      'home': previousHome?.toJson(),
+      'away': previousAway?.toJson(),
+    },
   };
 
   bool get hasScore => homeScore != null && awayScore != null;
@@ -1680,4 +1733,11 @@ class KeystoneBoard {
     },
     'disclaimer': disclaimer,
   };
+}
+
+PreviousMatch? _previousMatch(Object? value, String side) {
+  final map = _jsonMap(value);
+  final entry = _jsonMap(map[side]);
+
+  return entry.isEmpty ? null : PreviousMatch.fromJson(entry);
 }

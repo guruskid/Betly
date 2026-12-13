@@ -232,6 +232,12 @@ class PredictionController extends Controller
 
         $headToHead = $fixture->headToHeadMatches(5);
 
+        // Each club's most recent completed match, shown under the head-to-head.
+        $previousMatches = [
+            'home' => $fixture->previousMatchFor($fixture->home_team_id),
+            'away' => $fixture->previousMatchFor($fixture->away_team_id),
+        ];
+
         $standings = LeagueStanding::query()
             ->where('league_id', $fixture->league_id)
             ->whereIn('team_id', [$fixture->home_team_id, $fixture->away_team_id])
@@ -246,6 +252,7 @@ class PredictionController extends Controller
             'homeForm' => $homeForm,
             'awayForm' => $awayForm,
             'headToHead' => $headToHead,
+            'previousMatches' => $previousMatches,
             'standings' => $standings,
             'chartData' => $this->chartData($predictionsByMarket),
             'dataMode' => SystemSetting::get('football.data_mode', 'demo'),

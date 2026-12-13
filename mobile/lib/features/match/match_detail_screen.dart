@@ -993,8 +993,10 @@ class _HeadToHeadCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final meetings = view.fixture.headToHead;
+    final hasPrevious =
+        view.fixture.previousHome != null || view.fixture.previousAway != null;
 
-    if (meetings.isEmpty) {
+    if (meetings.isEmpty && !hasPrevious) {
       return AppCard(
         padding: const EdgeInsets.all(16),
         child: Text(
@@ -1028,109 +1030,210 @@ class _HeadToHeadCard extends StatelessWidget {
     }
 
     final total = meetings.length;
+    final previousRows = <(String, String, PreviousMatch?)>[
+      ('Home', view.fixture.homeTeam.shortName, view.fixture.previousHome),
+      ('Away', view.fixture.awayTeam.shortName, view.fixture.previousAway),
+    ];
+
+    Color resultColor(String? result) => switch (result) {
+      'W' => colors.brand,
+      'D' => colors.amber,
+      'L' => colors.rose,
+      _ => colors.muted,
+    };
 
     return AppCard(
       padding: const EdgeInsets.all(16),
       child: Column(
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              _H2HStat(
-                value: '$homeWins',
-                label: '${view.fixture.homeTeam.shortName} wins',
-                color: colors.brand,
-              ),
-              _H2HStat(
-                value: '$draws',
-                label: 'Draws',
-                color: colors.muted,
-                alignCenter: true,
-              ),
-              _H2HStat(
-                value: '$awayWins',
-                label: '${view.fixture.awayTeam.shortName} wins',
-                color: colors.sky,
-                alignEnd: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: SizedBox(
-              height: 6,
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    flex: (homeWins / total * 100).round(),
-                    child: ColoredBox(color: colors.brand),
-                  ),
-                  Expanded(
-                    flex: (draws / total * 100).round(),
-                    child: ColoredBox(color: colors.lineStrong),
-                  ),
-                  Expanded(
-                    flex: (awayWins / total * 100).round(),
-                    child: ColoredBox(color: colors.sky),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          for (final meeting in meetings.take(5)) ...<Widget>[
+          if (meetings.isNotEmpty) ...<Widget>[
             Row(
               children: <Widget>[
-                SizedBox(
-                  width: 48,
-                  child: Text(
-                    Fmt.shortDate(meeting.kickoff),
-                    style: TextStyle(
-                      fontFamily: AppTheme.monoFamily,
-                      fontSize: 8,
-                      color: colors.faint,
-                    ),
-                  ),
+                _H2HStat(
+                  value: '$homeWins',
+                  label: '${view.fixture.homeTeam.shortName} wins',
+                  color: colors.brand,
                 ),
-                Expanded(
-                  child: Text(
-                    '${meeting.homeTeam} vs ${meeting.awayTeam}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: AppTheme.bodyFamily,
-                      fontSize: 9.5,
-                      color: colors.muted,
-                    ),
-                  ),
+                _H2HStat(
+                  value: '$draws',
+                  label: 'Draws',
+                  color: colors.muted,
+                  alignCenter: true,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  '${meeting.homeScore}–${meeting.awayScore}',
-                  style: TextStyle(
-                    fontFamily: AppTheme.monoFamily,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    color: colors.inkSoft,
-                  ),
+                _H2HStat(
+                  value: '$awayWins',
+                  label: '${view.fixture.awayTeam.shortName} wins',
+                  color: colors.sky,
+                  alignEnd: true,
                 ),
               ],
             ),
-            if (meeting != meetings.take(5).last)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Divider(height: 1, color: colors.line),
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: SizedBox(
+                height: 6,
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      flex: (homeWins / total * 100).round(),
+                      child: ColoredBox(color: colors.brand),
+                    ),
+                    Expanded(
+                      flex: (draws / total * 100).round(),
+                      child: ColoredBox(color: colors.lineStrong),
+                    ),
+                    Expanded(
+                      flex: (awayWins / total * 100).round(),
+                      child: ColoredBox(color: colors.sky),
+                    ),
+                  ],
+                ),
               ),
-          ],
-          const SizedBox(height: 10),
-          Text(
-            'Across $total competitive meetings in the dataset.',
-            style: TextStyle(
-              fontFamily: AppTheme.bodyFamily,
-              fontSize: 10,
-              color: colors.faint,
             ),
-          ),
+            const SizedBox(height: 14),
+            for (final meeting in meetings.take(5)) ...<Widget>[
+              Row(
+                children: <Widget>[
+                  SizedBox(
+                    width: 48,
+                    child: Text(
+                      Fmt.shortDate(meeting.kickoff),
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFamily,
+                        fontSize: 8,
+                        color: colors.faint,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${meeting.homeTeam} vs ${meeting.awayTeam}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: AppTheme.bodyFamily,
+                        fontSize: 9.5,
+                        color: colors.muted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${meeting.homeScore}–${meeting.awayScore}',
+                    style: TextStyle(
+                      fontFamily: AppTheme.monoFamily,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: colors.inkSoft,
+                    ),
+                  ),
+                ],
+              ),
+              if (meeting != meetings.take(5).last)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Divider(height: 1, color: colors.line),
+                ),
+            ],
+            const SizedBox(height: 10),
+            Text(
+              'Across $total competitive meetings in the dataset.',
+              style: TextStyle(
+                fontFamily: AppTheme.bodyFamily,
+                fontSize: 10,
+                color: colors.faint,
+              ),
+            ),
+          ],
+          if (hasPrevious) ...<Widget>[
+            if (meetings.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 12),
+              Divider(height: 1, color: colors.line),
+            ],
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'LAST MATCH PLAYED',
+                style: TextStyle(
+                  fontFamily: AppTheme.monoFamily,
+                  fontSize: 8,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                  color: colors.muted,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final (side, team, match) in previousRows)
+              if (match != null) ...<Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            '${match.homeTeam} vs ${match.awayTeam}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: AppTheme.bodyFamily,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: colors.inkSoft,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            '${Fmt.shortDate(match.kickoff)} · $side club ($team)',
+                            style: TextStyle(
+                              fontFamily: AppTheme.bodyFamily,
+                              fontSize: 8.5,
+                              color: colors.faint,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${match.homeScore}–${match.awayScore}',
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFamily,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: colors.ink,
+                      ),
+                    ),
+                    if (match.result != null) ...<Widget>[
+                      const SizedBox(width: 6),
+                      Container(
+                        height: 18,
+                        width: 18,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: resultColor(match.result)
+                              .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          match.result!,
+                          style: TextStyle(
+                            fontFamily: AppTheme.bodyFamily,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                            color: resultColor(match.result),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
+          ],
         ],
       ),
     );

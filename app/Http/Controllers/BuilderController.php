@@ -11,6 +11,7 @@ use App\Models\PredictionMarket;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Bookmakers\BettingSlipService;
 use App\Services\Bookmakers\BookmakerManager;
+use App\Services\Bookmakers\MarketAvailability;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -104,16 +105,36 @@ class BuilderController extends Controller
             ->get()
             ->mapWithKeys(function (BookmakerIntegration $integration) use ($selectionCodes, $selections): array {
                 $supported = $this->bookmakers->supportedMarketCodes($integration);
+                $blockers = [];
+
+                foreach ($selections as $prediction) {
+                    $market = $prediction->market;
+
+                    if (! $market) {
+                        continue;
+                    }
+
+                    if (! in_array($market->code, $supported, true)) {
+                        $blockers[] = $market->name;
+
+                        continue;
+                    }
+
+                    // An unpriced line fails at the bookmaker even when it
+                    // carries the market, so check the exact line too.
+                    if ($prediction->fixture && MarketAvailability::supportsSelection(
+                        $prediction->fixture,
+                        $integration->slug,
+                        $market->code,
+                        $prediction->outcome_code,
+                    ) === false) {
+                        $blockers[] = $prediction->fixture->fixtureLabel().' — '.$market->name;
+                    }
+                }
 
                 return [$integration->slug => [
-                    'supported' => $selectionCodes === [] || array_diff($selectionCodes, $supported) === [],
-                    'missing' => $selections
-                        ->filter(fn (Prediction $prediction): bool => $prediction->market !== null
-                            && ! in_array($prediction->market->code, $supported, true))
-                        ->map(fn (Prediction $prediction): string => $prediction->market->name)
-                        ->unique()
-                        ->values()
-                        ->all(),
+                    'supported' => $selectionCodes === [] || $blockers === [],
+                    'missing' => array_values(array_unique($blockers)),
                 ]];
             })
             ->all();

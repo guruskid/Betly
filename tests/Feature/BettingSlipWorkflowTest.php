@@ -11,6 +11,7 @@ use App\Models\Fixture;
 use App\Models\Plan;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\Billing\SubscriptionService;
 use App\Services\Bookmakers\BettingSlipService;
@@ -134,7 +135,51 @@ class BettingSlipWorkflowTest extends TestCase
         $this->actingAs($user)->get(route('builder.index'))
             ->assertOk()
             ->assertSee('Not available for this slip')
-            ->assertSee('SportyBet has no Total Goals 0.5')
+            ->assertSee('Not available for this slip')
+            ->assertSee('Total Goals 0.5')
+            ->assertDontSee('Create SportyBet slip');
+    }
+
+    public function test_the_builder_routes_a_line_to_the_books_that_price_it(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Macará'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Aucas'])->id,
+            'kickoff_at' => now()->addHours(3),
+            // Bet9ja does not cover this fixture; BetKing and SportyBet do.
+            'external_payload' => ['odds_bookmakers' => [
+                'betking' => ['over_0_5' => 1.03],
+                'sportybet' => ['over_0_5' => 1.08],
+            ]],
+        ]);
+        $market = PredictionMarket::where('code', 'over_under_0_5')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'over_0_5',
+            'outcome_label' => 'Over 0.5 Goals',
+            'probability' => 90.4,
+            'confidence' => PredictionConfidence::High,
+            'is_recommended' => true,
+        ]);
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $this->actingAs($user)->post(route('builder.add', $prediction))->assertRedirect();
+
+        $this->actingAs($user)->get(route('builder.index'))
+            ->assertOk()
+            ->assertSee('Not available for this slip')
+            ->assertSee('Macará vs Aucas — Total Goals 0.5')
+            ->assertSee('Create BetKing slip')
+            // SportyBet has no 0.5 line and Bet9ja does not cover this match.
+            ->assertDontSee('Create Bet9ja slip')
             ->assertDontSee('Create SportyBet slip');
     }
 

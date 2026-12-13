@@ -7,6 +7,7 @@ use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
+use App\Services\Bookmakers\MarketAvailability;
 use App\Services\Football\TeamNameMatcher;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -171,7 +172,8 @@ class KeystoneService
         $side = str_contains(strtolower((string) $prediction->outcome_code), 'under') ? 'under' : 'over';
         $lineKey = $side.'_'.str_replace('.', '_', $line);
 
-        [$bookmakers, $checked] = $this->bookmakersFor($fixture, $lineKey);
+        $availability = $fixture ? MarketAvailability::bookmakersFor($fixture, $lineKey) : null;
+        [$bookmakers, $checked] = $availability ?? [[], 0];
         $listed = $bookmakers !== [];
         $required = (int) config('keystone.min_bookmakers', 2);
 
@@ -259,39 +261,6 @@ class KeystoneService
         $awayMatches = TeamNameMatcher::matches((string) $a['away_team'], (string) $b['away_team']);
 
         return $homeMatches && $awayMatches;
-    }
-
-    /**
-     * Which of the three bookmakers price this exact line.
-     *
-     * @return array{0: array<int, string>, 1: int} offering bookmakers and how
-     *                                              many were checked
-     */
-    private function bookmakersFor(?Fixture $fixture, string $lineKey): array
-    {
-        $payload = $fixture?->external_payload ?? [];
-        $map = data_get($payload, 'odds_bookmakers');
-
-        if (is_array($map) && $map !== []) {
-            $offering = [];
-
-            foreach ($map as $slug => $lines) {
-                if (is_array($lines) && is_numeric($lines[$lineKey] ?? null)) {
-                    $offering[] = (string) $slug;
-                }
-            }
-
-            return [$offering, count($map)];
-        }
-
-        // Older payloads only carry the Bet9ja snapshot.
-        $odds = data_get($payload, 'odds');
-
-        if (is_array($odds) && $odds !== []) {
-            return is_numeric($odds[$lineKey] ?? null) ? [['bet9ja'], 1] : [[], 1];
-        }
-
-        return [[], 0];
     }
 
     /**

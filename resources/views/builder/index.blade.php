@@ -198,7 +198,7 @@
                                         <p class="text-[9px] text-slate-500">{{ app(\App\Services\Bookmakers\BookmakerManager::class)->driver($bookmaker)->supportsDirectBooking($bookmaker) ? 'Real code, verified automatically' : 'Manual transfer list' }}</p>
                                     @else
                                         <p class="text-[10px] font-semibold text-white">Not available for this slip</p>
-                                        <p class="text-[9px] text-slate-500">{{ $bookmaker->name }} has no {{ implode(', ', $support['missing']) }}</p>
+                                        <p class="text-[9px] text-slate-500">{{ \Illuminate\Support\Str::limit(implode(' · ', $support['missing']), 70) }}</p>
                                     @endif
                                 </div>
                                 <i data-lucide="{{ $support['supported'] ? 'arrow-right' : 'lock' }}" class="h-3.5 w-3.5 text-slate-500 {{ $support['supported'] ? 'transition group-hover:translate-x-0.5 group-hover:text-electric-300' : '' }}"></i>

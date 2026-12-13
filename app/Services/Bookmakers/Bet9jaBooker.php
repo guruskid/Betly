@@ -369,7 +369,11 @@ class Bet9jaBooker
         );
 
         if (! $event) {
-            return 'Bet9ja does not currently list '.$label.' ('.$selection->outcome_label.').'.$window.' Nothing was created.';
+            $alternative = $this->otherBookmakersFor($selection);
+
+            return 'Bet9ja does not currently list '.$label.' ('.$selection->outcome_label.').'
+                .($alternative !== '' ? ' '.$alternative : '')
+                .$window.' Nothing was created.';
         }
 
         $odds = ($this->eventDetail((int) ($event['ID'] ?? 0)) ?? $event)['O'] ?? [];
@@ -383,16 +387,47 @@ class Bet9jaBooker
             $sibling = substr((string) $mapping['key'], 0, -2).'_O';
         }
 
+        $alternative = $this->otherBookmakersFor($selection);
+
         if ($sibling !== null && is_numeric($odds[$sibling] ?? null)) {
             $other = str_ends_with($sibling, '_U') ? 'Under' : 'Over';
 
             return 'Bet9ja is listing '.$label.' but is not offering '.$selection->outcome_label
                 .' right now — only the '.$other.' side is priced, which usually means the line is suspended or too short to publish. '
-                .'Pick another market for this match. Nothing was created.';
+                .$alternative.' Nothing was created.';
         }
 
         return 'Bet9ja is listing '.$label.' but has no '.$selection->outcome_label
-            .' market for it right now.'.$window.' Nothing was created.';
+            .' market for it right now.'.$alternative.$window.' Nothing was created.';
+    }
+
+    /**
+     * "BetKing does list it" — so the next attempt goes to the right book.
+     */
+    private function otherBookmakersFor(BettingSlipSelection $selection): string
+    {
+        $fixture = $selection->fixture;
+        $marketCode = $selection->prediction?->market?->code ?? self::MARKET_NAMES[$selection->market_name] ?? null;
+
+        if (! $fixture || $marketCode === null) {
+            return '';
+        }
+
+        $offering = MarketAvailability::bookmakersForSelection(
+            $fixture,
+            $marketCode,
+            $selection->prediction?->outcome_code,
+        );
+
+        $others = array_values(array_filter(
+            $offering ?? [],
+            fn (string $slug): bool => $slug !== 'bet9ja',
+        ));
+
+        return $others === []
+            ? ''
+            : MarketAvailability::alternatives($others).' — create this code with '
+                .implode(' or ', array_map(fn (string $slug): string => MarketAvailability::LABELS[$slug] ?? $slug, $others)).'.';
     }
 
     private function findLine(BettingSlipSelection $selection): ?array

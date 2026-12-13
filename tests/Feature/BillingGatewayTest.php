@@ -214,6 +214,25 @@ class BillingGatewayTest extends TestCase
         }
     }
 
+    public function test_placeholder_keys_do_not_make_a_gateway_look_configured(): void
+    {
+        $paystack = new PaystackService('REPLACE_PAYSTACK_SECRET_KEY', 'https://api.paystack.co');
+        $bachs = new BachsGateway('REPLACE_BACHS_SECRET_KEY', 'https://api.bachs.io');
+
+        $this->assertFalse($paystack->isConfigured());
+        $this->assertFalse($bachs->isConfigured());
+
+        $manager = new PaymentGatewayManager([$paystack, $bachs]);
+
+        $this->assertSame([], $manager->available());
+    }
+
+    public function test_a_real_key_still_makes_a_gateway_configured(): void
+    {
+        $this->assertTrue((new PaystackService('sk_live_abc123', 'https://api.paystack.co'))->isConfigured());
+        $this->assertTrue((new BachsGateway('sk_live_abc123', 'https://api.bachs.io'))->isConfigured());
+    }
+
     public function test_the_manager_fails_clearly_when_no_gateway_is_configured(): void
     {
         $manager = new PaymentGatewayManager([new FakePaymentGateway('disabled', false)]);

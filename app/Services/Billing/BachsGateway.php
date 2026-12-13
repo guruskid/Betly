@@ -25,7 +25,7 @@ class BachsGateway implements PaymentGateway, SubscriptionCancellationGateway
 
     public function isConfigured(): bool
     {
-        return filled($this->secretKey);
+        return GatewayCredentials::usable($this->secretKey);
     }
 
     public function initialize(

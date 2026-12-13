@@ -84,9 +84,6 @@
                     <button type="submit" class="btn-secondary btn-sm">Update password</button>
                 </div>
             </form>
-
-            @include('dashboard.partials.two-factor', ['user' => $user])
-            @include('dashboard.partials.responsible-gambling', ['user' => $user])
         </div>
 
         <aside class="space-y-4">

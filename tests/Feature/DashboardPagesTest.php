@@ -67,4 +67,19 @@ class DashboardPagesTest extends TestCase
             ->assertSee($fixture->homeTeam->name)
             ->assertSee('Remove');
     }
+
+    public function test_profile_settings_page_shows_each_account_section_once(): void
+    {
+        $this->seed();
+        $user = User::factory()->create(['email_verified_at' => now()]);
+
+        $response = $this->actingAs($user)->get(route('profile.edit'));
+
+        $response->assertOk();
+
+        $html = $response->getContent();
+
+        $this->assertSame(1, substr_count($html, 'Responsible play</h2>'));
+        $this->assertSame(1, substr_count($html, 'Two-factor authentication</h2>'));
+    }
 }

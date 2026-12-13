@@ -60,7 +60,6 @@ class SportyBetBooker
         ]],
         'draw_no_bet' => ['market' => '11', 'line' => null, 'outcomes' => ['home_dnb' => '4', 'away_dnb' => '5']],
         'btts' => ['market' => '29', 'line' => null, 'outcomes' => ['yes' => '74', 'no' => '76']],
-        'over_under_0_5' => ['market' => '18', 'line' => 0.5, 'outcomes' => ['over_0_5' => '12', 'under_0_5' => '13']],
         'over_under_1_5' => ['market' => '18', 'line' => 1.5, 'outcomes' => ['over_1_5' => '12', 'under_1_5' => '13']],
         'over_under_2_5' => ['market' => '18', 'line' => 2.5, 'outcomes' => ['over_2_5' => '12', 'under_2_5' => '13']],
         'over_under_3_5' => ['market' => '18', 'line' => 3.5, 'outcomes' => ['over_3_5' => '12', 'under_3_5' => '13']],
@@ -76,7 +75,6 @@ class SportyBetBooker
         'Double Chance' => 'double_chance',
         'Draw No Bet' => 'draw_no_bet',
         'Both Teams To Score' => 'btts',
-        'Total Goals 0.5' => 'over_under_0_5',
         'Total Goals 1.5' => 'over_under_1_5',
         'Total Goals 2.5' => 'over_under_2_5',
         'Total Goals 3.5' => 'over_under_3_5',
@@ -90,12 +88,22 @@ class SportyBetBooker
             return BookingResult::failed('This slip has no selections.');
         }
 
-        $unsupported = $slip->selections->first(
-            fn (BettingSlipSelection $selection): bool => ! isset(self::MARKETS[$this->marketCode($selection) ?? '']),
+        $unsupported = $slip->selections->reject(
+            fn (BettingSlipSelection $selection): bool => isset(self::MARKETS[$this->marketCode($selection) ?? '']),
         );
 
-        if ($unsupported) {
-            return BookingResult::failed('SportyBet codes are only generated for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the 0.5/1.5/2.5/3.5 goal lines. This slip includes another market.');
+        if ($unsupported->isNotEmpty()) {
+            $markets = $unsupported
+                ->map(fn (BettingSlipSelection $selection): string => $selection->market_name)
+                ->unique()
+                ->values();
+
+            return BookingResult::failed(
+                'SportyBet does not list '.$this->listWords($markets->all()).' — its coupons have no market there. '
+                .'Create this slip with Bet9ja instead, or remove '.($markets->count() === 1 ? 'that market' : 'those markets').'. Nothing was created.',
+                [],
+                ['unsupported_markets' => $markets->all()],
+            );
         }
 
         try {
@@ -190,6 +198,16 @@ class SportyBetBooker
         }
     }
 
+    /**
+     * Market codes this bookmaker can actually book.
+     *
+     * @return array<int, string>
+     */
+    public function supportedMarketCodes(): array
+    {
+        return array_keys(self::MARKETS);
+    }
+
     public function supports(BettingSlip $slip): bool
     {
         $slip->loadMissing('selections.prediction.market');
@@ -206,6 +224,22 @@ class SportyBetBooker
     public function warm(int $hours): int
     {
         return count($this->events(max(1, $hours)));
+    }
+
+    /**
+     * @param  array<int, string>  $items
+     */
+    private function listWords(array $items): string
+    {
+        $items = array_values(array_unique($items));
+
+        if (count($items) <= 1) {
+            return $items[0] ?? 'that market';
+        }
+
+        $last = array_pop($items);
+
+        return implode(', ', $items).' and '.$last;
     }
 
     private function marketCode(BettingSlipSelection $selection): ?string

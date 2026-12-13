@@ -23,6 +23,22 @@ class BookmakerManager
         ];
     }
 
+    /**
+     * Market codes a bookmaker can book, so the builder can warn before a
+     * slip is created instead of failing at the bookmaker.
+     *
+     * @return array<int, string>
+     */
+    public function supportedMarketCodes(BookmakerIntegration|string $bookmaker): array
+    {
+        return match ($bookmaker instanceof BookmakerIntegration ? $bookmaker->driver : $bookmaker) {
+            'sportybet' => app(SportyBetBooker::class)->supportedMarketCodes(),
+            'bet9ja' => app(Bet9jaBooker::class)->supportedMarketCodes(),
+            'betking' => app(BetKingBooker::class)->supportedMarketCodes(),
+            default => [],
+        };
+    }
+
     public function driver(BookmakerIntegration|string $bookmaker): BookmakerDriver
     {
         $slug = $bookmaker instanceof BookmakerIntegration ? $bookmaker->driver : $bookmaker;

@@ -183,17 +183,25 @@
 
                     <div class="mt-3 grid gap-2">
                         @foreach ($bookmakers as $bookmaker)
-                            <button type="submit" name="bookmaker" value="{{ $bookmaker->slug }}" class="group flex items-center gap-3 rounded-xl border p-3 text-left transition {{ ($preferredBookmaker ?? '') === $bookmaker->slug ? 'border-electric-400/40 bg-electric-400/[0.08]' : 'border-white/10 bg-white/[0.02] hover:border-electric-400/30 hover:bg-electric-400/[0.04]' }}">
+                            @php
+                                $support = $bookmakerSupport[$bookmaker->slug] ?? ['supported' => true, 'missing' => []];
+                            @endphp
+                            <button type="submit" name="bookmaker" value="{{ $bookmaker->slug }}" @disabled(! $support['supported']) class="group flex items-center gap-3 rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-55 {{ ($preferredBookmaker ?? '') === $bookmaker->slug && $support['supported'] ? 'border-electric-400/40 bg-electric-400/[0.08]' : 'border-white/10 bg-white/[0.02]' }} {{ $support['supported'] ? 'hover:border-electric-400/30 hover:bg-electric-400/[0.04]' : '' }}">
                                 @if ($bookmaker->logo_url)
                                     <img src="{{ $bookmaker->logo_url }}" alt="{{ $bookmaker->name }}" class="h-6 w-auto">
                                 @else
                                     <span class="text-xs font-semibold text-white">{{ $bookmaker->name }}</span>
                                 @endif
                                 <div class="ml-auto text-right">
-                                    <p class="text-[10px] font-semibold text-white">Create {{ $bookmaker->name }} slip</p>
-                                    <p class="text-[9px] text-slate-500">{{ app(\App\Services\Bookmakers\BookmakerManager::class)->driver($bookmaker)->supportsDirectBooking($bookmaker) ? 'Real code, verified automatically' : 'Manual transfer list' }}</p>
+                                    @if ($support['supported'])
+                                        <p class="text-[10px] font-semibold text-white">Create {{ $bookmaker->name }} slip</p>
+                                        <p class="text-[9px] text-slate-500">{{ app(\App\Services\Bookmakers\BookmakerManager::class)->driver($bookmaker)->supportsDirectBooking($bookmaker) ? 'Real code, verified automatically' : 'Manual transfer list' }}</p>
+                                    @else
+                                        <p class="text-[10px] font-semibold text-white">Not available for this slip</p>
+                                        <p class="text-[9px] text-slate-500">{{ $bookmaker->name }} has no {{ implode(', ', $support['missing']) }}</p>
+                                    @endif
                                 </div>
-                                <i data-lucide="arrow-right" class="h-3.5 w-3.5 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-electric-300"></i>
+                                <i data-lucide="{{ $support['supported'] ? 'arrow-right' : 'lock' }}" class="h-3.5 w-3.5 text-slate-500 {{ $support['supported'] ? 'transition group-hover:translate-x-0.5 group-hover:text-electric-300' : '' }}"></i>
                             </button>
                         @endforeach
                     </div>

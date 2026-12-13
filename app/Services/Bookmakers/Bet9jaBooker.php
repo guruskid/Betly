@@ -282,6 +282,16 @@ class Bet9jaBooker
         ];
     }
 
+    /**
+     * Market codes this bookmaker can actually book.
+     *
+     * @return array<int, string>
+     */
+    public function supportedMarketCodes(): array
+    {
+        return array_keys(self::MARKETS);
+    }
+
     public function supports(BettingSlip $slip): bool
     {
         $slip->loadMissing('selections.prediction.market');

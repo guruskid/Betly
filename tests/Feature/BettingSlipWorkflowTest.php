@@ -107,6 +107,37 @@ class BettingSlipWorkflowTest extends TestCase
         $this->assertSame(0, BettingSlip::count());
     }
 
+    public function test_the_builder_marks_sportybet_unavailable_for_the_half_goal_line(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'over_under_0_5')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'over_0_5',
+            'outcome_label' => 'Over 0.5 Goals',
+            'probability' => 95.0,
+            'confidence' => PredictionConfidence::High,
+            'is_recommended' => true,
+        ]);
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $this->actingAs($user)->post(route('builder.add', $prediction))->assertRedirect();
+
+        $this->actingAs($user)->get(route('builder.index'))
+            ->assertOk()
+            ->assertSee('Not available for this slip')
+            ->assertSee('SportyBet has no Total Goals 0.5')
+            ->assertDontSee('Create SportyBet slip');
+    }
+
     public function test_a_guest_can_build_a_slip_and_receives_an_honest_manual_fallback(): void
     {
         $this->seed();

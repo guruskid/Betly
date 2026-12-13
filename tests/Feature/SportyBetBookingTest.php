@@ -51,6 +51,44 @@ class SportyBetBookingTest extends TestCase
         $this->assertNull($slip->fresh()->code);
     }
 
+    public function test_the_half_goal_line_is_refused_locally_without_calling_sportybet(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'over_under_0_5',
+            outcomeCode: 'over_0_5',
+            outcomeLabel: 'Over 0.5 Goals',
+        );
+
+        Http::fake();
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertStringContainsString('Total Goals 0.5', $result->message);
+        $this->assertStringContainsString('Bet9ja', $result->message);
+        $this->assertNull($slip->fresh()->code);
+
+        // SportyBet has no 0.5 line, so the dead coupon is never posted.
+        Http::assertNothingSent();
+    }
+
+    public function test_a_slip_mixing_supported_and_unsupported_markets_names_the_culprit(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'over_under_0_5',
+            outcomeCode: 'over_0_5',
+            outcomeLabel: 'Over 0.5 Goals',
+        );
+
+        Http::fake();
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertStringContainsString('Total Goals 0.5', $result->message);
+        $this->assertStringNotContainsString('Match Result', $result->message);
+    }
+
     public function test_code_is_discarded_when_verification_fails(): void
     {
         [$slip] = $this->slipWithSelection();
@@ -93,7 +131,7 @@ class SportyBetBookingTest extends TestCase
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'factsCenter/event'));
     }
 
-    public function test_over_zero_point_five_goal_line_is_booked(): void
+    public function test_the_half_goal_line_is_never_sent_to_sportybet(): void
     {
         [$slip] = $this->slipWithSelection(
             marketCode: 'over_under_0_5',
@@ -101,23 +139,17 @@ class SportyBetBookingTest extends TestCase
             outcomeLabel: 'Over 0.5 Goals',
         );
 
-        $this->fakeSportyBet([], marketId: '18', outcomeId: '12');
+        Http::fake();
 
         $result = app(BettingSlipService::class)->generateCode($slip);
 
-        $this->assertTrue($result->isConfirmed());
+        $this->assertFalse($result->isConfirmed());
+        $this->assertStringContainsString('Total Goals 0.5', $result->message);
+        $this->assertNull($slip->fresh()->code);
 
-        Http::assertSent(function (Request $request): bool {
-            if (! str_ends_with($request->url(), '/orders/share')) {
-                return false;
-            }
-
-            $leg = $request->data()['selections'][0] ?? [];
-
-            return ($leg['marketId'] ?? null) === '18'
-                && ($leg['specifier'] ?? null) === 'total=0.5'
-                && ($leg['outcomeId'] ?? null) === '12';
-        });
+        // SportyBet returns "no market there" for the 0.5 line, so it is
+        // refused locally instead of burning a coupon request.
+        Http::assertNothingSent();
     }
 
     public function test_shortened_bookmaker_names_still_match_the_fixture(): void
@@ -174,7 +206,8 @@ class SportyBetBookingTest extends TestCase
 
         $this->assertFalse($result->isConfirmed());
         $this->assertNull($slip->fresh()->code);
-        $this->assertStringContainsString('This slip includes another market', $result->message);
+        $this->assertStringContainsString('Half-time Result', $result->message);
+        $this->assertStringContainsString('Bet9ja', $result->message);
 
         Http::assertNothingSent();
     }

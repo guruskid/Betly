@@ -10,6 +10,7 @@ use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Bookmakers\BettingSlipService;
+use App\Services\Bookmakers\BookmakerManager;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -23,7 +24,10 @@ class BuilderController extends Controller
 {
     private const SESSION_KEY = 'builder.selections';
 
-    public function __construct(private readonly PlanAccessService $access) {}
+    public function __construct(
+        private readonly PlanAccessService $access,
+        private readonly BookmakerManager $bookmakers,
+    ) {}
 
     public function index(Request $request): View
     {
@@ -85,8 +89,38 @@ class BuilderController extends Controller
             ->take(18)
             ->values();
 
+        // Flag bookmakers that cannot book this slip before it is created, so
+        // the failure never happens at the bookmaker. SportyBet, for example,
+        // has no 0.5 goal line.
+        $selectionCodes = $selections
+            ->map(fn (Prediction $prediction): ?string => $prediction->market?->code)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $bookmakerSupport = BookmakerIntegration::where('is_enabled', true)
+            ->orderBy('name')
+            ->get()
+            ->mapWithKeys(function (BookmakerIntegration $integration) use ($selectionCodes, $selections): array {
+                $supported = $this->bookmakers->supportedMarketCodes($integration);
+
+                return [$integration->slug => [
+                    'supported' => $selectionCodes === [] || array_diff($selectionCodes, $supported) === [],
+                    'missing' => $selections
+                        ->filter(fn (Prediction $prediction): bool => $prediction->market !== null
+                            && ! in_array($prediction->market->code, $supported, true))
+                        ->map(fn (Prediction $prediction): string => $prediction->market->name)
+                        ->unique()
+                        ->values()
+                        ->all(),
+                ]];
+            })
+            ->all();
+
         return view('builder.index', [
             'selections' => $selections,
+            'bookmakerSupport' => $bookmakerSupport,
             'available' => $available,
             'bookmakers' => BookmakerIntegration::where('is_enabled', true)->get(),
             'leagues' => League::filterOptions(fn (Builder $query) => $query->openForPredictions()->real()),

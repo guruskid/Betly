@@ -1,75 +1,126 @@
 {{--
     Keystone board: the goal markets the model trusts most, screened for a 0-0.
-    The combined figure is the product of the legs, printed honestly.
+
+    A light plaque with a brand rail, not a second dark band, so it sits between
+    the page header and the fixture table without competing with the header.
+    Locked visitors see the ticket sizes and the published record, never a pick
+    or a combined figure.
+
+    Note: public/assets/app.css is prebuilt, so only utility classes already in
+    that file may be used here.
 --}}
 @php
     $keystoneTickets = collect($keystone['tickets'] ?? [])
-        ->filter(fn ($ticket) => ! empty($ticket['legs']));
+        ->filter(fn ($ticket) => ! empty($ticket['legs']))
+        ->values();
     $keystoneRecord = $keystone['record'] ?? [];
     $keystoneLocked = $keystoneTickets->contains(fn ($ticket) => $ticket['locked'] ?? false);
+    $keystoneTop = $keystoneTickets->firstWhere('key', 'keystone');
+    $keystoneTopProbability = $keystoneTop['combined_probability'] ?? null;
 @endphp
 
 @if ($keystoneTickets->isNotEmpty())
-    <section class="surface mt-3 overflow-hidden" aria-labelledby="keystone-heading">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8ece7] bg-[#fafcf9] px-4 py-2.5">
-            <div class="flex items-center gap-2">
-                <span class="grid h-5 w-5 place-items-center rounded-md bg-[#1f7a4d] text-white">
-                    <i data-lucide="diamond" class="h-3 w-3"></i>
-                </span>
-                <h2 id="keystone-heading" class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-200">Keystone</h2>
-                <span class="hidden text-[9px] text-slate-500 sm:inline">The goal calls the model trusts most, screened for a 0–0.</span>
-            </div>
-            @if (! empty($keystoneRecord['hit_rate']))
-                <p class="font-mono text-[9px] uppercase tracking-[0.08em] text-slate-500">
-                    {{ $keystoneRecord['hit_rate'] }}% · {{ number_format($keystoneRecord['settled']) }} settled
-                </p>
-            @endif
-        </div>
+    <section class="surface mt-3" aria-labelledby="keystone-heading">
+        <div class="flex">
+            <div class="w-1 shrink-0 bg-[#1f7a4d]"></div>
 
-        <div class="grid gap-2 p-3 sm:grid-cols-3">
-            @foreach ($keystoneTickets as $ticket)
-                <div class="rounded-xl border border-[#e8ece7] bg-white p-3">
-                    <div class="flex items-baseline justify-between gap-2">
-                        <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-slate-500">{{ $ticket['label'] }}</p>
-                        @if ($ticket['combined_probability'] !== null)
-                            <p class="text-[17px] font-bold tabular text-[#1d7047]">{{ number_format((float) $ticket['combined_probability'], 1) }}%</p>
-                        @else
-                            <span class="inline-flex items-center gap-1 rounded-md border border-[#d9ded7] bg-[#f7f7f2] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047]">
-                                <i data-lucide="lock" class="h-2.5 w-2.5"></i> Pro
-                            </span>
-                        @endif
+            <div class="min-w-0 flex-1 px-4 py-3 sm:px-5">
+                <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                    <div class="flex min-w-0 items-center gap-3">
+                        <span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#eaf3ec] text-[#1d7047] ring-1 ring-inset ring-[#cfe0d4]">
+                            <i data-lucide="sparkles" class="h-3.5 w-3.5"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-baseline gap-2">
+                                <h2 id="keystone-heading" class="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-200">Keystone</h2>
+                                <span class="text-[9px] font-semibold uppercase tracking-[0.1em] {{ $keystoneLocked ? 'text-[#8a6b2a]' : 'text-[#1d7047]' }}">
+                                    {{ $keystoneLocked ? 'Pro board' : 'Today’s strongest calls' }}
+                                </span>
+                            </div>
+                            <p class="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+                                The goal calls the model trusts most, screened for a 0–0.
+                                A single pick lands near
+                                <span class="font-semibold text-slate-300">{{ $keystoneTopProbability !== null ? number_format((float) $keystoneTopProbability, 0) : '95' }}%</span>;
+                                each extra leg multiplies the risk down.
+                            </p>
+                        </div>
                     </div>
-                    <p class="mt-1 text-[9px] text-slate-500">{{ $ticket['size'] }} {{ \Illuminate\Support\Str::plural('leg', $ticket['size']) }} · combined chance</p>
 
-                    @if (! ($ticket['locked'] ?? false))
-                        <ul class="mt-2 space-y-1.5">
-                            @foreach ($ticket['legs'] as $leg)
-                                <li class="flex items-start justify-between gap-2">
-                                    <div class="min-w-0">
-                                        <p class="truncate text-[10.5px] font-semibold text-slate-200">{{ $leg['fixture_label'] }}</p>
-                                        <p class="truncate text-[8.5px] text-slate-500">
-                                            {{ $leg['market_name'] }} · {{ $leg['outcome_label'] }}
-                                            @if ($leg['bookmaker_listed'])
-                                                <span class="text-[#1d7047]">· priced</span>
-                                            @endif
-                                        </p>
-                                    </div>
-                                    <span class="shrink-0 text-[10px] font-bold tabular text-[#1d7047]">{{ number_format((float) $leg['probability'], 1) }}%</span>
-                                </li>
-                            @endforeach
-                        </ul>
-                    @else
-                        <p class="mt-2 text-[10px] leading-relaxed text-slate-500">Goal markets are part of Pro. Unlock the picks and their combined chance.</p>
+                    @if (! empty($keystoneRecord['hit_rate']))
+                        <div class="flex shrink-0 items-center gap-4">
+                            <div>
+                                <p class="font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-slate-500">Settled hit rate</p>
+                                <p class="mt-1 text-[15px] font-bold leading-none tabular text-[#1d7047]">{{ number_format((float) $keystoneRecord['hit_rate'], 1) }}%</p>
+                            </div>
+                            <span class="h-7 w-px bg-[#e2e6e0]"></span>
+                            <div>
+                                <p class="font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-slate-500">Settled</p>
+                                <p class="mt-1 text-[15px] font-bold leading-none tabular text-slate-200">{{ number_format((int) $keystoneRecord['settled']) }}</p>
+                            </div>
+                        </div>
                     @endif
                 </div>
-            @endforeach
-        </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[#e8ece7] px-4 py-2">
-            <p class="text-[9px] text-slate-500">{{ $keystone['disclaimer'] ?? 'Probabilities, not guarantees.' }}</p>
-            @if ($keystoneLocked)
-                <a href="{{ route('pricing') }}" class="text-[10px] font-semibold text-[#1d7047] hover:underline">Unlock Keystone with Pro</a>
-            @endif
+                <div class="mt-3 grid gap-2 sm:grid-cols-3">
+                    @foreach ($keystoneTickets as $ticket)
+                        <div @class([
+                            'rounded-lg border px-3 py-2',
+                            'border-[#cfe0d4] bg-[#f5faf6]' => $ticket['combined_probability'] !== null,
+                            'border-[#e8ece7] bg-[#fafcf9]' => $ticket['combined_probability'] === null,
+                        ])>
+                            <p class="font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-slate-500">{{ $ticket['label'] }}</p>
+                            @if ($ticket['combined_probability'] !== null)
+                                <div class="mt-1 flex items-baseline gap-1">
+                                    <span class="text-[21px] font-bold leading-none tabular text-[#1d7047]">{{ number_format((float) $ticket['combined_probability'], 1) }}</span>
+                                    <span class="text-[10px] font-semibold text-[#1d7047]">%</span>
+                                    <span class="ml-auto font-mono text-[8px] uppercase tracking-[0.08em] text-slate-500">combined chance</span>
+                                </div>
+                            @else
+                                <div class="mt-1 flex items-center justify-between gap-2">
+                                    <span class="inline-flex items-center gap-1 rounded-[5px] border border-[#d9ded7] bg-[#f7f7f2] px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[#8a6b2a]">
+                                        <i data-lucide="lock" class="h-2.5 w-2.5"></i> Pro
+                                    </span>
+                                    <span class="font-mono text-[8px] uppercase tracking-[0.08em] text-slate-500">{{ $ticket['size'] }} {{ \Illuminate\Support\Str::plural('leg', $ticket['size']) }}</span>
+                                </div>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+
+                @if (! $keystoneLocked && ! empty($keystone['picks']))
+                    <ul class="mt-3 grid gap-x-4 gap-y-1 border-t border-[#e8ece7] pt-2 sm:grid-cols-2">
+                        @foreach (array_slice($keystone['picks'], 0, 6) as $leg)
+                            <li class="flex items-baseline justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="truncate text-[11px] font-semibold text-slate-200">{{ $leg['fixture_label'] }}</p>
+                                    <p class="truncate font-mono text-[8px] uppercase tracking-[0.06em] text-slate-500">
+                                        {{ $leg['market_name'] }} · {{ $leg['outcome_label'] }}
+                                        @if ($leg['bookmaker_listed'])
+                                            · <span class="text-[#1d7047]">priced</span>
+                                        @endif
+                                    </p>
+                                </div>
+                                <span class="shrink-0 text-[12px] font-bold tabular text-[#1d7047]">{{ number_format((float) $leg['probability'], 1) }}%</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#e8ece7] pt-2">
+                    <p class="text-[9px] text-slate-500">{{ $keystone['disclaimer'] ?? 'Probabilities, not guarantees.' }}</p>
+                    @if ($keystoneLocked)
+                        <a href="{{ route('pricing') }}" class="btn-primary btn-sm">
+                            Unlock Keystone with Pro
+                            <i data-lucide="arrow-right" class="h-3 w-3"></i>
+                        </a>
+                    @else
+                        <a href="{{ route('predictions.index', ['market' => 'over_under_0_5']) }}" class="btn-secondary btn-sm">
+                            See the goal board
+                            <i data-lucide="arrow-right" class="h-3 w-3"></i>
+                        </a>
+                    @endif
+                </div>
+            </div>
         </div>
     </section>
 @endif

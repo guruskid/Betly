@@ -31,6 +31,13 @@ class PageController extends Controller
         ]);
     }
 
+    public function terms(): View
+    {
+        return view('pages.terms', [
+            'supportEmail' => config('betly.support_email'),
+        ]);
+    }
+
     public function support(): View
     {
         return view('pages.support', [

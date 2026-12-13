@@ -20,6 +20,7 @@ class SitemapController extends Controller
             route('how-it-works'),
             route('responsible-gambling'),
             route('privacy'),
+            route('terms'),
             route('support'),
         ]);
 

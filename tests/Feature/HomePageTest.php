@@ -35,5 +35,10 @@ class HomePageTest extends TestCase
             ->assertOk()
             ->assertSee('We are here to')
             ->assertSee(config('betly.support_email'));
+        $this->get('/terms')
+            ->assertOk()
+            ->assertSee('Terms of Service')
+            ->assertSee('Betly is not a bookmaker')
+            ->assertSee(config('betly.support_email'));
     }
 }

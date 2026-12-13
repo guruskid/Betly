@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/brand_mark.dart';
 import '../../core/widgets/screen_header.dart';
 import '../../data/app_exception.dart';
 import '../../state/app_state.dart';
+import 'legal_web_view_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -32,6 +34,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _password.dispose();
     _confirm.dispose();
     super.dispose();
+  }
+
+  void _openTerms() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LegalWebViewScreen(
+          title: 'Terms of Service',
+          url: AppConfig.webUri('/terms'),
+        ),
+      ),
+    );
   }
 
   Future<void> _submit() async {
@@ -216,8 +229,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
-                              'I am 18+ and accept responsible play. '
-                              'Probabilities are estimates, not guarantees.',
+                              'I am 18+ and accept the Terms of Service and '
+                              'responsible play. Probabilities are estimates, '
+                              'not guarantees.',
                               style: text.bodySmall?.copyWith(
                                 fontSize: 10.5,
                                 height: 1.45,
@@ -226,6 +240,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: _openTerms,
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 22),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        'Read the Terms of Service',
+                        style: TextStyle(
+                          fontFamily: AppTheme.bodyFamily,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.brand,
+                        ),
                       ),
                     ),
                   ),

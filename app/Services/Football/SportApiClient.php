@@ -37,9 +37,9 @@ class SportApiClient
     /**
      * @return array<int, array<string, mixed>>
      */
-    public function fixturesByDate(string $date): array
+    public function fixturesByDate(string $date, ?int $ttl = null): array
     {
-        $payload = $this->get("/fixtures/date/{$date}");
+        $payload = $this->get("/fixtures/date/{$date}", $ttl);
 
         return is_array($payload['data'] ?? null) ? $payload['data'] : [];
     }
@@ -164,7 +164,7 @@ class SportApiClient
     /**
      * @return array<string, mixed>
      */
-    private function get(string $endpoint): array
+    private function get(string $endpoint, ?int $ttl = null): array
     {
         if (! $this->isConfigured()) {
             return [];
@@ -181,7 +181,7 @@ class SportApiClient
 
         try {
             $result = $this->circuitBreaker->call('sportapi', fn (): array => $this->request($endpoint));
-            Cache::put($cacheKey, $result, $this->cacheTtl);
+            Cache::put($cacheKey, $result, $ttl ?? $this->cacheTtl);
 
             return $result;
         } catch (Throwable $exception) {

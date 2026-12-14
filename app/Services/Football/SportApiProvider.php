@@ -26,11 +26,11 @@ class SportApiProvider implements FootballProvider
         return $this->client->isConfigured();
     }
 
-    public function fixturesByDate(string $date): array
+    public function fixturesByDate(string $date, ?int $ttl = null): array
     {
         $fixtures = [];
 
-        foreach ($this->client->fixturesByDate($date) as $row) {
+        foreach ($this->client->fixturesByDate($date, $ttl) as $row) {
             if (! is_array($row)) {
                 continue;
             }
@@ -49,8 +49,10 @@ class SportApiProvider implements FootballProvider
     {
         $date = now()->setTimezone('Europe/Berlin')->toDateString();
 
+        // Live scores change by the minute; the default ten-minute cache would
+        // leave the scoreboard stale between polls.
         return array_values(array_filter(
-            $this->fixturesByDate($date),
+            $this->fixturesByDate($date, 60),
             fn (array $fixture): bool => in_array($fixture['status_short'], ['LIVE', 'HT'], true),
         ));
     }

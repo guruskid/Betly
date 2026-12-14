@@ -17,7 +17,7 @@ return [
     | sample dataset so every workflow remains testable.
     |
     */
-    'provider' => env('FOOTBALL_PROVIDER', 'football-data-org'),
+    'provider' => env('FOOTBALL_PROVIDER', 'sportapi'),
 
     // TheSportsDB driver
     'sportsdb_key' => env('THESPORTSDB_API_KEY'),
@@ -88,7 +88,7 @@ return [
     'api_football_days_forward' => (int) env('API_FOOTBALL_DAYS_FORWARD', 14),
 
     // Credential for the active provider, used by UI status badges.
-    'active_key' => match (env('FOOTBALL_PROVIDER', 'football-data-org')) {
+    'active_key' => match (env('FOOTBALL_PROVIDER', 'sportapi')) {
         'api-football' => env('API_FOOTBALL_KEY'),
         'thesportsdb' => env('THESPORTSDB_API_KEY'),
         'sportapi' => env('SPORTAPI_KEY'),

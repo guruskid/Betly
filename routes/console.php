@@ -75,8 +75,11 @@ Schedule::command('betly:sync-api-football --no-live')
     ->when($apiFootballConfigured)
     ->name('api-football-fixtures');
 
+// SportAPI is the primary live feed, so API-Football only backs up the
+// competitions it supplements. Polling it every five minutes duplicated work
+// and burned a second quota.
 Schedule::command('betly:sync-api-football --live-only')
-    ->everyFiveMinutes()
+    ->everyThirtyMinutes()
     ->withoutOverlapping()
     ->onOneServer()
     ->when($apiFootballConfigured)

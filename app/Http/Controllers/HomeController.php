@@ -143,6 +143,7 @@ class HomeController extends Controller
 
         $fixtures = Fixture::query()
             ->whereIn('id', $ids)
+            ->withExists('predictions')
             ->with([
                 'league',
                 'homeTeam',
@@ -153,6 +154,18 @@ class HomeController extends Controller
             ->sortBy(fn (Fixture $fixture): int => array_search($fixture->id, $ids, true) ?: 0)
             ->values();
 
+        // "Strongest first" is a board of publishable calls. Fixtures whose
+        // only rows are below the reliability floor still open by deep link,
+        // but they must not fill the list with pending cards. If nothing is
+        // publishable yet, keep the full list so the desk is not blank.
+        $withPicks = $fixtures
+            ->filter(fn (Fixture $fixture): bool => $fixture->recommendedPredictions->isNotEmpty())
+            ->values();
+
+        if ($withPicks->isNotEmpty()) {
+            $fixtures = $withPicks;
+        }
+
         $filterFixture = function (Fixture $fixture) use ($access, $user): void {
             $allRecommended = $fixture->recommendedPredictions;
             $accessible = $access->accessiblePredictions($allRecommended, $user);
@@ -162,9 +175,10 @@ class HomeController extends Controller
 
         $fixtures->each($filterFixture);
 
-        $selected = $fixtures->firstWhere('id', (int) ($filters['fixture'] ?? 0)) ?? $fixtures->first();
+        $requestedId = (int) ($filters['fixture'] ?? 0);
+        $selected = $requestedId > 0 ? $fixtures->firstWhere('id', $requestedId) : null;
 
-        if (! $selected && ! empty($filters['fixture'])) {
+        if ($selected === null && $requestedId > 0) {
             $selected = Fixture::query()
                 ->with([
                     'league',
@@ -172,8 +186,10 @@ class HomeController extends Controller
                     'awayTeam',
                     'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
                 ])
-                ->find($filters['fixture']);
+                ->find($requestedId);
         }
+
+        $selected ??= $fixtures->first();
 
         if ($selected) {
             $selected->loadMissing([
@@ -226,11 +242,15 @@ class HomeController extends Controller
         ]);
 
         $predictions = $access->accessiblePredictions($fixture->predictions, $user);
-        $fixture->setRelation('predictions', $predictions);
+        $reliable = $predictions
+            ->filter(fn (Prediction $prediction): bool => $prediction->hasReliableData())
+            ->values();
+        $fixture->setAttribute('has_unreliable_predictions', $predictions->isNotEmpty() && $reliable->isEmpty());
+        $fixture->setRelation('predictions', $reliable);
 
         $preferred = ['match_result', 'double_chance', 'btts', 'over_under_2_5', 'over_under_3_5', 'ht_result', 'htft'];
 
-        $groups = $predictions
+        $groups = $reliable
             ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active)
             ->groupBy('prediction_market_id')
             ->sortBy(fn (Collection $group) => $group->first()->market->sort_order);

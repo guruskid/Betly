@@ -519,9 +519,9 @@ class FixtureFeatureBuilder
         // single result. Send null until the sample is meaningful so the
         // engine falls back to its long-run base rates.
         return [
-            'avg_home_goals' => $this->clampLeagueAverage($averageHome, 1.45),
-            'avg_away_goals' => $this->clampLeagueAverage($averageAway, 1.15),
-            'avg_total_goals' => round($this->clampLeagueAverage($averageHome, 1.45) + $this->clampLeagueAverage($averageAway, 1.15), 3),
+            'avg_home_goals' => $this->clampLeagueAverage($averageHome, 1.62),
+            'avg_away_goals' => $this->clampLeagueAverage($averageAway, 1.32),
+            'avg_total_goals' => round($this->clampLeagueAverage($averageHome, 1.62) + $this->clampLeagueAverage($averageAway, 1.32), 3),
             'home_win_rate' => $hasReliableSample ? round($homeWins / $sample, 3) : null,
             'draw_rate' => $hasReliableSample ? round($draws / $sample, 3) : null,
             'over_2_5_rate' => $hasReliableSample ? round($over25 / $sample, 3) : null,

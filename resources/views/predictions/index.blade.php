@@ -130,6 +130,9 @@
                                 @elseif (($qualityByFixture[$fixture->id]['sample_size']['coverage_percent'] ?? 0) <= 0)
                                     <p class="text-[10px] text-slate-500">Not enough match data</p>
                                     <p class="text-[9px] text-slate-500">No completed matches for these teams yet.</p>
+                                @elseif ($fixture->predictions_exists ?? false)
+                                    <p class="text-[10px] text-slate-500">Insufficient data</p>
+                                    <p class="text-[9px] text-slate-500">Probabilities are withheld until real form is available.</p>
                                 @else
                                     <p class="text-[10px] text-slate-500">Analysis pending</p>
                                 @endif

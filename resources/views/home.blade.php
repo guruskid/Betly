@@ -123,6 +123,8 @@
                                     @elseif ($fixture->has_premium_pick ?? false)
                                         <a href="{{ route('pricing') }}" class="text-[9px] font-bold text-[#1d7047]">Pro pick</a>
                                         <p class="text-[8px] text-slate-500">Unlock</p>
+                                    @elseif ($fixture->predictions_exists ?? false)
+                                        <p class="text-[9px] text-slate-500">No data</p>
                                     @else
                                         <p class="text-[9px] text-slate-500">Pending</p>
                                     @endif
@@ -239,6 +241,11 @@
                                 <p class="text-xs font-semibold text-[#1d7047]">Premium analysis available</p>
                                 <p class="mt-1 text-[10px] text-slate-500">Unlock Pro to see the model's pick for this match.</p>
                                 <a href="{{ route('pricing') }}" class="btn-primary btn-sm mt-3">Upgrade to Pro</a>
+                            </div>
+                        @elseif ($selected?->has_unreliable_predictions)
+                            <div class="rounded-xl border border-dashed border-[#d9ded7] p-5 text-center">
+                                <p class="text-xs font-semibold text-slate-300">Insufficient data</p>
+                                <p class="mt-1 text-[10px] text-slate-500">Neither side has a completed match in the dataset, so no model call is published yet.</p>
                             </div>
                         @else
                             <div class="rounded-xl border border-dashed border-[#d9ded7] p-5 text-center">

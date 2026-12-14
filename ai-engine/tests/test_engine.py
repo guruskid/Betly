@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.config import get_settings, reload_settings
 from app.mathmodel import (
+    _form_factor,
     _side_rate,
     build_goal_model,
     build_markets,
@@ -102,6 +103,79 @@ def test_score_matrix_is_normalised_and_dixon_coles_adjusted() -> None:
     assert matrix.sum() == pytest.approx(1.0, abs=1e-9)
     assert (matrix >= 0).all()
     assert matrix[1, 1] > matrix[2, 2]
+
+
+def test_form_nudge_is_centred_on_an_average_side() -> None:
+    """A 1.3 ppg side must not lose 6% of its goals before any bonus is added."""
+    assert _form_factor(1.3) == pytest.approx(1.0)
+    assert _form_factor(2.0) > 1.0
+    assert _form_factor(0.5) < 1.0
+
+
+def test_league_average_fixture_keeps_the_league_total_and_reasonable_unders() -> None:
+    """Regression guard for the low-total bias behind the losing Under bets.
+
+    Identical league-average sides must produce the competition's real total,
+    and the 3.5 line must not look materially safer than the observed rate.
+    """
+    features = FixtureFeatures.model_validate(
+        {
+            "fixture": {
+                "fixture_id": 202,
+                "home_team": "Average FC",
+                "away_team": "Average United",
+                "league": "Test League",
+                "kickoff_at": "2026-12-10T18:00:00Z",
+                "data_source": "provider",
+            },
+            "home": {
+                "matches": 10,
+                "home_matches": 5,
+                "home_goals_for": 8,
+                "home_goals_against": 7,
+                "away_matches": 5,
+                "away_goals_for": 7,
+                "away_goals_against": 8,
+                "points_per_game": 1.3,
+            },
+            "away": {
+                "matches": 10,
+                "home_matches": 5,
+                "home_goals_for": 7,
+                "home_goals_against": 8,
+                "away_matches": 5,
+                "away_goals_for": 7,
+                "away_goals_against": 8,
+                "points_per_game": 1.3,
+            },
+            "league": {
+                "avg_home_goals": 1.62,
+                "avg_away_goals": 1.32,
+                "avg_total_goals": 2.94,
+                "sample_size": 500,
+            },
+        }
+    )
+
+    model = build_goal_model(features)
+
+    assert model.expected_home + model.expected_away == pytest.approx(2.94, abs=0.12)
+
+    markets = {market.code: market for market in build_markets(features, model, quality=0.9)}
+    under_35 = next(outcome for outcome in markets["over_under_3_5"].outcomes if outcome.code == "under_3_5")
+
+    # Realised under-3.5 rate in the settled sample is ~67%. The old build
+    # reported ~77% because it expected 2.45 goals instead of 2.9.
+    assert under_35.probability == pytest.approx(66.5, abs=3.5)
+
+
+def test_btts_is_anchored_to_the_league_rate() -> None:
+    features = make_features()
+    features.league.btts_rate = 0.40
+    markets = {market.code: market for market in build_markets(features, build_goal_model(features), quality=0.9)}
+    yes = next(outcome for outcome in markets["btts"].outcomes if outcome.code == "yes")
+
+    assert yes.probability < 52.0
 
 
 def test_short_samples_do_not_produce_near_certain_outcomes() -> None:

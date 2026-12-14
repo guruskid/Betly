@@ -75,9 +75,9 @@ class HeadToHead(BaseModel):
 
 
 class LeagueContext(BaseModel):
-    avg_home_goals: float = Field(default=1.45, gt=0, le=5)
-    avg_away_goals: float = Field(default=1.15, gt=0, le=5)
-    avg_total_goals: float = Field(default=2.6, gt=0, le=10)
+    avg_home_goals: float = Field(default=1.62, gt=0, le=5)
+    avg_away_goals: float = Field(default=1.32, gt=0, le=5)
+    avg_total_goals: float = Field(default=2.94, gt=0, le=10)
     home_win_rate: float | None = Field(default=None, ge=0, le=1)
     draw_rate: float | None = Field(default=None, ge=0, le=1)
     over_2_5_rate: float | None = Field(default=None, ge=0, le=1)

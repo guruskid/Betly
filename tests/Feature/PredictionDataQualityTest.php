@@ -99,11 +99,80 @@ class PredictionDataQualityTest extends TestCase
             ->assertSee('Insufficient data')
             ->assertDontSee('Model call')
             ->assertDontSee('Home Win')
-            ->assertDontSee('50.5%');
+            ->assertDontSee('50.5%')
+            ->assertDontSee('Market probabilities');
 
         $this->get(route('predictions.index'))
             ->assertOk()
             ->assertSee('Not enough match data')
+            ->assertDontSee('Home Win');
+    }
+
+    public function test_the_home_panel_does_not_mix_insufficient_data_with_market_probabilities(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 50.51,
+            'confidence' => PredictionConfidence::Medium,
+            'data_quality' => 0.15,
+            'is_recommended' => true,
+        ]);
+
+        $this->get(route('home', ['fixture' => $fixture->id]))
+            ->assertOk()
+            ->assertSee('Insufficient data')
+            ->assertDontSee('Markets will appear when the engine has enough data')
+            ->assertDontSee('Market probabilities')
+            ->assertDontSee('Home Win');
+    }
+
+    public function test_a_deep_link_to_an_insufficient_data_fixture_is_honoured(): void
+    {
+        $this->seed();
+
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        $publishable = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        Prediction::factory()->create([
+            'fixture_id' => $publishable->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'away',
+            'outcome_label' => 'Away Win',
+            'probability' => 61.0,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.9,
+            'is_recommended' => true,
+        ]);
+
+        $thin = Fixture::factory()->create([
+            'kickoff_at' => now()->addDays(2),
+            'home_score' => null,
+            'away_score' => null,
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $thin->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 50.51,
+            'confidence' => PredictionConfidence::Medium,
+            'data_quality' => 0.15,
+            'is_recommended' => true,
+        ]);
+
+        $this->get(route('home', ['fixture' => $thin->id]))
+            ->assertOk()
+            ->assertSee($thin->homeTeam->name)
+            ->assertSee('Insufficient data')
+            ->assertDontSee('Markets will appear when the engine has enough data')
             ->assertDontSee('Home Win');
     }
 }

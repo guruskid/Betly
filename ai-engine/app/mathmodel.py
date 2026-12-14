@@ -14,7 +14,19 @@ from app.schemas import (
 )
 
 
-BASE_OUTCOME_RATES = (0.45, 0.26, 0.29)
+BASE_OUTCOME_RATES = (0.44, 0.25, 0.31)
+
+# How far the modelled total is pulled toward the competition's own scoring
+# rate. Attack and defence multipliers are shrunk toward the league average,
+# which leaves the combined total slightly below reality; half-weight keeps
+# the matchup signal while removing the systematic shortfall.
+LEAGUE_TOTAL_ANCHOR = 0.5
+
+# Independent Poisson scoring overstates Both Teams To Score by a few points
+# because it under-counts one-sided clean sheets. Pull the market toward the
+# competition's observed rate (or the all-competition rate when it is thin).
+BTTS_ANCHOR = 0.6
+BTTS_FALLBACK = 0.55
 
 
 @dataclass
@@ -59,6 +71,17 @@ def _safe_divide(numerator: float, denominator: float, fallback: float) -> float
 def _side_rate(goals: int, matches: int, prior_rate: float, prior_weight: float = 8.0) -> float:
     """Shrink small samples toward the league/prior rate."""
     return (goals + prior_rate * prior_weight) / (matches + prior_weight)
+
+
+def _form_factor(points_per_game: float | None) -> float:
+    """Small nudge around the average 1.3 points per game.
+
+    Centred on 1.0 on purpose. The previous expression added a flat 0.94
+    multiplier before any form bonus, so a perfectly average side lost 6% of
+    its goal expectancy and every total-goals line was biased low.
+    """
+    ppg = 1.3 if points_per_game is None else points_per_game
+    return 1.0 + max(-0.06, min(0.12, (ppg - 1.3) * 0.06))
 
 
 def _reliability(matches: int | None, full_sample: int = 10) -> float:
@@ -145,8 +168,8 @@ def build_goal_model(features: FixtureFeatures) -> GoalModel:
     lambda_away = league["avg_away_goals"] * (1 + ((away_attack * home_defence) - 1) * away_reliability)
 
     # Recent form nudge, intentionally small so it does not dominate the goal rates.
-    lambda_home *= 0.94 + min(0.12, max(0.0, (home.points_per_game or 1.3) - 1.3) * 0.06)
-    lambda_away *= 0.94 + min(0.12, max(0.0, (away.points_per_game or 1.3) - 1.3) * 0.06)
+    lambda_home *= _form_factor(home.points_per_game)
+    lambda_away *= _form_factor(away.points_per_game)
 
     # Head-to-head signal: only applied when there is a meaningful sample.
     if features.h2h.matches >= 3 and features.h2h.avg_total_goals:
@@ -165,6 +188,17 @@ def build_goal_model(features: FixtureFeatures) -> GoalModel:
                 lambda_home *= 1 - reduction
             else:
                 lambda_away *= 1 - reduction
+
+    # Anchor the combined expectancy to the competition's actual scoring rate.
+    # Shrinkage can only pull a fixture toward the league mean, so without this
+    # the model under-predicts totals and every Under looks safer than it is.
+    league_total = features.league.avg_total_goals
+    model_total = lambda_home + lambda_away
+    if league_total > 0 and model_total > 0:
+        anchored_total = league_total + (LEAGUE_TOTAL_ANCHOR * (model_total - league_total))
+        scale = anchored_total / model_total
+        lambda_home *= scale
+        lambda_away *= scale
 
     lambda_home = float(np.clip(lambda_home, 0.3, 3.2))
     lambda_away = float(np.clip(lambda_away, 0.3, 3.2))
@@ -397,6 +431,8 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
     btts_yes = sum(
         matrix[i, j] for i in range(1, matrix.shape[0]) for j in range(1, matrix.shape[1])
     ) * 100
+    btts_target = features.league.btts_rate if features.league.btts_rate is not None else BTTS_FALLBACK
+    btts_yes = ((1 - BTTS_ANCHOR) * btts_yes) + (BTTS_ANCHOR * btts_target * 100)
     btts_no = 100 - btts_yes
     btts = [
         _outcome("yes", "Both Teams To Score — Yes", btts_yes, quality, 2),

@@ -195,17 +195,16 @@
         <div class="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
             {{-- Market board --}}
             <div class="surface p-4 sm:p-5">
-                <div class="flex items-center justify-between gap-3 border-b border-[#e8ece7] pb-3">
-                    <div>
-                        <h2 class="font-display text-lg font-bold text-slate-100">Market probabilities</h2>
-                        <p class="mt-0.5 text-[10px] text-slate-500">All supported markets from the same goal distribution.</p>
-                    </div>
-                    @if ($bestPrediction)
-                        <span class="text-[9px] uppercase tracking-[0.05em] text-slate-500">{{ $bestPrediction->model_version }}</span>
-                    @endif
-                </div>
-
                 @if ($predictionsByMarket->isNotEmpty())
+                    <div class="flex items-center justify-between gap-3 border-b border-[#e8ece7] pb-3">
+                        <div>
+                            <h2 class="font-display text-lg font-bold text-slate-100">Market probabilities</h2>
+                            <p class="mt-0.5 text-[10px] text-slate-500">All supported markets from the same goal distribution.</p>
+                        </div>
+                        @if ($bestPrediction)
+                            <span class="text-[9px] uppercase tracking-[0.05em] text-slate-500">{{ $bestPrediction->model_version }}</span>
+                        @endif
+                    </div>
                     <div class="mt-3 grid gap-3 sm:grid-cols-2">
                         @foreach ($predictionsByMarket as $group)
                             @php

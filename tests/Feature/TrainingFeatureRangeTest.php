@@ -34,8 +34,9 @@ class TrainingFeatureRangeTest extends TestCase
 
         $features = app(FixtureFeatureBuilder::class)->build($fixture);
 
-        $this->assertSame(1.45, $features['league']['avg_home_goals']);
-        $this->assertSame(1.15, $features['league']['avg_away_goals']);
+        $this->assertSame(1.62, $features['league']['avg_home_goals']);
+        $this->assertSame(1.32, $features['league']['avg_away_goals']);
+        $this->assertSame(2.94, $features['league']['avg_total_goals']);
         $this->assertSame(1, $features['league']['sample_size']);
 
         // A one-match sample must not leak a 100% home-win rate into the

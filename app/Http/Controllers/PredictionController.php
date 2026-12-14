@@ -38,6 +38,7 @@ class PredictionController extends Controller
         $query = Fixture::query()
             ->openForPredictions()
             ->real()
+            ->withExists('predictions')
             ->with([
                 'league',
                 'homeTeam',

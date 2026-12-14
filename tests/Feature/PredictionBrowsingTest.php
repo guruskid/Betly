@@ -7,6 +7,7 @@ use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\Team;
+use App\Models\TeamForm;
 use App\Models\User;
 use App\Support\EventStructuredData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -338,6 +339,47 @@ class PredictionBrowsingTest extends TestCase
         ]);
 
         $this->assertSame($exact->id, $upcoming->previousMatchFor($current->id)?->id);
+    }
+
+    public function test_recent_form_excludes_the_fixture_being_predicted(): void
+    {
+        $this->seed();
+
+        $home = Team::factory()->create(['name' => 'Arsenal']);
+        $away = Team::factory()->create(['name' => 'Chelsea']);
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'kickoff_at' => now()->addDay(),
+        ]);
+
+        // A settled duplicate record can point the form row at this very
+        // fixture; it must not be read back as form going into the match.
+        TeamForm::query()->create([
+            'team_id' => $home->id,
+            'league_id' => $fixture->league_id,
+            'fixture_id' => $fixture->id,
+            'played_at' => now()->subHour(),
+            'result' => 'W',
+        ]);
+        TeamForm::query()->create([
+            'team_id' => $home->id,
+            'league_id' => $fixture->league_id,
+            'played_at' => now()->subDays(2),
+            'result' => 'L',
+        ]);
+        TeamForm::query()->create([
+            'team_id' => $home->id,
+            'league_id' => $fixture->league_id,
+            'played_at' => now()->addDays(2),
+            'result' => 'D',
+        ]);
+
+        $this->assertSame(['L'], $fixture->recentFormFor($home)->pluck('result')->all());
+
+        $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('Recent form');
     }
 
     public function test_a_fixture_without_predictions_has_an_honest_pending_state(): void

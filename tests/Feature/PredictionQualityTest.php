@@ -61,6 +61,35 @@ class PredictionQualityTest extends TestCase
         $this->assertContains('Model note: Recent results support the modeled outcome.', $quality['factors']);
     }
 
+    public function test_quality_ignores_form_from_the_fixture_being_predicted(): void
+    {
+        $fixture = Fixture::factory()->create();
+
+        TeamForm::query()->create([
+            'team_id' => $fixture->home_team_id,
+            'league_id' => $fixture->league_id,
+            'fixture_id' => $fixture->id,
+            'played_at' => now()->subDay(),
+            'result' => 'W',
+            'goals_for' => 2,
+            'goals_against' => 0,
+        ]);
+        TeamForm::query()->create([
+            'team_id' => $fixture->home_team_id,
+            'league_id' => $fixture->league_id,
+            'played_at' => now()->subDays(2),
+            'result' => 'L',
+            'goals_for' => 0,
+            'goals_against' => 1,
+        ]);
+
+        $quality = app(PredictionQualityService::class)->forFixture($fixture);
+
+        $this->assertSame(1, $quality['sample_size']['home']);
+        $this->assertSame(0, $quality['sample_size']['away']);
+        $this->assertSame(1, $quality['sample_size']['total']);
+    }
+
     public function test_prediction_page_renders_quality_metadata_without_changing_pending_behavior(): void
     {
         $fixture = Fixture::factory()->create();

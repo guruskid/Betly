@@ -21,8 +21,7 @@ class PredictionQualityService
             ->whereIn('team_id', [$fixture->home_team_id, $fixture->away_team_id])
             ->latest('played_at')
             ->get()
-            ->groupBy('team_id')
-            ->map(fn (Collection $entries) => $entries->take(self::RECENT_FORM_TARGET_PER_TEAM));
+            ->groupBy('team_id');
 
         return $this->buildQuality($fixture, $form);
     }
@@ -47,8 +46,7 @@ class PredictionQualityService
             ->whereIn('team_id', $teamIds)
             ->latest('played_at')
             ->get()
-            ->groupBy('team_id')
-            ->map(fn (Collection $entries) => $entries->take(self::RECENT_FORM_TARGET_PER_TEAM));
+            ->groupBy('team_id');
 
         return $fixtures->mapWithKeys(fn (Fixture $fixture): array => [
             $fixture->id => $this->buildQuality($fixture, $form),
@@ -61,8 +59,16 @@ class PredictionQualityService
      */
     private function buildQuality(Fixture $fixture, Collection $formByTeam): array
     {
-        $homeSamples = $formByTeam->get($fixture->home_team_id, collect())->count();
-        $awaySamples = $formByTeam->get($fixture->away_team_id, collect())->count();
+        // Form going into the fixture only: the fixture's own result and any
+        // later entries must not inflate the sample coverage.
+        $formFor = fn (int $teamId): Collection => $formByTeam
+            ->get($teamId, collect())
+            ->reject(fn (TeamForm $entry): bool => $entry->fixture_id === $fixture->id)
+            ->filter(fn (TeamForm $entry): bool => $entry->played_at->lt($fixture->kickoff_at))
+            ->take(self::RECENT_FORM_TARGET_PER_TEAM);
+
+        $homeSamples = $formFor($fixture->home_team_id)->count();
+        $awaySamples = $formFor($fixture->away_team_id)->count();
         $sampleCount = $homeSamples + $awaySamples;
         $sampleTarget = self::RECENT_FORM_TARGET_PER_TEAM * 2;
         $coverage = round(min(1, $sampleCount / $sampleTarget) * 100, 1);

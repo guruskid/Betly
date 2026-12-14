@@ -87,8 +87,6 @@ class MobileDataService
             'league',
             'homeTeam',
             'awayTeam',
-            'homeTeam.form' => fn ($query) => $query->latest('played_at'),
-            'awayTeam.form' => fn ($query) => $query->latest('played_at'),
             'predictions.market',
         ]);
 
@@ -106,13 +104,13 @@ class MobileDataService
                 'name' => $fixture->homeTeam->name,
                 'short_name' => $fixture->homeTeam->short_name,
                 'logo_url' => $this->assetUrl($fixture->homeTeam->logo_url),
-                'form' => $this->teamForm($fixture->homeTeam->form),
+                'form' => $this->teamForm($fixture->recentFormFor($fixture->homeTeam)),
             ],
             'away_team' => [
                 'name' => $fixture->awayTeam->name,
                 'short_name' => $fixture->awayTeam->short_name,
                 'logo_url' => $this->assetUrl($fixture->awayTeam->logo_url),
-                'form' => $this->teamForm($fixture->awayTeam->form),
+                'form' => $this->teamForm($fixture->recentFormFor($fixture->awayTeam)),
             ],
             'kickoff_at' => $fixture->kickoff_at->toIso8601String(),
             'status' => $fixture->status->value,

@@ -9,7 +9,6 @@ use App\Models\LeagueStanding;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
-use App\Models\TeamForm;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\KeystoneService;
 use App\Services\Prediction\PredictionQualityService;
@@ -227,8 +226,8 @@ class PredictionController extends Controller
             ->sortByDesc('value_edge')
             ->take(3);
 
-        $homeForm = TeamForm::where('team_id', $fixture->home_team_id)->latest('played_at')->limit(5)->get();
-        $awayForm = TeamForm::where('team_id', $fixture->away_team_id)->latest('played_at')->limit(5)->get();
+        $homeForm = $fixture->recentFormFor($fixture->homeTeam);
+        $awayForm = $fixture->recentFormFor($fixture->awayTeam);
 
         $headToHead = $fixture->headToHeadMatches(5);
 

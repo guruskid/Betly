@@ -201,6 +201,28 @@ class Fixture extends Model
     }
 
     /**
+     * Form entries from matches played before this fixture kicked off.
+     *
+     * A settled fixture's own result must never leak into the form it was
+     * predicted from, and duplicate team records may point an entry at this
+     * very match.
+     *
+     * @return Collection<int, TeamForm>
+     */
+    public function recentFormFor(Team $team, int $limit = 5): Collection
+    {
+        return TeamForm::query()
+            ->where('team_id', $team->id)
+            ->where(fn (Builder $query) => $query
+                ->whereNull('fixture_id')
+                ->orWhere('fixture_id', '!=', $this->id))
+            ->where('played_at', '<', $this->kickoff_at)
+            ->latest('played_at')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
      * The last finished match either club played before this fixture.
      */
     public function previousMatchFor(int $teamId): ?self

@@ -212,7 +212,16 @@ class PredictionService
                     ->exists();
 
                 if ($isLocked) {
-                    continue;
+                    // Locks freeze calls once a fixture starts so settlement
+                    // cannot rewrite them. A fixture that is still open has a
+                    // kick-off in the future, so any lock on it is stale — the
+                    // provider moved the match after we published. Refresh the
+                    // call rather than keep showing yesterday's pick.
+                    Prediction::query()
+                        ->where('fixture_id', $fixture->id)
+                        ->where('prediction_market_id', $market->id)
+                        ->whereNotNull('locked_at')
+                        ->update(['locked_at' => null]);
                 }
 
                 $outcomes = collect($marketPayload['outcomes'] ?? [])

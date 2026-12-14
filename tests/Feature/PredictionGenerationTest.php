@@ -270,6 +270,41 @@ class PredictionGenerationTest extends TestCase
         $this->assertSame('betly-test-1.0', Prediction::where('fixture_id', $stale->id)->value('model_version'));
     }
 
+    public function test_a_stale_lock_on_a_rescheduled_fixture_is_released_and_refreshed(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 12.0,
+            'is_recommended' => true,
+            'generated_at' => now()->subDays(2),
+            'locked_at' => now()->subDays(2),
+        ]);
+
+        $this->fakeEngine($fixture);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame([], $result['errors']);
+
+        $home = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('prediction_market_id', $market->id)
+            ->where('outcome_code', 'home')
+            ->firstOrFail();
+
+        $this->assertSame('betly-test-1.0', $home->model_version);
+        $this->assertEqualsWithDelta(49.2, (float) $home->probability, 0.01);
+        $this->assertNull($home->locked_at);
+    }
+
     public function test_synced_bookmaker_odds_populate_the_value_edge(): void
     {
         $this->seed();

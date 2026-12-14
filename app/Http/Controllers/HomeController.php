@@ -39,15 +39,18 @@ class HomeController extends Controller
         $dataMode = SystemSetting::get('football.data_mode', config('football.active_key') ? 'live' : 'demo');
 
         // The desk is a today-first view. When the request does not choose a
-        // date, show today if anything is scheduled; otherwise show the next
-        // upcoming fixtures so the page is never needlessly blank.
+        // date, show today only if it has at least one publishable call;
+        // otherwise use the next upcoming calls so the desk is not a wall of
+        // "insufficient data" cards while tomorrow's fixtures are readable.
         if (($filters['date'] ?? null) === null) {
-            $filters['date'] = Fixture::query()
+            $hasPublishableToday = Fixture::query()
                 ->openForPredictions()
+                ->when($dataMode === 'demo', fn (Builder $query) => $query->demo(), fn (Builder $query) => $query->real())
                 ->whereDate('kickoff_at', Carbon::today())
-                ->exists()
-                    ? 'today'
-                    : 'all';
+                ->whereHas('recommendedPredictions')
+                ->exists();
+
+            $filters['date'] = $hasPublishableToday ? 'today' : 'all';
         }
 
         $buildQuery = function (bool $demo) use ($filters) {
@@ -116,9 +119,10 @@ class HomeController extends Controller
         //
         // The subquery scans every upcoming fixture, so only the ordered ids are
         // cached; prediction batches run every half hour, hence the short TTL.
-        $cacheKey = 'home:desk:'.md5(json_encode($filters).'|'.($useDemo ? 'demo' : 'live'));
+        $cacheKey = 'home:d2:'.md5(json_encode($filters).'|'.($useDemo ? 'demo' : 'live'));
+        $minimumQuality = (float) config('betly.minimum_data_quality', 0.25);
 
-        $ids = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($query): array {
+        $ids = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($query, $minimumQuality): array {
             $deskScore = Prediction::query()
                 ->selectRaw(
                     'MAX((CASE predictions.confidence WHEN ? THEN 100 WHEN ? THEN 10 ELSE 0.1 END)'
@@ -130,7 +134,11 @@ class HomeController extends Controller
                 )
                 ->join('prediction_markets', 'prediction_markets.id', '=', 'predictions.prediction_market_id')
                 ->whereColumn('predictions.fixture_id', 'fixtures.id')
-                ->where('predictions.is_recommended', true);
+                ->where('predictions.is_recommended', true)
+                ->where(function (Builder $inner) use ($minimumQuality): void {
+                    $inner->whereNull('predictions.data_quality')
+                        ->orWhere('predictions.data_quality', '>=', $minimumQuality);
+                });
 
             return $query
                 ->addSelect(['desk_score' => $deskScore])

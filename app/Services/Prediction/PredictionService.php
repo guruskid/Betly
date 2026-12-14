@@ -261,7 +261,7 @@ class PredictionService
                             'outcome_label' => (string) $outcome['label'],
                             'probability' => $probability,
                             'confidence' => $confidence,
-                            'data_quality' => $dataQuality,
+                            ...(Prediction::hasDataQualityColumn() ? ['data_quality' => $dataQuality] : []),
                             'explanation' => (string) ($outcome['explanation'] ?? 'Statistical model output.'),
                             'odds' => $bookmakerOdds,
                             'implied_probability' => $implied,

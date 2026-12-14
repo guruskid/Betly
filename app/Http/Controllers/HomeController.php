@@ -135,10 +135,11 @@ class HomeController extends Controller
                 ->join('prediction_markets', 'prediction_markets.id', '=', 'predictions.prediction_market_id')
                 ->whereColumn('predictions.fixture_id', 'fixtures.id')
                 ->where('predictions.is_recommended', true)
-                ->where(function (Builder $inner) use ($minimumQuality): void {
-                    $inner->whereNull('predictions.data_quality')
-                        ->orWhere('predictions.data_quality', '>=', $minimumQuality);
-                });
+                ->when(Prediction::hasDataQualityColumn(), fn (Builder $inner) => $inner
+                    ->where(function (Builder $quality) use ($minimumQuality): void {
+                        $quality->whereNull('predictions.data_quality')
+                            ->orWhere('predictions.data_quality', '>=', $minimumQuality);
+                    }));
 
             return $query
                 ->addSelect(['desk_score' => $deskScore])

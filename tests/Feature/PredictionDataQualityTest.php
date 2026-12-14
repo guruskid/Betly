@@ -9,12 +9,41 @@ use App\Models\PredictionMarket;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\PredictionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class PredictionDataQualityTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_the_board_still_renders_when_the_quality_migration_has_not_run(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addHours(4)]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 58,
+            'confidence' => PredictionConfidence::High,
+            'is_recommended' => true,
+        ]);
+
+        // A code deploy that lands before its migration: the column is absent.
+        Schema::table('predictions', fn ($table) => $table->dropColumn('data_quality'));
+        Cache::forget('predictions:has_data_quality');
+
+        $this->assertFalse(Prediction::hasDataQualityColumn());
+
+        $this->get('/')->assertOk();
+        $this->get('/predictions')->assertOk();
+    }
 
     public function test_a_fixture_without_match_history_does_not_publish_a_model_call(): void
     {

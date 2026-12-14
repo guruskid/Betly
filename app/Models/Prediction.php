@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 
 #[Fillable([
     'fixture_id', 'prediction_market_id', 'model_version', 'outcome_code', 'outcome_label',
@@ -90,11 +92,31 @@ class Prediction extends Model
      */
     public function scopeReliableData(Builder $query): Builder
     {
+        if (! static::hasDataQualityColumn()) {
+            return $query;
+        }
+
         $minimum = (float) config('betly.minimum_data_quality', 0.25);
 
         return $query->where(function (Builder $inner) use ($minimum): void {
             $inner->whereNull('data_quality')->orWhere('data_quality', '>=', $minimum);
         });
+    }
+
+    /**
+     * Whether the quality column exists yet.
+     *
+     * Deploys here are `git pull` plus a cache clear, so a migration can lag
+     * behind the code. Guarding the query keeps the board up instead of
+     * throwing "unknown column" while the schema catches up.
+     */
+    public static function hasDataQualityColumn(): bool
+    {
+        return (bool) Cache::remember(
+            'predictions:has_data_quality',
+            now()->addMinutes(5),
+            fn (): bool => Schema::hasColumn('predictions', 'data_quality'),
+        );
     }
 
     public function hasReliableData(): bool

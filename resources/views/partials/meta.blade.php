@@ -2,7 +2,7 @@
     $canonicalUrl = $canonicalUrl ?? url()->current();
     $metaTitle = $metaTitle ?? trim($__env->yieldContent('title')) ?: config('app.name');
     $metaDescription = $metaDescription ?? trim($__env->yieldContent('description'));
-    $socialImage = $socialImage ?? asset('favicon.svg');
+    $socialImage = $socialImage ?? asset('assets/og-betly.png');
     $metaType = $metaType ?? 'website';
 @endphp
 

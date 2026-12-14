@@ -8,6 +8,7 @@ use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\EventStructuredData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -192,6 +193,57 @@ class PredictionBrowsingTest extends TestCase
             ->assertSee('1–3')
             ->assertSee('Fulham')
             ->assertSee('0–0');
+    }
+
+    public function test_the_match_page_publishes_complete_event_structured_data(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Napoli', 'short_name' => 'Napoli'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'AC Milan', 'short_name' => 'Milan'])->id,
+            'kickoff_at' => now()->addDay(),
+            'venue' => 'Stadio Diego Armando Maradona',
+        ]);
+        $fixture->load('league');
+
+        $html = $this->get(route('predictions.show', $fixture))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/application\/ld\+json">(.*?)<\/script>/s', $html);
+
+        preg_match('/application\/ld\+json">(.*?)<\/script>/s', $html, $matches);
+        $data = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame('SportsEvent', $data['@type']);
+        $this->assertSame('Napoli vs AC Milan', $data['name']);
+        $this->assertNotEmpty($data['startDate']);
+
+        // Google marks an event invalid without a location.
+        $this->assertArrayHasKey('location', $data);
+        $this->assertSame('Stadio Diego Armando Maradona', $data['location']['name']);
+
+        foreach (['endDate', 'eventStatus', 'image', 'description', 'performer', 'organizer', 'homeTeam', 'awayTeam'] as $field) {
+            $this->assertArrayHasKey($field, $data, "Missing {$field} in the event structured data.");
+        }
+
+        $this->assertCount(2, $data['performer']);
+        $this->assertSame($fixture->league->name, $data['organizer']['name']);
+    }
+
+    public function test_the_event_location_falls_back_to_the_home_ground(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Torino', 'short_name' => 'Torino'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Lazio', 'short_name' => 'Lazio'])->id,
+            'kickoff_at' => now()->addDay(),
+            'venue' => null,
+        ]);
+
+        $data = EventStructuredData::forFixture($fixture->load(['homeTeam', 'awayTeam', 'league']));
+
+        $this->assertSame('Torino home ground', $data['location']['name']);
     }
 
     public function test_a_fixture_without_predictions_has_an_honest_pending_state(): void

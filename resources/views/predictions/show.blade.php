@@ -7,15 +7,7 @@
     'canonicalUrl' => route('predictions.show', $fixture),
     'socialImage' => $fixture->homeTeam->logo_url ? (str_starts_with($fixture->homeTeam->logo_url, 'http') ? $fixture->homeTeam->logo_url : asset($fixture->homeTeam->logo_url)) : asset('favicon.svg'),
     'metaType' => 'article',
-    'structuredData' => [
-        '@context' => 'https://schema.org',
-        '@type' => 'SportsEvent',
-        'name' => $fixture->fixtureLabel(),
-        'startDate' => $fixture->kickoff_at->toIso8601String(),
-        'url' => route('predictions.show', $fixture),
-        'homeTeam' => ['@type' => 'SportsTeam', 'name' => $fixture->homeTeam->name],
-        'awayTeam' => ['@type' => 'SportsTeam', 'name' => $fixture->awayTeam->name],
-    ],
+    'structuredData' => \App\Support\EventStructuredData::forFixture($fixture),
 ])
 
 @php

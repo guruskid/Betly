@@ -246,6 +246,100 @@ class PredictionBrowsingTest extends TestCase
         $this->assertSame('Torino home ground', $data['location']['name']);
     }
 
+    public function test_previous_match_finds_a_duplicate_team_record_for_the_same_club(): void
+    {
+        $this->seed();
+
+        // A re-sync can leave two records for the same club. The latest
+        // fixture points at the new record while the history sits on the old.
+        $old = Team::factory()->create([
+            'name' => 'Real Sociedad',
+            'short_name' => 'Sociedad',
+            'country' => 'Spain',
+        ]);
+        $current = Team::factory()->create([
+            'name' => 'Real Sociedad',
+            'short_name' => 'Real Sociedad',
+            'country' => 'Spain',
+        ]);
+        $getafe = Team::factory()->create([
+            'name' => 'Getafe',
+            'short_name' => 'Getafe',
+            'country' => 'Spain',
+        ]);
+
+        $upcoming = Fixture::factory()->create([
+            'home_team_id' => $current->id,
+            'away_team_id' => $getafe->id,
+            'kickoff_at' => now()->addDays(2),
+        ]);
+
+        Fixture::factory()->create([
+            'home_team_id' => $old->id,
+            'away_team_id' => $getafe->id,
+            'home_score' => 0,
+            'away_score' => 1,
+            'status' => 'finished',
+            'kickoff_at' => now()->subDays(4),
+        ]);
+
+        $this->get(route('predictions.show', $upcoming))
+            ->assertOk()
+            ->assertSee('Last match played')
+            ->assertSee('0–1')
+            ->assertDontSee('No completed match in the dataset');
+
+        $previous = Fixture::query()->where('home_team_id', $old->id)->firstOrFail();
+        $this->assertSame('L', $previous->resultFor($current->id));
+    }
+
+    public function test_previous_match_ignores_an_ambiguous_short_club_name(): void
+    {
+        $this->seed();
+
+        // "Verona" alone could be Hellas Verona or Virtus Verona, so an
+        // ambiguous short name must not borrow either club's history.
+        $current = Team::factory()->create(['name' => 'Verona', 'country' => 'Italy']);
+        $hellas = Team::factory()->create(['name' => 'Hellas Verona', 'country' => 'Italy']);
+        $virtus = Team::factory()->create(['name' => 'Virtus Verona', 'country' => 'Italy']);
+        $rival = Team::factory()->create(['name' => 'Roma', 'country' => 'Italy']);
+
+        $upcoming = Fixture::factory()->create([
+            'home_team_id' => $current->id,
+            'away_team_id' => $rival->id,
+            'kickoff_at' => now()->addDays(2),
+        ]);
+
+        Fixture::factory()->create([
+            'home_team_id' => $hellas->id,
+            'away_team_id' => $rival->id,
+            'home_score' => 1,
+            'away_score' => 0,
+            'status' => 'finished',
+            'kickoff_at' => now()->subDays(2),
+        ]);
+
+        Fixture::factory()->create([
+            'home_team_id' => $virtus->id,
+            'away_team_id' => $rival->id,
+            'home_score' => 2,
+            'away_score' => 0,
+            'status' => 'finished',
+            'kickoff_at' => now()->subDay(),
+        ]);
+
+        $exact = Fixture::factory()->create([
+            'home_team_id' => $current->id,
+            'away_team_id' => $rival->id,
+            'home_score' => 3,
+            'away_score' => 0,
+            'status' => 'finished',
+            'kickoff_at' => now()->subDays(5),
+        ]);
+
+        $this->assertSame($exact->id, $upcoming->previousMatchFor($current->id)?->id);
+    }
+
     public function test_a_fixture_without_predictions_has_an_honest_pending_state(): void
     {
         $this->seed();

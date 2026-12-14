@@ -61,7 +61,7 @@ class TeamNameKey
      *
      * @var array<int, string>
      */
-    public const QUALIFIER_TOKENS = ['ii', 'b', 'u17', 'u18', 'u19', 'u20', 'u21', 'u22', 'u23', 'w'];
+    public const QUALIFIER_TOKENS = ['ii', 'iii', 'iv', 'b', 'u17', 'u18', 'u19', 'u20', 'u21', 'u22', 'u23', 'w'];
 
     /**
      * Name pairs that look like the same club but are different teams.
@@ -261,6 +261,39 @@ class TeamNameKey
     public static function matchesKey(string $left, string $right): bool
     {
         return self::matchesTokens(explode(' ', $left), explode(' ', $right));
+    }
+
+    /**
+     * Conservative identity check for historical records.
+     *
+     * Feeds sometimes drop a leading part of a club name ("Sociedad" for
+     * "Real Sociedad") while duplicate imports keep the full name. Only the
+     * trailing part may be omitted so generic prefixes such as "Real" or
+     * "Atletico" never pull in every club that uses them, and reserve or
+     * women's markers still separate the sides.
+     */
+    public static function matchesHistorical(string $left, string $right): bool
+    {
+        $left = self::tokens($left);
+        $right = self::tokens($right);
+
+        if ($left === [] || $right === []) {
+            return false;
+        }
+
+        if ($left === $right || self::sameTokens($left, $right)) {
+            return true;
+        }
+
+        [$shorter, $longer] = count($left) <= count($right) ? [$left, $right] : [$right, $left];
+
+        if (count($shorter) === count($longer)
+            || array_slice($longer, -count($shorter)) !== $shorter) {
+            return false;
+        }
+
+        return array_intersect($shorter, self::QUALIFIER_TOKENS) === []
+            && array_intersect(array_slice($longer, 0, count($longer) - count($shorter)), self::QUALIFIER_TOKENS) === [];
     }
 
     /**

@@ -4,7 +4,7 @@ namespace App\Models;
 
 use App\Enums\FixtureStatus;
 use App\Enums\PredictionConfidence;
-use App\Services\Football\TeamNameMatcher;
+use App\Services\Football\TeamNameKey;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -23,6 +23,13 @@ use Illuminate\Support\Collection;
 class Fixture extends Model
 {
     use HasFactory;
+
+    /**
+     * Team ids that share the same identity, keyed by the requested team.
+     *
+     * @var array<int, Collection<int, int>>
+     */
+    private array $identityTeamIds = [];
 
     /**
      * @return array<string, string>
@@ -170,19 +177,8 @@ class Fixture extends Model
     {
         $this->loadMissing(['homeTeam', 'awayTeam']);
 
-        $teams = Team::query()->get(['id', 'name']);
-        $homeIds = $teams
-            ->filter(fn (Team $team): bool => TeamNameMatcher::matches($team->name, $this->homeTeam->name))
-            ->pluck('id')
-            ->push($this->home_team_id)
-            ->unique()
-            ->values();
-        $awayIds = $teams
-            ->filter(fn (Team $team): bool => TeamNameMatcher::matches($team->name, $this->awayTeam->name))
-            ->pluck('id')
-            ->push($this->away_team_id)
-            ->unique()
-            ->values();
+        $homeIds = $this->identityTeamIds($this->homeTeam);
+        $awayIds = $this->identityTeamIds($this->awayTeam);
 
         return Fixture::query()
             ->whereKeyNot($this->id)
@@ -209,6 +205,9 @@ class Fixture extends Model
      */
     public function previousMatchFor(int $teamId): ?self
     {
+        $team = Team::find($teamId);
+        $teamIds = $team !== null ? $this->identityTeamIds($team) : collect([$teamId]);
+
         return static::query()
             ->whereKeyNot($this->id)
             ->where('status', FixtureStatus::Finished->value)
@@ -216,11 +215,61 @@ class Fixture extends Model
             ->whereNotNull('away_score')
             ->where('kickoff_at', '<', $this->kickoff_at)
             ->where(fn (Builder $query) => $query
-                ->where('home_team_id', $teamId)
-                ->orWhere('away_team_id', $teamId))
+                ->whereIn('home_team_id', $teamIds)
+                ->orWhereIn('away_team_id', $teamIds))
             ->with(['homeTeam', 'awayTeam'])
             ->latest('kickoff_at')
             ->first();
+    }
+
+    /**
+     * Team ids whose names describe the same club in the same country.
+     *
+     * The feed importer occasionally creates a second record for a club
+     * ("Getafe" and "Getafe" again after a re-sync). Historical lookups use
+     * this map so a duplicate record still finds the club's previous match,
+     * while same-named clubs from another country stay separate.
+     *
+     * @return Collection<int, int>
+     */
+    private function identityTeamIds(Team $team): Collection
+    {
+        if (isset($this->identityTeamIds[$team->id])) {
+            return $this->identityTeamIds[$team->id];
+        }
+
+        $country = trim((string) $team->country);
+        $key = TeamNameKey::for($team->name);
+
+        $candidates = Team::query()
+            ->when($country !== '', fn (Builder $query) => $query->where(
+                fn (Builder $inner) => $inner->where('country', $country)
+                    ->orWhereNull('country')
+                    ->orWhere('country', ''),
+            ))
+            ->get(['id', 'name'])
+            ->filter(fn (Team $candidate): bool => $candidate->id === $team->id
+                || TeamNameKey::matchesHistorical($candidate->name, $team->name));
+
+        // A bare city name can describe more than one club ("Verona" is both
+        // Hellas and Virtus, "Rangers" is several Scottish sides). When the
+        // shorter name maps to multiple full names, only trust the exact
+        // record so history is never borrowed from the wrong club.
+        $extensions = $candidates
+            ->map(fn (Team $candidate): string => TeamNameKey::for($candidate->name))
+            ->reject(fn (string $candidateKey): bool => $candidateKey === $key)
+            ->unique();
+
+        if ($extensions->count() > 1) {
+            $candidates = $candidates->filter(
+                fn (Team $candidate): bool => TeamNameKey::for($candidate->name) === $key,
+            );
+        }
+
+        return $this->identityTeamIds[$team->id] = $candidates
+            ->pluck('id')
+            ->unique()
+            ->values();
     }
 
     /**
@@ -232,9 +281,23 @@ class Fixture extends Model
             return null;
         }
 
-        $home = $this->home_team_id === $teamId;
-        $scored = $home ? (int) $this->home_score : (int) $this->away_score;
-        $conceded = $home ? (int) $this->away_score : (int) $this->home_score;
+        $isHome = $this->home_team_id === $teamId;
+
+        if (! $isHome && $this->away_team_id !== $teamId) {
+            // The previous match may point at a duplicate team record for the
+            // same club, so resolve the side by identity rather than id.
+            $team = Team::find($teamId);
+            $teamIds = $team !== null ? $this->identityTeamIds($team) : collect();
+
+            $isHome = $teamIds->contains($this->home_team_id);
+
+            if (! $isHome && ! $teamIds->contains($this->away_team_id)) {
+                return null;
+            }
+        }
+
+        $scored = $isHome ? (int) $this->home_score : (int) $this->away_score;
+        $conceded = $isHome ? (int) $this->away_score : (int) $this->home_score;
 
         return $scored > $conceded ? 'W' : ($scored === $conceded ? 'D' : 'L');
     }

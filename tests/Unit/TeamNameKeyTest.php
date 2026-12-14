@@ -39,6 +39,20 @@ class TeamNameKeyTest extends TestCase
         $this->assertFalse(TeamNameKey::matches('Oxford', 'Oxford City'));
     }
 
+    public function test_historical_matching_allows_a_dropped_leading_club_name(): void
+    {
+        $this->assertTrue(TeamNameKey::matchesHistorical('Sociedad', 'Real Sociedad'));
+        $this->assertTrue(TeamNameKey::matchesHistorical('Getafe', 'Getafe'));
+        $this->assertTrue(TeamNameKey::matchesHistorical('Union St. Gilloise', 'Union Saint-Gilloise'));
+
+        // A generic prefix must not pull in every club that uses it, and
+        // reserve or women's sides stay separate.
+        $this->assertFalse(TeamNameKey::matchesHistorical('Real', 'Real Sociedad'));
+        $this->assertFalse(TeamNameKey::matchesHistorical('Real Sociedad III', 'Real Sociedad'));
+        $this->assertFalse(TeamNameKey::matchesHistorical('Real Sociedad W', 'Real Sociedad'));
+        $this->assertFalse(TeamNameKey::matchesHistorical('Manchester United', 'Manchester City'));
+    }
+
     /**
      * @return array<int, array{0: string, 1: string, 2: bool}>
      */

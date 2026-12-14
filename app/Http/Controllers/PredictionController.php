@@ -208,20 +208,31 @@ class PredictionController extends Controller
         $user = request()->user();
         $fixture->loadMissing(['predictions.market', 'recommendedPredictions.market']);
 
+        // The engine reports the sample quality behind each output. A score
+        // below the floor means it only saw league base rates, so the result
+        // must not be presented as a model call even though we keep the
+        // probabilities for internal review.
         $accessiblePredictions = $access->accessiblePredictions($fixture->predictions, $user);
-        $fixture->setRelation('predictions', $accessiblePredictions);
+        $reliablePredictions = $accessiblePredictions
+            ->filter(fn (Prediction $prediction): bool => $prediction->hasReliableData())
+            ->values();
+        $insufficientData = $accessiblePredictions->isNotEmpty() && $reliablePredictions->isEmpty();
+
+        $fixture->setRelation('predictions', $reliablePredictions);
         $fixture->setRelation(
             'recommendedPredictions',
-            $access->accessiblePredictions($fixture->recommendedPredictions, $user),
+            $access->accessiblePredictions($fixture->recommendedPredictions, $user)
+                ->filter(fn (Prediction $prediction): bool => $prediction->hasReliableData())
+                ->values(),
         );
 
-        $predictionsByMarket = $accessiblePredictions
+        $predictionsByMarket = $reliablePredictions
             ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active)
             ->groupBy('prediction_market_id')
             ->sortBy(fn (Collection $group) => $group->first()->market->sort_order);
 
         $bestPrediction = $access->bestAccessiblePrediction($fixture, $user);
-        $valuePredictions = $accessiblePredictions
+        $valuePredictions = $reliablePredictions
             ->filter(fn (Prediction $prediction): bool => $prediction->value_edge !== null && (float) $prediction->value_edge > 0)
             ->sortByDesc('value_edge')
             ->take(3);
@@ -256,6 +267,7 @@ class PredictionController extends Controller
             'chartData' => $this->chartData($predictionsByMarket),
             'dataMode' => SystemSetting::get('football.data_mode', 'demo'),
             'quality' => $qualityService->forFixture($fixture),
+            'insufficientData' => $insufficientData,
             'isWatched' => request()->user()?->watchedFixtures()->whereKey($fixture->id)->exists() ?? false,
         ]);
     }

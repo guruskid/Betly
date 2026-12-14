@@ -1,0 +1,109 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\PredictionConfidence;
+use App\Models\Fixture;
+use App\Models\Prediction;
+use App\Models\PredictionMarket;
+use App\Services\Billing\PlanAccessService;
+use App\Services\Prediction\PredictionService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class PredictionDataQualityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_a_fixture_without_match_history_does_not_publish_a_model_call(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => true,
+                    'data_quality' => 0.15,
+                    'expected_goals' => ['home' => 1.74, 'away' => 1.16, 'total' => 2.9],
+                    'markets' => [
+                        [
+                            'code' => 'match_result',
+                            'name' => 'Match Result',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 50.51, 'confidence' => 'medium', 'explanation' => 'League baseline.'],
+                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 25.25, 'confidence' => 'low', 'explanation' => 'League baseline.'],
+                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 24.24, 'confidence' => 'low', 'explanation' => 'League baseline.'],
+                            ],
+                        ],
+                        [
+                            'code' => 'btts',
+                            'name' => 'Both Teams To Score',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'yes', 'label' => 'Both Teams To Score — Yes', 'probability' => 54.0, 'confidence' => 'medium', 'explanation' => 'League baseline.'],
+                                ['code' => 'no', 'label' => 'Both Teams To Score — No', 'probability' => 46.0, 'confidence' => 'low', 'explanation' => 'League baseline.'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => true],
+            ]),
+        ]);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame(5, $result['predictions']);
+        $this->assertSame(0, Prediction::query()->where('fixture_id', $fixture->id)->where('is_recommended', true)->count());
+        $this->assertSame(0.15, (float) Prediction::query()->where('fixture_id', $fixture->id)->value('data_quality'));
+        $this->assertNull($fixture->fresh()->bestPrediction());
+
+        $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('Insufficient data')
+            ->assertSee('Not enough match history')
+            ->assertDontSee('Model call')
+            ->assertDontSee('Home Win');
+    }
+
+    public function test_a_low_quality_prediction_is_never_shown_as_the_model_call(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 50.51,
+            'confidence' => PredictionConfidence::Medium,
+            'data_quality' => 0.15,
+            'is_recommended' => true,
+        ]);
+
+        $this->assertNull($fixture->fresh()->bestPrediction());
+        $this->assertNull(app(PlanAccessService::class)->bestAccessiblePrediction($fixture->fresh(), null));
+
+        $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('Insufficient data')
+            ->assertDontSee('Model call')
+            ->assertDontSee('Home Win')
+            ->assertDontSee('50.5%');
+
+        $this->get(route('predictions.index'))
+            ->assertOk()
+            ->assertSee('Not enough match data')
+            ->assertDontSee('Home Win');
+    }
+}

@@ -254,7 +254,10 @@ class PlanAccessService
             return $best;
         }
 
-        $accessible = $this->accessiblePredictions($fixture->predictions, $user);
+        $accessible = $this->accessiblePredictions(
+            $fixture->predictions->filter(fn (Prediction $prediction): bool => $prediction->hasReliableData()),
+            $user,
+        );
 
         return $accessible->where('is_recommended', true)->sortByDesc('probability')->first()
             ?? $accessible->sortByDesc('probability')->first();

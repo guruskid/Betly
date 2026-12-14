@@ -29,7 +29,7 @@ class Fixture extends Model
      *
      * @var array<int, Collection<int, int>>
      */
-    private array $identityTeamIds = [];
+    private array $teamIdentityCache = [];
 
     /**
      * @return array<string, string>
@@ -83,7 +83,7 @@ class Fixture extends Model
 
     public function recommendedPredictions(): HasMany
     {
-        return $this->predictions()->where('is_recommended', true);
+        return $this->predictions()->where('is_recommended', true)->reliableData();
     }
 
     public function scopeUpcoming(Builder $query): Builder
@@ -177,8 +177,8 @@ class Fixture extends Model
     {
         $this->loadMissing(['homeTeam', 'awayTeam']);
 
-        $homeIds = $this->identityTeamIds($this->homeTeam);
-        $awayIds = $this->identityTeamIds($this->awayTeam);
+        $homeIds = $this->teamIdentityIds($this->homeTeam);
+        $awayIds = $this->teamIdentityIds($this->awayTeam);
 
         return Fixture::query()
             ->whereKeyNot($this->id)
@@ -211,8 +211,10 @@ class Fixture extends Model
      */
     public function recentFormFor(Team $team, int $limit = 5): Collection
     {
-        return TeamForm::query()
-            ->where('team_id', $team->id)
+        $teamIds = $this->teamIdentityIds($team);
+
+        $form = TeamForm::query()
+            ->whereIn('team_id', $teamIds)
             ->where(fn (Builder $query) => $query
                 ->whereNull('fixture_id')
                 ->orWhere('fixture_id', '!=', $this->id))
@@ -220,6 +222,53 @@ class Fixture extends Model
             ->latest('played_at')
             ->limit($limit)
             ->get();
+
+        if ($form->count() >= $limit) {
+            return $form;
+        }
+
+        // `team_form` is only backfilled for competitions that were synced
+        // with form recording enabled. The completed fixtures are the source
+        // of truth, so fill the gap rather than showing an empty run of form.
+        $knownFixtures = $form->pluck('fixture_id')->filter()->all();
+
+        $derived = static::query()
+            ->whereKeyNot($this->id)
+            ->where('status', FixtureStatus::Finished->value)
+            ->whereNotNull('home_score')
+            ->whereNotNull('away_score')
+            ->where('kickoff_at', '<', $this->kickoff_at)
+            ->where(fn (Builder $query) => $query
+                ->whereIn('home_team_id', $teamIds)
+                ->orWhereIn('away_team_id', $teamIds))
+            ->latest('kickoff_at')
+            ->limit($limit * 3)
+            ->get()
+            ->reject(fn (self $match): bool => in_array($match->id, $knownFixtures, true))
+            ->map(function (self $match) use ($team, $teamIds): TeamForm {
+                $isHome = $teamIds->contains($match->home_team_id);
+                $goalsFor = $isHome ? (int) $match->home_score : (int) $match->away_score;
+                $goalsAgainst = $isHome ? (int) $match->away_score : (int) $match->home_score;
+                $result = $goalsFor > $goalsAgainst ? 'W' : ($goalsFor === $goalsAgainst ? 'D' : 'L');
+
+                return new TeamForm([
+                    'team_id' => $team->id,
+                    'league_id' => $match->league_id,
+                    'fixture_id' => $match->id,
+                    'played_at' => $match->kickoff_at,
+                    'is_home' => $isHome,
+                    'result' => $result,
+                    'goals_for' => $goalsFor,
+                    'goals_against' => $goalsAgainst,
+                    'points' => $result === 'W' ? 3 : ($result === 'D' ? 1 : 0),
+                ]);
+            });
+
+        return $form
+            ->concat($derived)
+            ->sortByDesc(fn (TeamForm $entry): int => $entry->played_at?->getTimestamp() ?? 0)
+            ->take($limit)
+            ->values();
     }
 
     /**
@@ -228,7 +277,7 @@ class Fixture extends Model
     public function previousMatchFor(int $teamId): ?self
     {
         $team = Team::find($teamId);
-        $teamIds = $team !== null ? $this->identityTeamIds($team) : collect([$teamId]);
+        $teamIds = $team !== null ? $this->teamIdentityIds($team) : collect([$teamId]);
 
         return static::query()
             ->whereKeyNot($this->id)
@@ -254,10 +303,10 @@ class Fixture extends Model
      *
      * @return Collection<int, int>
      */
-    private function identityTeamIds(Team $team): Collection
+    public function teamIdentityIds(Team $team): Collection
     {
-        if (isset($this->identityTeamIds[$team->id])) {
-            return $this->identityTeamIds[$team->id];
+        if (isset($this->teamIdentityCache[$team->id])) {
+            return $this->teamIdentityCache[$team->id];
         }
 
         $country = trim((string) $team->country);
@@ -288,7 +337,7 @@ class Fixture extends Model
             );
         }
 
-        return $this->identityTeamIds[$team->id] = $candidates
+        return $this->teamIdentityCache[$team->id] = $candidates
             ->pluck('id')
             ->unique()
             ->values();
@@ -309,7 +358,7 @@ class Fixture extends Model
             // The previous match may point at a duplicate team record for the
             // same club, so resolve the side by identity rather than id.
             $team = Team::find($teamId);
-            $teamIds = $team !== null ? $this->identityTeamIds($team) : collect();
+            $teamIds = $team !== null ? $this->teamIdentityIds($team) : collect();
 
             $isHome = $teamIds->contains($this->home_team_id);
 

@@ -127,6 +127,9 @@
                                 @elseif ($fixture->has_premium_pick ?? false)
                                     <p class="text-[10px] font-semibold text-[#1d7047]">Premium pick available</p>
                                     <p class="text-[9px] text-slate-500">Unlock Pro to see the model's call.</p>
+                                @elseif (($qualityByFixture[$fixture->id]['sample_size']['coverage_percent'] ?? 0) <= 0)
+                                    <p class="text-[10px] text-slate-500">Not enough match data</p>
+                                    <p class="text-[9px] text-slate-500">No completed matches for these teams yet.</p>
                                 @else
                                     <p class="text-[10px] text-slate-500">Analysis pending</p>
                                 @endif

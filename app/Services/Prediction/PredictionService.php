@@ -191,6 +191,12 @@ class PredictionService
                 ?? null;
             $modelVersion = (string) ($payload['model_version'] ?? 'unknown');
             $experimental = (bool) ($payload['experimental'] ?? true);
+            // A missing score comes from older engine versions; keep their
+            // behaviour. A present but low score means the model only saw
+            // league averages, so the output must not become the model call.
+            $dataQuality = isset($payload['data_quality']) ? (float) $payload['data_quality'] : null;
+            $hasReliableData = $dataQuality === null
+                || $dataQuality >= (float) config('betly.minimum_data_quality', 0.25);
 
             foreach ($payload['markets'] ?? [] as $marketPayload) {
                 $market = PredictionMarket::where('code', $marketPayload['code'] ?? '')->first();
@@ -218,7 +224,7 @@ class PredictionService
                     continue;
                 }
 
-                $recommendedCode = $outcomes->first()['code'];
+                $recommendedCode = $hasReliableData ? $outcomes->first()['code'] : null;
                 $keepCodes = $outcomes->pluck('code')->all();
 
                 Prediction::query()
@@ -246,11 +252,12 @@ class PredictionService
                             'outcome_label' => (string) $outcome['label'],
                             'probability' => $probability,
                             'confidence' => $confidence,
+                            'data_quality' => $dataQuality,
                             'explanation' => (string) ($outcome['explanation'] ?? 'Statistical model output.'),
                             'odds' => $bookmakerOdds,
                             'implied_probability' => $implied,
                             'value_edge' => $edge,
-                            'is_recommended' => $outcome['code'] === $recommendedCode,
+                            'is_recommended' => $recommendedCode !== null && $outcome['code'] === $recommendedCode,
                             'is_experimental' => $experimental,
                             'generated_at' => now(),
                         ],

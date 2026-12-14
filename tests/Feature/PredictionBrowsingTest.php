@@ -382,6 +382,47 @@ class PredictionBrowsingTest extends TestCase
             ->assertSee('Recent form');
     }
 
+    public function test_recent_form_falls_back_to_completed_fixtures_for_a_duplicate_team_record(): void
+    {
+        $this->seed();
+
+        // A provider re-sync can leave the upcoming fixture pointing at "Hull
+        // City" while the completed matches sit on the older "Hull" record.
+        $old = Team::factory()->create(['name' => 'Hull', 'country' => 'England']);
+        $current = Team::factory()->create(['name' => 'Hull City', 'country' => 'England']);
+        $rival = Team::factory()->create(['name' => 'Leeds', 'country' => 'England']);
+
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => $current->id,
+            'away_team_id' => $rival->id,
+            'kickoff_at' => now()->addDay(),
+        ]);
+
+        Fixture::factory()->create([
+            'home_team_id' => $old->id,
+            'away_team_id' => $rival->id,
+            'home_score' => 2,
+            'away_score' => 0,
+            'status' => 'finished',
+            'kickoff_at' => now()->subDays(2),
+        ]);
+        Fixture::factory()->create([
+            'home_team_id' => $rival->id,
+            'away_team_id' => $old->id,
+            'home_score' => 1,
+            'away_score' => 1,
+            'status' => 'finished',
+            'kickoff_at' => now()->subDays(4),
+        ]);
+
+        $this->assertSame(['W', 'D'], $fixture->recentFormFor($current)->pluck('result')->all());
+
+        $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('Recent form')
+            ->assertDontSee('No recent results');
+    }
+
     public function test_a_fixture_without_predictions_has_an_honest_pending_state(): void
     {
         $this->seed();

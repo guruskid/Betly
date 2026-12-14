@@ -60,7 +60,8 @@ class FixtureFeatureBuilder
         bool $useCurrentStandings = true,
         ?Fixture $fixture = null,
     ): array {
-        $matches = $this->recentFixtures($team, $before);
+        $teamIds = $fixture !== null ? $fixture->teamIdentityIds($team) : collect([$team->id]);
+        $matches = $this->recentFixtures($teamIds, $before);
 
         $wins = $draws = $losses = $goalsFor = $goalsAgainst = 0;
         $homeMatches = $homeGoalsFor = $homeGoalsAgainst = 0;
@@ -82,7 +83,7 @@ class FixtureFeatureBuilder
         $lastPlayed = null;
 
         foreach ($matches->values() as $index => $match) {
-            $isHome = $match->home_team_id === $team->id;
+            $isHome = $teamIds->contains($match->home_team_id);
             $teamGoals = $isHome ? (int) $match->home_score : (int) $match->away_score;
             $opponentGoals = $isHome ? (int) $match->away_score : (int) $match->home_score;
 
@@ -321,16 +322,20 @@ class FixtureFeatureBuilder
     /**
      * @return Collection<int, Fixture>
      */
-    private function recentFixtures(Team $team, Carbon $before): Collection
+    /**
+     * @param  Collection<int, int>  $teamIds
+     * @return Collection<int, Fixture>
+     */
+    private function recentFixtures(Collection $teamIds, Carbon $before): Collection
     {
         return Fixture::query()
             ->where('status', 'finished')
             ->whereNotNull('home_score')
             ->whereNotNull('away_score')
             ->where('kickoff_at', '<', $before)
-            ->where(function ($query) use ($team): void {
-                $query->where('home_team_id', $team->id)
-                    ->orWhere('away_team_id', $team->id);
+            ->where(function ($query) use ($teamIds): void {
+                $query->whereIn('home_team_id', $teamIds)
+                    ->orWhereIn('away_team_id', $teamIds);
             })
             // Load both teams' rows: the opponent's row carries the xG faced.
             ->with('statistics')
@@ -344,18 +349,21 @@ class FixtureFeatureBuilder
      */
     private function headToHead(Fixture $fixture, Carbon $before): array
     {
+        $homeIds = $fixture->teamIdentityIds($fixture->homeTeam);
+        $awayIds = $fixture->teamIdentityIds($fixture->awayTeam);
+
         $matches = Fixture::query()
             ->where('status', 'finished')
             ->whereNotNull('home_score')
             ->whereNotNull('away_score')
             ->where('kickoff_at', '<', $before)
-            ->where(function ($query) use ($fixture): void {
-                $query->where(function ($inner) use ($fixture): void {
-                    $inner->where('home_team_id', $fixture->home_team_id)
-                        ->where('away_team_id', $fixture->away_team_id);
-                })->orWhere(function ($inner) use ($fixture): void {
-                    $inner->where('home_team_id', $fixture->away_team_id)
-                        ->where('away_team_id', $fixture->home_team_id);
+            ->where(function ($query) use ($homeIds, $awayIds): void {
+                $query->where(function ($inner) use ($homeIds, $awayIds): void {
+                    $inner->whereIn('home_team_id', $homeIds)
+                        ->whereIn('away_team_id', $awayIds);
+                })->orWhere(function ($inner) use ($homeIds, $awayIds): void {
+                    $inner->whereIn('home_team_id', $awayIds)
+                        ->whereIn('away_team_id', $homeIds);
                 });
             })
             ->latest('kickoff_at')
@@ -370,7 +378,8 @@ class FixtureFeatureBuilder
         foreach ($matches as $match) {
             $totalGoals += (int) $match->home_score + (int) $match->away_score;
 
-            $homeTeamWon = $match->home_team_id === $fixture->home_team_id
+            $homeIsCurrentHome = $homeIds->contains($match->home_team_id);
+            $homeTeamWon = $homeIsCurrentHome
                 ? $match->home_score > $match->away_score
                 : $match->away_score > $match->home_score;
             $isDraw = $match->home_score === $match->away_score;
@@ -383,12 +392,12 @@ class FixtureFeatureBuilder
                 $awayWins++;
             }
 
-            $homeGoals += $match->home_team_id === $fixture->home_team_id
+            $homeGoals += $homeIsCurrentHome
                 ? (int) $match->home_score
                 : (int) $match->away_score;
-            $awayGoals += $match->home_team_id === $fixture->away_team_id
-                ? (int) $match->home_score
-                : (int) $match->away_score;
+            $awayGoals += $homeIsCurrentHome
+                ? (int) $match->away_score
+                : (int) $match->home_score;
         }
 
         $count = $matches->count();

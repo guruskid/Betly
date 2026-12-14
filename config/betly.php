@@ -18,6 +18,13 @@ return [
     'minimum_training_samples' => (int) env('AI_MIN_TRAINING_SAMPLES', 300),
     'experimental_notice' => 'Experimental model: probabilities are statistical estimates, not guarantees. Confirm line-ups and team news before betting.',
 
+    /*
+    | The engine reports a 0–1 quality score from the recent-form sample it was
+    | given. Below this floor the output is essentially a league-average guess,
+    | so the board withholds a model call instead of presenting it as a pick.
+    */
+    'minimum_data_quality' => (float) env('AI_MINIMUM_DATA_QUALITY', 0.25),
+
     'confidence' => [
         'high' => (float) env('AI_CONFIDENCE_HIGH', 70),
         'medium' => (float) env('AI_CONFIDENCE_MEDIUM', 50),

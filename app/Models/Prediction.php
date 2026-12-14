@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'fixture_id', 'prediction_market_id', 'model_version', 'outcome_code', 'outcome_label',
-    'probability', 'confidence', 'explanation', 'odds', 'implied_probability', 'value_edge',
+    'probability', 'confidence', 'data_quality', 'explanation', 'odds', 'implied_probability', 'value_edge',
     'is_recommended', 'is_experimental', 'generated_at', 'locked_at',
 ])]
 class Prediction extends Model
@@ -27,6 +27,7 @@ class Prediction extends Model
     {
         return [
             'probability' => 'decimal:2',
+            'data_quality' => 'float',
             'odds' => 'decimal:3',
             'implied_probability' => 'decimal:2',
             'value_edge' => 'decimal:2',
@@ -78,6 +79,28 @@ class Prediction extends Model
     public function scopeRecommended(Builder $query): Builder
     {
         return $query->where('is_recommended', true);
+    }
+
+    /**
+     * Keep outputs the engine had enough recent form to support.
+     *
+     * A missing score comes from older engine versions and stays visible so a
+     * deploy does not blank the whole board. A present score below the floor is
+     * a league-average guess and must not surface as a pick.
+     */
+    public function scopeReliableData(Builder $query): Builder
+    {
+        $minimum = (float) config('betly.minimum_data_quality', 0.25);
+
+        return $query->where(function (Builder $inner) use ($minimum): void {
+            $inner->whereNull('data_quality')->orWhere('data_quality', '>=', $minimum);
+        });
+    }
+
+    public function hasReliableData(): bool
+    {
+        return $this->data_quality === null
+            || (float) $this->data_quality >= (float) config('betly.minimum_data_quality', 0.25);
     }
 
     public function scopeForUpcoming(Builder $query): Builder

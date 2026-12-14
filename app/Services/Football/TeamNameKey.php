@@ -72,6 +72,18 @@ class TeamNameKey
      *
      * @var array<int, array{0: string, 1: string}>
      */
+    /**
+     * Leading words that describe many clubs ("Real", "Atletico") and so
+     * cannot identify one on their own. A one-word name made only of these
+     * must not borrow the history of every longer name that starts with it.
+     *
+     * @var array<int, string>
+     */
+    private const GENERIC_PREFIX_TOKENS = [
+        'real', 'atletico', 'athletic', 'sporting', 'union', 'deportivo',
+        'racing', 'inter', 'olympique',
+    ];
+
     public const DISTINCT_PAIRS = [
         ['dundee', 'dundee united'],
         ['oxford', 'oxford city'],
@@ -195,6 +207,7 @@ class TeamNameKey
      */
     private const TOKEN_ALIASES = [
         'wolves' => 'wolverhampton',
+        'espanyol' => 'espanol',
         'mgladbach' => 'monchengladbach',
         'tai' => 'taee',
         'paksi' => 'paks',
@@ -285,15 +298,57 @@ class TeamNameKey
             return true;
         }
 
-        [$shorter, $longer] = count($left) <= count($right) ? [$left, $right] : [$right, $left];
-
-        if (count($shorter) === count($longer)
-            || array_slice($longer, -count($shorter)) !== $shorter) {
+        if (self::isDistinctPair($left, $right)) {
             return false;
         }
 
+        [$shorter, $longer] = count($left) <= count($right) ? [$left, $right] : [$right, $left];
+
+        if (count($shorter) === count($longer)) {
+            return false;
+        }
+
+        $isSuffix = array_slice($longer, -count($shorter)) === $shorter;
+        $isPrefix = array_slice($longer, 0, count($shorter)) === $shorter;
+
+        if (! $isSuffix && ! $isPrefix) {
+            return false;
+        }
+
+        if ($isPrefix
+            && count($shorter) === 1
+            && in_array($shorter[0], self::GENERIC_PREFIX_TOKENS, true)) {
+            return false;
+        }
+
+        $extra = $isSuffix
+            ? array_slice($longer, 0, count($longer) - count($shorter))
+            : array_slice($longer, count($shorter));
+
         return array_intersect($shorter, self::QUALIFIER_TOKENS) === []
-            && array_intersect(array_slice($longer, 0, count($longer) - count($shorter)), self::QUALIFIER_TOKENS) === [];
+            && array_intersect($extra, self::QUALIFIER_TOKENS) === [];
+    }
+
+    /**
+     * @param  array<int, string>  $left
+     * @param  array<int, string>  $right
+     */
+    private static function isDistinctPair(array $left, array $right): bool
+    {
+        $leftKey = implode(' ', $left);
+        $rightKey = implode(' ', $right);
+
+        foreach (self::DISTINCT_PAIRS as [$first, $second]) {
+            $firstKey = self::for($first);
+            $secondKey = self::for($second);
+
+            if (($leftKey === $firstKey && $rightKey === $secondKey)
+                || ($leftKey === $secondKey && $rightKey === $firstKey)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

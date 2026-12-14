@@ -141,6 +141,10 @@
                             <div class="h-full rounded-full bg-[#9dbfa6]" style="width: {{ min(100, (float) $bestPrediction->probability) }}%"></div>
                         </div>
                         <p class="mt-2 line-clamp-2 text-[10px] leading-relaxed text-[#b4ccbc]">{{ $bestPrediction->explanation }}</p>
+                    @elseif ($insufficientData)
+                        <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#9ebbaa]">Model</p>
+                        <p class="mt-2 text-sm font-semibold text-[#f7f5ee]">Insufficient data</p>
+                        <p class="mt-1 text-[10px] leading-relaxed text-[#9ebbaa]">No completed matches in the dataset for these teams, so no model call is published.</p>
                     @else
                         <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#9ebbaa]">Model</p>
                         <p class="mt-2 text-sm font-semibold text-[#f7f5ee]">Analysis pending</p>
@@ -260,6 +264,8 @@
                             @endif
                         @endforeach
                     </div>
+                @elseif ($insufficientData)
+                    <x-empty-state class="mt-4 border-0 bg-transparent" icon="database" title="Not enough match history" description="Neither side has a completed match in the dataset before this kick-off. Probabilities would be a league-average guess, so the model call is withheld until real form is available." />
                 @else
                     <x-empty-state class="mt-4 border-0 bg-transparent" icon="brain" title="Predictions are being prepared" description="The model has not published this fixture yet. Check back shortly." />
                     @if (auth()->user()?->isAdmin())

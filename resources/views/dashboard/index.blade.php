@@ -42,10 +42,16 @@
                             </div>
                             <div class="flex items-center justify-between gap-3 pl-0 sm:justify-end">
                                 <span class="font-mono text-sm font-bold text-electric-300">{{ number_format((float) $prediction->probability, 1) }}%</span>
-                                @if ($prediction->fixture->isPredictionOpen() && ! $prediction->isLocked())
-                                    <form method="POST" action="{{ route('builder.add', $prediction) }}">
+                                @if (in_array($prediction->id, $slipIds ?? [], true))
+                                    <span class="inline-flex h-8 items-center gap-1 rounded-lg border border-[#cfe0d4] bg-[#edf4ee] px-2.5 text-[10px] font-semibold text-[#1d7047]" title="{{ $prediction->outcome_label }} is in your slip">
+                                        <i data-lucide="check" class="h-3 w-3"></i> Added
+                                    </span>
+                                @elseif ($prediction->fixture->isPredictionOpen() && ! $prediction->isLocked())
+                                    <form method="POST" action="{{ route('builder.add', $prediction) }}" data-builder-add>
                                         @csrf
-                                        <button type="submit" class="icon-btn h-8 w-8" title="Add to builder"><i data-lucide="plus" class="h-3.5 w-3.5"></i></button>
+                                        <button type="submit" class="inline-flex h-8 items-center gap-1 rounded-lg border border-[#d9ded7] bg-[#f7f7f2] px-2.5 text-[10px] font-semibold text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $prediction->outcome_label }} to builder">
+                                            <i data-lucide="plus" class="h-3 w-3"></i> Add
+                                        </button>
                                     </form>
                                 @endif
                             </div>

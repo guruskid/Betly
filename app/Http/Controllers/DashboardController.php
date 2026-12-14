@@ -114,6 +114,9 @@ class DashboardController extends Controller
             'recommendations' => $recommendations,
             'platform' => $analytics->platformStats(),
             'builderCount' => count((array) Session::get('builder.selections', [])),
+            'slipIds' => collect((array) Session::get('builder.selections', []))
+                ->map(fn ($id): int => (int) $id)
+                ->all(),
         ]);
     }
 

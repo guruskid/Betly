@@ -208,6 +208,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::patch('/ai', [AiSettingsController::class, 'update'])->name('ai.update');
     Route::post('/ai/train', [AiSettingsController::class, 'train'])->name('ai.train');
     Route::post('/ai/generate', [AiSettingsController::class, 'generate'])->name('ai.generate');
+    Route::post('/ai/analysis', [AiSettingsController::class, 'queueAnalysis'])->name('ai.analysis.queue');
 
     Route::get('/integrations/football', [FootballIntegrationController::class, 'index'])->name('integrations.football');
     Route::patch('/integrations/football', [FootballIntegrationController::class, 'update'])->name('integrations.football.update');

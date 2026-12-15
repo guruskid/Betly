@@ -99,6 +99,7 @@ abstract interface class AppRepository {
   void setAccessToken(String? token);
   Future<BootstrapData> fetchBootstrap();
   Future<FixtureView> fetchFixture(String id);
+  Future<AiAnalysis?> fetchFixtureAnalysis(String id);
   Future<List<FixtureView>> fetchLiveFixtures();
   Future<List<HistoryRecord>> fetchHistory();
   Future<AuthResult> login(String email, String password);

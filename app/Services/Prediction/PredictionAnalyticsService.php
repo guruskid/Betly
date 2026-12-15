@@ -184,6 +184,105 @@ class PredictionAnalyticsService
     }
 
     /**
+     * Brier score and log loss for settled binary goal markets.
+     *
+     * 1X2 rows are excluded because a single outcome row carries only the
+     * probability assigned to that pick, not a full three-way distribution;
+     * scoring it as binary would misrepresent the model. Goal markets (BTTS,
+     * over/under, half-time goals) are genuine binary events.
+     *
+     * @return array{samples: int, brier_score: float|null, log_loss: float|null}
+     */
+    public function scoring(): array
+    {
+        return Cache::remember('analytics.scoring', now()->addMinutes(5), function (): array {
+            $rows = PredictionHistory::query()->where('is_backtest', false)
+                ->whereIn('status', ['won', 'lost'])
+                ->where(function ($query): void {
+                    $query->where('market_name', 'like', 'Total Goals%')
+                        ->orWhere('market_name', 'like', 'Both Teams%')
+                        ->orWhere('market_name', 'like', 'Half-time Goals%');
+                })
+                ->get(['probability', 'status']);
+
+            $brier = $logLoss = 0.0;
+            $samples = $rows->count();
+
+            foreach ($rows as $row) {
+                $probability = min(0.999, max(0.001, (float) $row->probability / 100));
+                $won = $row->status === 'won' ? 1.0 : 0.0;
+                $brier += ($probability - $won) ** 2;
+                $logLoss -= ($won * log($probability)) + ((1 - $won) * log(1 - $probability));
+            }
+
+            return [
+                'samples' => $samples,
+                'brier_score' => $samples > 0 ? round($brier / $samples, 4) : null,
+                'log_loss' => $samples > 0 ? round($logLoss / $samples, 4) : null,
+            ];
+        });
+    }
+
+    /**
+     * Reliability buckets: what the model promised versus what happened.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function calibration(): Collection
+    {
+        $rows = Cache::remember('analytics.calibration', now()->addMinutes(5), function (): array {
+            return PredictionHistory::query()->where('is_backtest', false)
+                ->whereIn('status', ['won', 'lost'])
+                ->selectRaw("FLOOR(probability / 10) * 10 as bucket, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins, AVG(probability) as predicted")
+                ->groupBy('bucket')
+                ->orderBy('bucket')
+                ->get()
+                ->map(function ($row): array {
+                    $total = (int) $row->total;
+                    $wins = (int) $row->wins;
+                    $predicted = round((float) $row->predicted, 1);
+                    $observed = $total > 0 ? round(($wins / $total) * 100, 1) : 0.0;
+
+                    return [
+                        'bucket' => (string) ((int) $row->bucket).'–'.(((int) $row->bucket) + 9).'%',
+                        'total' => $total,
+                        'wins' => $wins,
+                        'predicted' => $predicted,
+                        'observed' => $observed,
+                        'gap' => round($observed - $predicted, 1),
+                    ];
+                })->all();
+        });
+
+        return collect($rows);
+    }
+
+    /**
+     * Settled performance grouped by the model version that produced the call.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function byModelVersion(): Collection
+    {
+        $rows = Cache::remember('analytics.by_model_version', now()->addMinutes(5), function (): array {
+            return PredictionHistory::query()->where('is_backtest', false)
+                ->whereIn('status', ['won', 'lost'])
+                ->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.model_version')) as model_version, COUNT(*) as total, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) as wins")
+                ->groupBy('model_version')
+                ->orderByDesc('total')
+                ->get()
+                ->map(fn ($row): array => [
+                    'model_version' => $row->model_version ?: 'unknown',
+                    'total' => (int) $row->total,
+                    'wins' => (int) $row->wins,
+                    'accuracy' => (int) $row->total > 0 ? round(((int) $row->wins / (int) $row->total) * 100, 1) : 0.0,
+                ])->all();
+        });
+
+        return collect($rows);
+    }
+
+    /**
      * @return Collection<int, array<string, mixed>>
      */
     public function unmatchedSettlements(): Collection
@@ -211,7 +310,7 @@ class PredictionAnalyticsService
 
     public function clearCache(): void
     {
-        foreach (['overview', 'by_market', 'by_league', 'by_confidence', 'platform', 'timeline.daily', 'timeline.weekly', 'timeline.monthly'] as $key) {
+        foreach (['overview', 'by_market', 'by_league', 'by_confidence', 'platform', 'timeline.daily', 'timeline.weekly', 'timeline.monthly', 'scoring', 'calibration', 'by_model_version'] as $key) {
             Cache::forget('analytics.'.$key);
         }
     }

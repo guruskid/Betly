@@ -96,15 +96,65 @@ Health check: `GET /health`
 
 Interactive docs: `http://127.0.0.1:8100/docs`
 
+The optional Qwen3 review layer requires a local [Ollama](https://ollama.com) server:
+
+```bash
+ollama serve
+ollama pull qwen3:4b
+```
+
+Copy `.env.example` to `.env` and set `OLLAMA_ENABLED=true` to enable it. The engine
+still serves predictions when Ollama is stopped: `/analysis` falls back to a
+deterministic summary built from the same evidence pack.
+
 ## Endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | Service/model health |
+| GET | `/ai/health` | Ollama reachability, configured model and installed models |
 | GET | `/model` | Version, samples, validation metrics, experimental flag |
 | POST | `/predict` | Batch prediction for up to 50 fixtures |
+| POST | `/analysis` | Review stored model output with Qwen3 (JSON only, validated) |
 | POST | `/train` | Train/calibrate on historical matches |
 | POST | `/backtest` | Leakage-safe walk-forward backtest; never writes an artifact |
+
+### `POST /analysis`
+
+Input is the trusted feature payload plus the probability output already stored
+by Laravel. The model only writes prose; probabilities, fixture ids and market
+names in the response come from the request, never from the language model.
+
+```json
+{
+  "features": {"fixture": {"fixture_id": 12}, "home": {}, "away": {}},
+  "prediction": {
+    "model_version": "betly-xgb-1.0.0",
+    "experimental": true,
+    "data_quality": 0.72,
+    "expected_goals": {"home": 1.62, "away": 1.18},
+    "markets": [
+      {"code": "match_result", "name": "Match Result", "outcomes": [
+        {"code": "home", "label": "Home Win", "probability": 48.93}
+      ]}
+    ]
+  }
+}
+```
+
+The response contains `analysis` (validated prose), `evidence` (statistical,
+XGBoost and ensemble vectors plus disagreements), and `llm` (attempt, latency,
+cache hit, token counts, error code). It is never called on a page request: the
+Laravel `GeneratePredictionAnalysisJob` owns it.
+
+Output is rejected and replaced with the deterministic analysis when the model
+returns empty or echoed JSON (`empty_analysis`) or quotes a percentage that was
+not in the evidence pack (`invented_percentage`). Other codes include
+`invalid_response`, `timeout`, `unavailable` and `disabled`.
+
+CPU-only inference is slow. Keep `OLLAMA_MAX_CONCURRENCY=1`, `OLLAMA_NUM_THREAD`
+at or below the vCPU count and `OLLAMA_MAX_OUTPUT_TOKENS` small so one call fits
+inside `OLLAMA_TIMEOUT`.
 
 ### `POST /predict`
 

@@ -39,6 +39,19 @@ class ApiAppRepository implements AppRepository {
   }
 
   @override
+  Future<AiAnalysis?> fetchFixtureAnalysis(String id) async {
+    final json = await _client.get('fixtures/$id/analysis');
+    final body = _unwrap(json);
+    if (body.isEmpty) {
+      return null;
+    }
+    if (body['analysis'] == null && body['status'] == null) {
+      return null;
+    }
+    return AiAnalysis.fromJson(body);
+  }
+
+  @override
   Future<List<FixtureView>> fetchLiveFixtures() async {
     final json = await _client.get('fixtures/live');
     return _list(json, 'fixtures')

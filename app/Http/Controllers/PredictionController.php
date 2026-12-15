@@ -7,10 +7,12 @@ use App\Models\Fixture;
 use App\Models\League;
 use App\Models\LeagueStanding;
 use App\Models\Prediction;
+use App\Models\PredictionAnalysis;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\KeystoneService;
+use App\Services\Prediction\PredictionAnalysisService;
 use App\Services\Prediction\PredictionQualityService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -38,7 +40,13 @@ class PredictionController extends Controller
         $query = Fixture::query()
             ->openForPredictions()
             ->real()
+            // A fixture without reliable model data has nothing to publish on
+            // the board; keep it reachable only by direct fixture URL.
+            ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData())
             ->withExists('predictions')
+            ->withExists(['analysis as has_analysis' => fn ($analysis) => $analysis
+                ->where('status', PredictionAnalysis::STATUS_COMPLETED)
+                ->whereNotNull('payload')])
             ->with([
                 'league',
                 'homeTeam',
@@ -147,6 +155,7 @@ class PredictionController extends Controller
         $query = Fixture::query()
             ->liveNow()
             ->real()
+            ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData())
             ->with([
                 'league',
                 'homeTeam',
@@ -188,7 +197,10 @@ class PredictionController extends Controller
         return view('live.index', [
             'fixtures' => $fixtures,
             'summary' => $summary,
-            'leagues' => League::filterOptions(fn (Builder $query) => $query->liveNow()->real()),
+            'leagues' => League::filterOptions(fn (Builder $query) => $query
+                ->liveNow()
+                ->real()
+                ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData())),
             'filters' => $filters,
         ]);
     }
@@ -197,6 +209,7 @@ class PredictionController extends Controller
         Fixture $fixture,
         PredictionQualityService $qualityService,
         PlanAccessService $access,
+        PredictionAnalysisService $analysisService,
     ): View {
         $fixture->load([
             'league',
@@ -255,6 +268,8 @@ class PredictionController extends Controller
             ->get()
             ->keyBy('team_id');
 
+        $analysis = $analysisService->forFixture($fixture);
+
         return view('predictions.show', [
             'fixture' => $fixture,
             'predictionsByMarket' => $predictionsByMarket,
@@ -269,6 +284,8 @@ class PredictionController extends Controller
             'dataMode' => SystemSetting::get('football.data_mode', 'demo'),
             'quality' => $qualityService->forFixture($fixture),
             'insufficientData' => $insufficientData,
+            'analysis' => $analysis,
+            'analysisPending' => $analysis === null && $analysisService->isPending($fixture),
             'isWatched' => request()->user()?->watchedFixtures()->whereKey($fixture->id)->exists() ?? false,
         ]);
     }

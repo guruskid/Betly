@@ -42,6 +42,15 @@ Schedule::command('betly:sync-market-odds --days=7 --limit=120')
     ->onOneServer()
     ->name('market-odds-sync');
 
+// Football-Data.co.uk publishes finished results for the top five European
+// leagues. A daily refresh keeps recent form current for the fixtures the
+// primary live feed only lists a few days ahead.
+Schedule::command('football:import-free')
+    ->dailyAt('03:20')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('top-league-history');
+
 $sportApiConfigured = fn (): bool => filled(config('football.sportapi_key'));
 $apiFootballConfigured = fn (): bool => filled(config('football.api_key'));
 
@@ -133,6 +142,17 @@ Schedule::command('betly:backtest-ai --real-only --folds=4')
     ->onOneServer()
     ->runInBackground()
     ->name('ai-model-backtest');
+
+// Dedicated Qwen review queue. It only inspects fixtures that already have
+// predictions; the job itself never touches the prediction pipeline. Closest
+// kick-offs are queued first and the batch size matches the CPU budget (about
+// 45-50 reviews per hour), so every upcoming match gets reviewed automatically
+// before it starts without building a multi-day queue.
+Schedule::command('betly:queue-prediction-analyses --limit=4')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('ai-analysis-queue');
 
 Schedule::command('betly:prune-sports-logs --days=30')
     ->dailyAt('03:30')

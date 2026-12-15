@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import shutil
 import threading
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -433,14 +434,58 @@ def predict_with_bundle(
     features: FixtureFeatures,
     bundle: dict[str, object] | None,
 ) -> tuple[float, float, np.ndarray, str, bool]:
+    components = prediction_components(features, bundle)
+
+    return (
+        components.expected_home,
+        components.expected_away,
+        components.blended_outcomes,
+        components.version,
+        components.ml_active,
+    )
+
+
+@dataclass
+class PredictionComponents:
+    """Statistical, machine-learning and blended output kept separately.
+
+    The ensemble is what gets served, but the analysis layer needs the
+    disagreement between the two mathematical sources. Keeping the components
+    together avoids training the same model twice per request.
+    """
+
+    expected_home: float
+    expected_away: float
+    statistical_outcomes: np.ndarray
+    ml_outcomes: np.ndarray | None
+    ml_expected_home: float | None
+    ml_expected_away: float | None
+    blended_outcomes: np.ndarray
+    version: str
+    ml_active: bool
+
+
+def prediction_components(
+    features: FixtureFeatures,
+    bundle: dict[str, object] | None,
+) -> PredictionComponents:
     statistical = build_goal_model(features)
+    statistical_outcomes = np.asarray(
+        [statistical.home_probability, statistical.draw_probability, statistical.away_probability]
+    )
+    statistical_version = f"betly-poisson-{get_settings().version}"
+
     if bundle is None:
-        return (
-            statistical.expected_home,
-            statistical.expected_away,
-            np.asarray([statistical.home_probability, statistical.draw_probability, statistical.away_probability]),
-            f"betly-poisson-{get_settings().version}",
-            False,
+        return PredictionComponents(
+            expected_home=statistical.expected_home,
+            expected_away=statistical.expected_away,
+            statistical_outcomes=statistical_outcomes,
+            ml_outcomes=None,
+            ml_expected_home=None,
+            ml_expected_away=None,
+            blended_outcomes=statistical_outcomes,
+            version=statistical_version,
+            ml_active=False,
         )
 
     try:
@@ -461,30 +506,36 @@ def predict_with_bundle(
         # A silent fallback previously hid a missing import and every fixture
         # was scored by the Poisson baseline despite a trained model.
         logger.exception("Falling back to the statistical baseline for fixture %s", features.fixture.fixture_id)
-        return (
-            statistical.expected_home,
-            statistical.expected_away,
-            np.asarray([statistical.home_probability, statistical.draw_probability, statistical.away_probability]),
-            f"betly-poisson-{get_settings().version}",
-            False,
+        return PredictionComponents(
+            expected_home=statistical.expected_home,
+            expected_away=statistical.expected_away,
+            statistical_outcomes=statistical_outcomes,
+            ml_outcomes=None,
+            ml_expected_home=None,
+            ml_expected_away=None,
+            blended_outcomes=statistical_outcomes,
+            version=statistical_version,
+            ml_active=False,
         )
 
     goals_weight = float(bundle.get("goals_weight", 0.0))
     outcome_weight = float(bundle.get("outcome_weight", 0.0))
     expected_home = ((1 - goals_weight) * statistical.expected_home) + (goals_weight * ml_home)
     expected_away = ((1 - goals_weight) * statistical.expected_away) + (goals_weight * ml_away)
-    blended_outcomes = ((1 - outcome_weight) * np.asarray([statistical.home_probability, statistical.draw_probability, statistical.away_probability])) + (
-        outcome_weight * ml_outcomes
-    )
+    blended_outcomes = ((1 - outcome_weight) * statistical_outcomes) + (outcome_weight * ml_outcomes)
     blended_outcomes = np.clip(blended_outcomes, 1e-6, 1)
     blended_outcomes = blended_outcomes / blended_outcomes.sum()
 
     ml_active = outcome_weight > 0 or goals_weight > 0
 
-    return (
-        expected_home,
-        expected_away,
-        blended_outcomes,
-        str(bundle.get("version", "betly-poisson")) if ml_active else f"betly-poisson-{get_settings().version}",
-        ml_active,
+    return PredictionComponents(
+        expected_home=expected_home,
+        expected_away=expected_away,
+        statistical_outcomes=statistical_outcomes,
+        ml_outcomes=np.asarray(ml_outcomes, dtype=float),
+        ml_expected_home=ml_home,
+        ml_expected_away=ml_away,
+        blended_outcomes=blended_outcomes,
+        version=str(bundle.get("version", "betly-poisson")) if ml_active else statistical_version,
+        ml_active=ml_active,
     )

@@ -75,7 +75,10 @@ class _LiveScreenState extends State<LiveScreen> {
   }
 
   List<FixtureView> _liveOnly(List<FixtureView> source) {
-    return source.where((view) => view.fixture.isInPlay).toList()
+    // Only publish live matches that carry a reliable pre-match model call.
+    return source
+        .where((view) => view.fixture.isInPlay && view.topPick != null)
+        .toList()
       ..sort((a, b) => a.fixture.kickoff.compareTo(b.fixture.kickoff));
   }
 
@@ -769,6 +772,40 @@ class _LiveMatchCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
+                if (view.hasAnalysis) ...<Widget>[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.brandSoft,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.auto_awesome_outlined,
+                          size: 9,
+                          color: colors.brand,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          'AI',
+                          style: TextStyle(
+                            fontFamily: AppTheme.monoFamily,
+                            fontSize: 7.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                            color: colors.brand,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Text(
                   'Started ${Fmt.clock(fixture.kickoff)}',
                   style: TextStyle(

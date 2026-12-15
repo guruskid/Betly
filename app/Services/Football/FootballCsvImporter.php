@@ -13,7 +13,10 @@ use Throwable;
 
 class FootballCsvImporter
 {
-    public function __construct(private readonly TeamNameResolver $teams) {}
+    public function __construct(
+        private readonly TeamNameResolver $teams,
+        private readonly LeagueResolver $leagues,
+    ) {}
 
     /**
      * Football-Data.co.uk division codes → readable league names.
@@ -176,21 +179,7 @@ class FootballCsvImporter
 
     private function league(string $name, ?string $country, int $season, string $division): League
     {
-        $league = League::query()->where('name', $name)->first();
-
-        if ($league) {
-            return $league;
-        }
-
-        return League::create([
-            'provider_id' => 'csv:'.$division.':'.$season,
-            'name' => $name,
-            'short_name' => $name,
-            'country' => $country,
-            'season' => $season,
-            'is_active' => true,
-            'priority' => 10,
-        ]);
+        return $this->leagues->resolve($name, $country, $season, 'csv:'.$division.':'.$season);
     }
 
     /**

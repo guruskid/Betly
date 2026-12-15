@@ -848,14 +848,68 @@ class SampleData {
 
   static List<FixtureView> get fixtureViews => fixtures
       .map(
-        (fixture) => FixtureView(
-          fixture: fixture,
-          predictions: predictions
+        (fixture) {
+          final fixturePredictions = predictions
               .where((prediction) => prediction.fixtureId == fixture.id)
-              .toList(),
-        ),
+              .toList();
+          return FixtureView(
+            fixture: fixture,
+            predictions: fixturePredictions,
+            hasAnalysis: fixturePredictions.isNotEmpty,
+            analysis: fixturePredictions.isEmpty
+                ? null
+                : _demoAnalysis(fixture, fixturePredictions),
+          );
+        },
       )
       .toList();
+
+  static AiAnalysis _demoAnalysis(
+    Fixture fixture,
+    List<Prediction> fixturePredictions,
+  ) {
+    final best = fixturePredictions.reduce(
+      (a, b) => a.probability >= b.probability ? a : b,
+    );
+    return AiAnalysis(
+      fixtureId: fixture.id,
+      status: 'completed',
+      source: 'qwen',
+      model: 'qwen3:4b',
+      dataQuality: 'good',
+      recommendedReview: false,
+      summary:
+          '${fixture.homeTeam.name} vs ${fixture.awayTeam.name}: sample review '
+          'leans ${best.outcomeLabel.toLowerCase()} at '
+          '${best.probability.toStringAsFixed(1)}%.',
+      teamHome:
+          '${fixture.homeTeam.name} carry the stronger recent sample scoring '
+          'rate.',
+      teamAway:
+          '${fixture.awayTeam.name} show enough attacking output to keep the '
+          'match open.',
+      marketNotes: <AiMarketNote>[
+        AiMarketNote(
+          marketCode: best.marketCode,
+          marketName: best.marketName,
+          assessment: best.explanation,
+        ),
+      ],
+      modelAgreement:
+          'The statistical and machine-learning components are close on the '
+          'match result.',
+      modelDisagreement: const <String>[],
+      riskItems: const <String>[
+        'Sample data only — not a live fixture.',
+      ],
+      missingInformation: const <String>[
+        'Confirmed line-ups are unavailable in the sample dataset.',
+      ],
+      explanation:
+          'Demo review generated from the sample evidence pack. No live '
+          'language model calls are made in demo mode.',
+    );
+  }
 
   static final List<HistoryRecord> history = <HistoryRecord>[
     HistoryRecord(

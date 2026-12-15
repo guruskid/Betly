@@ -12,7 +12,10 @@ use Throwable;
 
 class OpenFootballImporter
 {
-    public function __construct(private readonly TeamNameResolver $teams) {}
+    public function __construct(
+        private readonly TeamNameResolver $teams,
+        private readonly LeagueResolver $leagues,
+    ) {}
 
     /**
      * OpenFootball competition files → readable league names.
@@ -168,20 +171,6 @@ class OpenFootballImporter
 
     private function league(string $name, ?string $country, int $season, string $competition): League
     {
-        $league = League::query()->where('name', $name)->first();
-
-        if ($league) {
-            return $league;
-        }
-
-        return League::create([
-            'provider_id' => 'openfootball:'.$competition.':'.$season,
-            'name' => $name,
-            'short_name' => $name,
-            'country' => $country,
-            'season' => $season,
-            'is_active' => true,
-            'priority' => 10,
-        ]);
+        return $this->leagues->resolve($name, $country, $season, 'openfootball:'.$competition.':'.$season);
     }
 }

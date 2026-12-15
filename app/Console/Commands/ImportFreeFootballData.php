@@ -9,13 +9,17 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
-#[Signature('football:import-free {--season=2024 : Season start year, e.g. 2024 for 2024/25} {--leagues=E0,SP1,I1,D1,F1 : Comma-separated Football-Data division codes} {--train : Retrain the model on real data after import}')]
+#[Signature('football:import-free {--season= : Season start year, e.g. 2024 for 2024/25 (defaults to the current season)} {--leagues=E0,SP1,I1,D1,F1 : Comma-separated Football-Data division codes} {--train : Retrain the model on real data after import}')]
 #[Description('Import free historical results from Football-Data.co.uk for several leagues.')]
 class ImportFreeFootballData extends Command
 {
     public function handle(FootballCsvImporter $importer): int
     {
-        $season = (int) $this->option('season');
+        $year = now()->year;
+
+        $season = $this->option('season') !== null && $this->option('season') !== ''
+            ? (int) $this->option('season')
+            : (now()->month >= 7 ? $year : $year - 1);
         $code = substr((string) $season, -2).substr((string) ($season + 1), -2);
         $divisions = array_filter(array_map('trim', explode(',', (string) $this->option('leagues'))));
 

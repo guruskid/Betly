@@ -7,6 +7,7 @@ use App\Models\Fixture;
 use App\Models\MobileAccessToken;
 use App\Models\Plan;
 use App\Models\Prediction;
+use App\Models\PredictionAnalysis;
 use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
 use App\Models\User;
@@ -425,6 +426,7 @@ class MobileApiTest extends TestCase
             'kickoff_at' => now()->addHours(2),
             'status' => FixtureStatus::Scheduled,
         ]);
+        $this->reliablePrediction($upcoming);
 
         $live = Fixture::factory()->create([
             'kickoff_at' => now()->subMinutes(30),
@@ -450,6 +452,8 @@ class MobileApiTest extends TestCase
             'kickoff_at' => now()->addHours(2),
             'status' => FixtureStatus::Scheduled,
         ]);
+        $this->reliablePrediction($upcoming);
+
         $live = Fixture::factory()->create([
             'kickoff_at' => now()->subMinutes(40),
             'status' => FixtureStatus::Live,
@@ -457,6 +461,7 @@ class MobileApiTest extends TestCase
             'home_score' => 1,
             'away_score' => 0,
         ]);
+        $this->reliablePrediction($live);
 
         $fixtures = collect(
             $this->getJson('/api/v1/mobile/bootstrap')
@@ -479,10 +484,14 @@ class MobileApiTest extends TestCase
             'status' => FixtureStatus::Live,
             'minute' => 63,
         ]);
+        $this->reliablePrediction($live);
+
         $halftime = Fixture::factory()->create([
             'kickoff_at' => now()->subMinutes(50),
             'status' => FixtureStatus::Halftime,
         ]);
+        $this->reliablePrediction($halftime);
+
         Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
         Fixture::factory()->finished();
 
@@ -493,6 +502,101 @@ class MobileApiTest extends TestCase
         $this->assertContains($live->id, $ids);
         $this->assertContains($halftime->id, $ids);
         $this->assertCount(2, $ids);
+    }
+
+    public function test_mobile_feeds_hide_matches_without_reliable_data(): void
+    {
+        $this->seed();
+
+        $solid = Fixture::factory()->create([
+            'kickoff_at' => now()->addHours(2),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+        $this->reliablePrediction($solid);
+
+        $thin = Fixture::factory()->create([
+            'kickoff_at' => now()->addHours(3),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        Prediction::factory()->create([
+            'fixture_id' => $thin->id,
+            'prediction_market_id' => $market->id,
+            'data_quality' => 0.15,
+            'is_recommended' => true,
+        ]);
+
+        $ids = collect($this->getJson('/api/v1/mobile/fixtures')->assertOk()->json('data'))
+            ->pluck('id')
+            ->all();
+
+        $this->assertContains($solid->id, $ids);
+        $this->assertNotContains($thin->id, $ids);
+    }
+
+    public function test_mobile_fixture_payload_carries_the_ai_review_and_flag(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+        $this->reliablePrediction($fixture);
+
+        PredictionAnalysis::create([
+            'fixture_id' => $fixture->id,
+            'status' => PredictionAnalysis::STATUS_COMPLETED,
+            'source' => 'qwen',
+            'model_name' => 'qwen3:4b',
+            'input_hash' => 'test',
+            'data_quality' => 'limited',
+            'summary' => 'The model leans toward both teams scoring.',
+            'payload' => [
+                'analysis' => [
+                    'fixture_id' => $fixture->id,
+                    'summary' => 'The model leans toward both teams scoring.',
+                    'team_analysis' => ['home' => 'Strong at home.', 'away' => 'Scores away.'],
+                    'market_analysis' => [[
+                        'market_code' => 'btts',
+                        'market_name' => 'Both Teams To Score',
+                        'assessment' => 'Both sides create chances.',
+                        'confidence_note' => '',
+                    ]],
+                    'model_agreement' => 'Models agree.',
+                    'model_disagreement' => [],
+                    'data_quality' => ['status' => 'limited', 'missing_information' => ['Line-ups']],
+                    'risks' => [],
+                    'recommended_review' => false,
+                    'explanation' => 'Based on supplied evidence.',
+                ],
+                'evidence' => [],
+                'llm' => ['error_code' => null],
+            ],
+            'completed_at' => now(),
+        ]);
+
+        $list = collect($this->getJson('/api/v1/mobile/fixtures')->assertOk()->json('data'))
+            ->firstWhere('id', $fixture->id);
+        $this->assertTrue($list['has_analysis']);
+
+        $this->getJson("/api/v1/mobile/fixtures/{$fixture->id}")
+            ->assertOk()
+            ->assertJsonPath('data.has_analysis', true)
+            ->assertJsonPath('data.analysis.source', 'qwen')
+            ->assertJsonPath('data.analysis.analysis.summary', 'The model leans toward both teams scoring.');
+    }
+
+    private function reliablePrediction(Fixture $fixture): Prediction
+    {
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        return Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'data_quality' => 0.9,
+            'is_recommended' => true,
+        ]);
     }
 
     public function test_saved_prediction_can_be_toggled_and_listed(): void

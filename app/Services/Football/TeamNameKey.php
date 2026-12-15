@@ -179,6 +179,7 @@ class TeamNameKey
         'man utd' => 'manchester united',
         'man united' => 'manchester united',
         'man city' => 'manchester city',
+        'nott m forest' => 'nottingham forest',
         'spurs' => 'tottenham',
         'qpr' => 'queens park rangers',
         'modern sport' => 'future',

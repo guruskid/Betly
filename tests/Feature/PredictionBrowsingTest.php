@@ -447,6 +447,15 @@ class PredictionBrowsingTest extends TestCase
             'home_team_id' => $followedTeam->id,
             'kickoff_at' => now()->addDays(2),
         ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        foreach ([$ordinary, $followed] as $fixture) {
+            Prediction::factory()->create([
+                'fixture_id' => $fixture->id,
+                'prediction_market_id' => $market->id,
+                'data_quality' => 0.9,
+                'is_recommended' => true,
+            ]);
+        }
         $user->follows()->create([
             'followable_type' => Team::class,
             'followable_id' => $followedTeam->id,

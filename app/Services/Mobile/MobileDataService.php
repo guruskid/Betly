@@ -6,11 +6,13 @@ use App\Enums\PredictionStatus;
 use App\Models\Announcement;
 use App\Models\Fixture;
 use App\Models\Prediction;
+use App\Models\PredictionAnalysis;
 use App\Models\PredictionHistory;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Football\TeamNameMatcher;
+use App\Services\Prediction\PredictionAnalysisService;
 use Illuminate\Support\Collection;
 
 class MobileDataService
@@ -18,7 +20,10 @@ class MobileDataService
     /** @var array<string, bool> */
     private array $marketAccess = [];
 
-    public function __construct(private readonly PlanAccessService $access) {}
+    public function __construct(
+        private readonly PlanAccessService $access,
+        private readonly PredictionAnalysisService $analysis,
+    ) {}
 
     /**
      * @return array<int, array<string, mixed>>
@@ -29,6 +34,10 @@ class MobileDataService
 
         return Fixture::query()
             ->real()
+            ->whereHas('predictions', fn ($query) => $query->recommended()->reliableData())
+            ->withExists(['analysis as has_analysis' => fn ($analysis) => $analysis
+                ->where('status', PredictionAnalysis::STATUS_COMPLETED)
+                ->whereNotNull('payload')])
             ->with([
                 'league',
                 'homeTeam',
@@ -64,6 +73,10 @@ class MobileDataService
         return Fixture::query()
             ->liveNow()
             ->real()
+            ->whereHas('predictions', fn ($query) => $query->recommended()->reliableData())
+            ->withExists(['analysis as has_analysis' => fn ($analysis) => $analysis
+                ->where('status', PredictionAnalysis::STATUS_COMPLETED)
+                ->whereNotNull('payload')])
             ->with([
                 'league',
                 'homeTeam',
@@ -91,6 +104,9 @@ class MobileDataService
         ]);
 
         $best = $fixture->bestPrediction();
+        $analysisPayload = $withHeadToHead
+            ? $this->analysis->forFixture($fixture)?->toApiPayload()
+            : null;
 
         return [
             'id' => $fixture->id,
@@ -144,6 +160,7 @@ class MobileDataService
                 : null,
             'predictions' => $fixture->predictions
                 ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active === true
+                    && $prediction->hasReliableData()
                     && $this->canAccessMarket($prediction, $user))
                 ->sortByDesc('probability')
                 ->values()
@@ -152,6 +169,11 @@ class MobileDataService
                     ['is_best' => $best !== null && $prediction->id === $best->id],
                 ))
                 ->all(),
+            // The Qwen review is only attached to the detail payload; list
+            // endpoints carry a lightweight flag so cards can show the AI badge.
+            'has_analysis' => $analysisPayload !== null
+                || (bool) ($fixture->getAttribute('has_analysis') ?? false),
+            'analysis' => $analysisPayload,
         ];
     }
 

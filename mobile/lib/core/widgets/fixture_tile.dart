@@ -89,6 +89,40 @@ class FixtureTile extends StatelessWidget {
                   ),
                 ),
               ],
+              if (view.hasAnalysis) ...<Widget>[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.brandSoft,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        Icons.auto_awesome_outlined,
+                        size: 8,
+                        color: colors.brand,
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        'AI',
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFamily,
+                          fontSize: 7.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.4,
+                          color: colors.brand,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const Spacer(),
               if (showStatus && fixture.status.isLive)
                 Row(

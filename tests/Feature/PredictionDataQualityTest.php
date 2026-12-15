@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\FixtureStatus;
 use App\Enums\PredictionConfidence;
 use App\Models\Fixture;
 use App\Models\Prediction;
@@ -133,8 +134,8 @@ class PredictionDataQualityTest extends TestCase
 
         $this->get(route('predictions.index'))
             ->assertOk()
-            ->assertSee('Not enough match data')
-            ->assertDontSee('Home Win');
+            ->assertDontSee('Not enough match data')
+            ->assertDontSee($fixture->homeTeam->name);
     }
 
     public function test_the_home_panel_does_not_mix_insufficient_data_with_market_probabilities(): void
@@ -161,6 +162,48 @@ class PredictionDataQualityTest extends TestCase
             ->assertDontSee('Markets will appear when the engine has enough data')
             ->assertDontSee('Market probabilities')
             ->assertDontSee('Home Win');
+    }
+
+    public function test_a_live_match_without_data_is_hidden(): void
+    {
+        $this->seed();
+
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        $thin = Fixture::factory()->create([
+            'kickoff_at' => now()->subMinutes(30),
+            'status' => FixtureStatus::Live,
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $thin->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 50.51,
+            'confidence' => PredictionConfidence::Medium,
+            'data_quality' => 0.15,
+            'is_recommended' => true,
+        ]);
+
+        $solid = Fixture::factory()->create([
+            'kickoff_at' => now()->subMinutes(20),
+            'status' => FixtureStatus::Halftime,
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $solid->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'away',
+            'outcome_label' => 'Away Win',
+            'probability' => 61.0,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.9,
+            'is_recommended' => true,
+        ]);
+
+        $this->get(route('live.index'))
+            ->assertOk()
+            ->assertSee($solid->homeTeam->name)
+            ->assertDontSee($thin->homeTeam->name);
     }
 
     public function test_a_deep_link_to_an_insufficient_data_fixture_is_honoured(): void

@@ -19,6 +19,9 @@ class AccuracyController extends Controller
             'byLeague' => $analytics->byLeague(),
             'byConfidence' => $analytics->byConfidence(),
             'timeline' => $analytics->timeline($period),
+            'scoring' => $analytics->scoring(),
+            'calibration' => $analytics->calibration(),
+            'byModelVersion' => $analytics->byModelVersion(),
             'period' => $period,
         ]);
     }

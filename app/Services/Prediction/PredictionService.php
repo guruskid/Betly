@@ -23,6 +23,7 @@ class PredictionService
         private readonly FixtureFeatureBuilder $features,
         private readonly PredictionAnalyticsService $analytics,
         private readonly PredictionNotificationDispatcher $notifications,
+        private readonly PredictionAnalysisService $analysis,
     ) {}
 
     /**
@@ -73,6 +74,7 @@ class PredictionService
         $fixtures = collect($fixtures);
         $stored = 0;
         $errors = [];
+        $analysisQueue = [];
 
         if (PredictionMarket::query()->where('is_active', true)->doesntExist()) {
             $message = 'No active prediction markets are configured. Run `php artisan db:seed --class=PredictionMarketSeeder`.';
@@ -143,7 +145,12 @@ class PredictionService
                 }
 
                 try {
+                    $storedBefore = $stored;
                     $stored += $this->storePrediction($fixture, $predictionPayload);
+
+                    if ($stored > $storedBefore) {
+                        $analysisQueue[$fixture->id] = true;
+                    }
                 } catch (Throwable $exception) {
                     Log::error('Unable to store AI prediction', [
                         'fixture_id' => $fixture->id,
@@ -167,6 +174,33 @@ class PredictionService
         }
 
         $this->analytics->clearCache();
+
+        // Qwen review is queued after the mathematical output is committed so a
+        // slow LLM can never delay or fail prediction generation.
+        if ($analysisQueue !== [] && (bool) config('betly.analysis.auto', true)) {
+            $limit = max(1, (int) config('betly.analysis.max_fixtures_per_run', 4));
+
+            // Review only fixtures whose model output changed. request() checks
+            // the stored input hash and skips unchanged reviews without an LLM
+            // call, so this can safely run after every generation batch.
+            foreach (array_slice(array_keys($analysisQueue), 0, $limit) as $fixtureId) {
+                $fixture = $fixtures->firstWhere('id', $fixtureId);
+
+                if ($fixture instanceof Fixture) {
+                    // The review is best-effort: a queue, database or config
+                    // problem here must never turn a successful prediction run
+                    // into an error for the caller.
+                    try {
+                        $this->analysis->request($fixture, priority: true);
+                    } catch (Throwable $exception) {
+                        Log::warning('Prediction analysis could not be queued', [
+                            'fixture_id' => $fixture->id,
+                            'error' => $exception->getMessage(),
+                        ]);
+                    }
+                }
+            }
+        }
 
         return [
             'fixtures' => $fixtures->count(),

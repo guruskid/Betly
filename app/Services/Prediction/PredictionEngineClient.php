@@ -47,6 +47,34 @@ class PredictionEngineClient
     }
 
     /**
+     * Ollama/Qwen connectivity probe served by the Python engine.
+     *
+     * @return array<string, mixed>
+     */
+    public function analysisHealth(): array
+    {
+        return $this->get('/ai/health', 'ai-analysis');
+    }
+
+    /**
+     * Ask the analysis layer to review a fixture. Never called from a page
+     * request: only the queued analysis job uses this path.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function analyse(array $payload): array
+    {
+        return $this->post(
+            '/analysis',
+            $payload,
+            timeout: (int) config('betly.analysis.timeout', 180),
+            retries: 0,
+            provider: 'ai-analysis',
+        );
+    }
+
+    /**
      * @param  array<int, array<string, mixed>>  $matches
      * @return array<string, mixed>
      */
@@ -119,7 +147,7 @@ class PredictionEngineClient
      * @param  array<string, string>  $headers
      * @return array<string, mixed>
      */
-    private function post(string $path, array $payload, array $headers = [], ?int $timeout = null, int $retries = 2): array
+    private function post(string $path, array $payload, array $headers = [], ?int $timeout = null, int $retries = 2, string $provider = 'ai-engine'): array
     {
         if (! $this->enabled) {
             throw new PredictionEngineException('AI engine is disabled by configuration.');
@@ -127,6 +155,7 @@ class PredictionEngineClient
 
         return $this->withCircuitBreaker(
             fn (): array => $this->performPost($path, $payload, $headers, $timeout, $retries),
+            $provider,
         );
     }
 
@@ -216,13 +245,13 @@ class PredictionEngineClient
     /**
      * @return array<string, mixed>
      */
-    private function get(string $path): array
+    private function get(string $path, string $provider = 'ai-engine'): array
     {
         if (! $this->enabled) {
             throw new PredictionEngineException('AI engine is disabled by configuration.');
         }
 
-        return $this->withCircuitBreaker(fn (): array => $this->performGet($path));
+        return $this->withCircuitBreaker(fn (): array => $this->performGet($path), $provider);
     }
 
     /**
@@ -255,10 +284,10 @@ class PredictionEngineClient
      * @param  \Closure(): array<string, mixed>  $operation
      * @return array<string, mixed>
      */
-    private function withCircuitBreaker(\Closure $operation): array
+    private function withCircuitBreaker(\Closure $operation, string $provider = 'ai-engine'): array
     {
         try {
-            return $this->circuitBreaker->call('ai-engine', $operation);
+            return $this->circuitBreaker->call($provider, $operation);
         } catch (PredictionEngineException $exception) {
             throw $exception;
         } catch (\Throwable $exception) {

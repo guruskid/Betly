@@ -81,6 +81,11 @@ class Fixture extends Model
         return $this->hasMany(PredictionHistory::class);
     }
 
+    public function analysis(): HasOne
+    {
+        return $this->hasOne(PredictionAnalysis::class);
+    }
+
     public function recommendedPredictions(): HasMany
     {
         return $this->predictions()->where('is_recommended', true)->reliableData();

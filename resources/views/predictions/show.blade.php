@@ -280,6 +280,81 @@
             <aside class="space-y-4">
                 @include('partials.prediction-quality', ['quality' => $quality])
 
+                @if ($analysis)
+                    @php
+                        $review = $analysis->payload['analysis'] ?? [];
+                        $reviewTeams = $review['team_analysis'] ?? [];
+                        $reviewMarkets = $review['market_analysis'] ?? [];
+                        $reviewMissing = $review['data_quality']['missing_information'] ?? [];
+                        $reviewDisagreement = array_slice($review['model_disagreement'] ?? [], 0, 2);
+                        $reviewRisks = array_slice($review['risks'] ?? [], 0, 2);
+                    @endphp
+                    <div class="surface p-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <h2 class="font-display text-base font-bold text-slate-100">AI review</h2>
+                            <span class="rounded-full border border-[#d7e5da] bg-[#f1f7f2] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-[#1d7047]">
+                                {{ $analysis->source === 'qwen' ? 'Qwen3' : 'Deterministic' }}
+                            </span>
+                        </div>
+                        @if ($analysis->recommended_review)
+                            <p class="mt-2 inline-flex items-center gap-1 rounded-full bg-[#f6efdf] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-amber-700">
+                                <i data-lucide="flag" class="h-2.5 w-2.5"></i> Manual review recommended
+                            </p>
+                        @endif
+                        <p class="mt-2 text-[11px] leading-relaxed text-slate-400">{{ $analysis->summary }}</p>
+
+                        @if (($reviewTeams['home'] ?? '') !== '' || ($reviewTeams['away'] ?? '') !== '')
+                            <div class="mt-3 space-y-2 border-t border-[#f1f4ef] pt-2">
+                                @if (($reviewTeams['home'] ?? '') !== '')
+                                    <p class="text-[10px] leading-relaxed text-slate-500"><span class="font-semibold text-slate-300">{{ $fixture->homeTeam->short_name ?: $fixture->homeTeam->name }}:</span> {{ $reviewTeams['home'] }}</p>
+                                @endif
+                                @if (($reviewTeams['away'] ?? '') !== '')
+                                    <p class="text-[10px] leading-relaxed text-slate-500"><span class="font-semibold text-slate-300">{{ $fixture->awayTeam->short_name ?: $fixture->awayTeam->name }}:</span> {{ $reviewTeams['away'] }}</p>
+                                @endif
+                            </div>
+                        @endif
+
+                        @if ($reviewMarkets !== [])
+                            <div class="mt-3 space-y-1.5 border-t border-[#f1f4ef] pt-2">
+                                @foreach (array_slice($reviewMarkets, 0, 2) as $note)
+                                    <p class="text-[10px] leading-relaxed text-slate-500"><span class="font-semibold text-slate-300">{{ $note['market_name'] ?? $note['market_code'] }}:</span> {{ $note['assessment'] }}</p>
+                                @endforeach
+                            </div>
+                        @endif
+
+                        @if ($reviewDisagreement !== [])
+                            <div class="mt-3 space-y-1.5 border-t border-[#f1f4ef] pt-2">
+                                @foreach ($reviewDisagreement as $item)
+                                    <p class="text-[10px] leading-relaxed text-slate-500"><span class="font-semibold text-slate-300">Models differ:</span> {{ $item }}</p>
+                                @endforeach
+                            </div>
+                        @endif
+
+                        @if ($reviewRisks !== [])
+                            <div class="mt-3 space-y-1.5 border-t border-[#f1f4ef] pt-2">
+                                @foreach ($reviewRisks as $item)
+                                    <p class="text-[10px] leading-relaxed text-slate-500"><span class="font-semibold text-slate-300">Watch:</span> {{ $item }}</p>
+                                @endforeach
+                            </div>
+                        @endif
+
+                        @if ($reviewMissing !== [])
+                            <p class="mt-2 text-[9px] leading-relaxed text-slate-500">Missing: {{ implode(', ', array_slice($reviewMissing, 0, 3)) }}</p>
+                        @endif
+
+                        <p class="mt-3 text-[8px] uppercase tracking-[0.05em] text-slate-600">AI review of model output · not a separate prediction</p>
+                    </div>
+                @elseif ($analysisPending)
+                    <div class="surface p-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <h2 class="font-display text-base font-bold text-slate-100">AI review</h2>
+                            <span class="rounded-full border border-[#e3e8e2] bg-[#f7f9f6] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-slate-500">Preparing</span>
+                        </div>
+                        <p class="mt-2 text-[10px] leading-relaxed text-slate-500">The AI review for this match is queued and being prepared in the background. Probabilities above come from the mathematical model.</p>
+                        <p class="mt-3 text-[8px] uppercase tracking-[0.05em] text-slate-600">AI review of model output · not a separate prediction</p>
+                    </div>
+                @endif
+
                 @if ($resultChart)
                     <div class="surface p-4">
                         <div class="flex items-center justify-between">

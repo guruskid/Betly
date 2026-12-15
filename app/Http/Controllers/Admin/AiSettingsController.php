@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\SystemSetting;
 use App\Services\AuditService;
+use App\Services\Prediction\PredictionAnalysisService;
 use App\Services\Prediction\PredictionService;
 use App\Services\Prediction\TrainingDatasetBuilder;
 use Illuminate\Http\RedirectResponse;
@@ -14,7 +15,7 @@ use Illuminate\View\View;
 
 class AiSettingsController extends Controller
 {
-    public function index(PredictionService $predictions): View
+    public function index(PredictionService $predictions, PredictionAnalysisService $analysis): View
     {
         $model = $predictions->engineModelInfo();
         $model['trained_at'] = $this->humanTimestamp($model['trained_at'] ?? null) ?? 'Never';
@@ -22,6 +23,9 @@ class AiSettingsController extends Controller
         return view('admin.ai.index', [
             'health' => $predictions->engineHealth(),
             'model' => $model,
+            'analysisHealth' => $analysis->health(),
+            'analysisStats' => $analysis->stats(),
+            'recentAnalyses' => $analysis->recent(6),
             'settings' => [
                 'minimum_probability' => SystemSetting::get('ai.minimum_probability', 40),
                 'high_confidence' => SystemSetting::get('ai.high_confidence', 70),
@@ -117,5 +121,18 @@ class AiSettingsController extends Controller
         ], $request);
 
         return back()->with('success', "Generated {$result['predictions']} prediction rows for {$result['fixtures']} fixtures.");
+    }
+
+    public function queueAnalysis(Request $request, PredictionAnalysisService $analysis, AuditService $audit): RedirectResponse
+    {
+        if (! $analysis->enabled()) {
+            return back()->with('error', 'AI analysis is disabled by configuration.');
+        }
+
+        $queued = $analysis->requestMany((int) config('betly.analysis.max_fixtures_per_run', 10));
+
+        $audit->record('ai.analysis_queued', null, null, ['queued' => $queued], $request);
+
+        return back()->with('success', "Queued {$queued} fixture review(s). Check the queue worker log for progress.");
     }
 }

@@ -23,6 +23,16 @@ class DemoAppRepository implements AppRepository {
   }
 
   @override
+  Future<AiAnalysis?> fetchFixtureAnalysis(String id) async {
+    for (final view in SampleData.fixtureViews) {
+      if (view.fixture.id == id) {
+        return view.analysis;
+      }
+    }
+    return null;
+  }
+
+  @override
   Future<List<FixtureView>> fetchLiveFixtures() async {
     return SampleData.fixtureViews
         .where((view) => view.fixture.isInPlay)

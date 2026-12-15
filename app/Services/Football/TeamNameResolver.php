@@ -29,6 +29,7 @@ class TeamNameResolver
         'tottenham' => 'tottenham-hotspur',
         'spurs' => 'tottenham-hotspur',
         'nott-m-forest' => 'nottingham-forest',
+        'nottm-forest' => 'nottingham-forest',
         'west-ham' => 'west-ham-united',
         'brighton' => 'brighton-hove-albion',
         'ath-bilbao' => 'athletic-club',
@@ -46,6 +47,7 @@ class TeamNameResolver
         'sheffield-utd' => 'sheffield-united',
         'sheffield-wed' => 'sheffield-wednesday',
         'qpr' => 'queens-park-rangers',
+        'hamburg' => 'hamburger-sv',
         'stoke' => 'stoke-city',
         'swansea' => 'swansea-city',
         'hull' => 'hull-city',
@@ -115,6 +117,8 @@ class TeamNameResolver
         $clean = $this->clean($name);
         $slug = $this->aliases[Str::slug($clean)] ?? Str::slug($clean);
 
+        // Exact slug/name always wins so providers that disagree about a
+        // team's country still reuse the existing record.
         $team = Team::query()->where('slug', $slug)->first();
 
         if ($team) {
@@ -137,7 +141,12 @@ class TeamNameResolver
 
         // Reuse an existing club when the provider only differs in legal forms or
         // descriptive suffixes ("Sutton United" vs "Sutton", "FC Bayern München").
-        $team = $this->findByKey($clean);
+        // With a country available the fuzzy match stays inside compatible
+        // countries: "Wolves" (England) must not resolve to Warri Wolves
+        // (Nigeria) just because the token appears in both names.
+        $team = $country !== null && trim($country) !== ''
+            ? $this->findByKeyInCountries($clean, $this->compatibleCountries($country))
+            : $this->findByKey($clean);
 
         if ($team) {
             if ($logo && blank($team->logo_url)) {
@@ -192,13 +201,19 @@ class TeamNameResolver
 
         $team = Team::query()
             ->where('slug', $slug)
-            ->when($countries !== [], fn ($query) => $query->whereIn('country', $countries))
+            ->when($countries !== [], fn ($query) => $query->where(fn ($inner) => $inner
+                ->whereIn('country', $countries)
+                ->orWhereNull('country')
+                ->orWhere('country', '')))
             ->first();
 
         if (! $team) {
             $team = Team::query()
                 ->where('name', $clean)
-                ->when($countries !== [], fn ($query) => $query->whereIn('country', $countries))
+                ->when($countries !== [], fn ($query) => $query->where(fn ($inner) => $inner
+                    ->whereIn('country', $countries)
+                    ->orWhereNull('country')
+                    ->orWhere('country', '')))
                 ->first();
         }
 
@@ -242,7 +257,9 @@ class TeamNameResolver
         $this->knownTeams ??= Team::query()->get(['id', 'name', 'slug', 'logo_url', 'country']);
 
         $matches = $this->knownTeams
-            ->filter(fn (Team $team): bool => $countries === [] || in_array($team->country, $countries, true))
+            ->filter(fn (Team $team): bool => $countries === []
+                || blank($team->country)
+                || in_array($team->country, $countries, true))
             ->filter(fn (Team $team): bool => TeamNameKey::matchesKey($key, TeamNameKey::for($team->name)));
 
         return $matches->count() === 1 ? $matches->first() : null;

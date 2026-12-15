@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/ai_review_card.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/auth_prompt.dart';
 import '../../core/widgets/brand_band.dart';
@@ -49,6 +50,11 @@ class MatchDetailScreen extends StatelessWidget {
                 children: <Widget>[
                   if (pick != null) _ModelLeanCard(pick: pick),
                   if (pick != null) const SizedBox(height: 18),
+                  AiReviewPanel(
+                    fixtureId: view.fixture.id,
+                    initial: view.analysis,
+                  ),
+                  const SizedBox(height: 18),
                   if (!state.isPro) ...<Widget>[
                     const MembershipBanner(detail: true),
                     const SizedBox(height: 10),

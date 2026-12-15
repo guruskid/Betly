@@ -6,11 +6,13 @@ use App\Models\BookmakerIntegration;
 use App\Models\Fixture;
 use App\Models\League;
 use App\Models\Prediction;
+use App\Models\PredictionAnalysis;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\KeystoneService;
+use App\Services\Prediction\PredictionAnalysisService;
 use App\Services\Prediction\PredictionAnalyticsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -26,6 +28,7 @@ class HomeController extends Controller
         PredictionAnalyticsService $analytics,
         PlanAccessService $access,
         KeystoneService $keystone,
+        PredictionAnalysisService $analysisService,
     ): View {
         $user = $request->user();
         $filters = $request->validate([
@@ -47,7 +50,10 @@ class HomeController extends Controller
                 ->openForPredictions()
                 ->when($dataMode === 'demo', fn (Builder $query) => $query->demo(), fn (Builder $query) => $query->real())
                 ->whereDate('kickoff_at', Carbon::today())
-                ->whereHas('recommendedPredictions')
+                ->when($dataMode !== 'demo', fn (Builder $query) => $query->whereHas(
+                    'predictions',
+                    fn (Builder $prediction) => $prediction->recommended()->reliableData(),
+                ))
                 ->exists();
 
             $filters['date'] = $hasPublishableToday ? 'today' : 'all';
@@ -57,6 +63,10 @@ class HomeController extends Controller
             $query = Fixture::query()
                 ->openForPredictions()
                 ->when($demo, fn ($query) => $query->demo(), fn ($query) => $query->real())
+                ->when(! $demo, fn ($query) => $query->whereHas(
+                    'predictions',
+                    fn (Builder $prediction) => $prediction->recommended()->reliableData(),
+                ))
                 ->with([
                     'league',
                     'homeTeam',
@@ -153,6 +163,9 @@ class HomeController extends Controller
         $fixtures = Fixture::query()
             ->whereIn('id', $ids)
             ->withExists('predictions')
+            ->withExists(['analysis as has_analysis' => fn ($analysis) => $analysis
+                ->where('status', PredictionAnalysis::STATUS_COMPLETED)
+                ->whereNotNull('payload')])
             ->with([
                 'league',
                 'homeTeam',
@@ -216,9 +229,12 @@ class HomeController extends Controller
             ->filter(fn (Prediction $prediction): bool => $access->canAccessPrediction($prediction, $user))
             ->values();
 
+        $selectedAnalysis = $selected ? $analysisService->forFixture($selected) : null;
+
         return view('home', [
             'fixtures' => $fixtures,
             'selected' => $selected,
+            'selectedAnalysis' => $selectedAnalysis,
             'selectedMarkets' => $this->selectedMarkets($selected, $user, $access),
             'selectedPrediction' => $selected ? $access->bestAccessiblePrediction($selected, $user) : null,
             'slipSelections' => $slipSelections,

@@ -115,7 +115,14 @@
                                 </div>
                                 <div class="min-w-0">
                                     <p class="truncate text-[12px] font-semibold text-slate-200">{{ $fixture->homeTeam->name }} <span class="font-normal text-slate-500">vs</span> {{ $fixture->awayTeam->name }}</p>
-                                    <p class="mt-0.5 text-[9px] text-slate-500">@if($fixture->venue) {{ $fixture->venue }} @else {{ $fixture->league->name }} @endif</p>
+                                    <p class="mt-0.5 flex items-center gap-1.5 text-[9px] text-slate-500">
+                                        <span class="truncate">@if($fixture->venue) {{ $fixture->venue }} @else {{ $fixture->league->name }} @endif</span>
+                                        @if ($fixture->has_analysis ?? false)
+                                            <span class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#edf4ee] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047]" title="AI review available">
+                                                <i data-lucide="sparkles" class="h-2 w-2"></i>AI
+                                            </span>
+                                        @endif
+                                    </p>
                                 </div>
                             </div>
 

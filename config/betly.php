@@ -44,6 +44,29 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Qwen3 analysis layer
+    |--------------------------------------------------------------------------
+    |
+    | The language model reviews stored model output; it never produces the
+    | probabilities. Analyses run in a queued job after predictions are stored,
+    | are cached per fixture/input hash and can be disabled without touching the
+    | prediction pipeline.
+    |
+    */
+    'analysis' => [
+        'enabled' => (bool) env('AI_ANALYSIS_ENABLED', true),
+        'auto' => (bool) env('AI_ANALYSIS_AUTO', true),
+        'queue' => env('AI_ANALYSIS_QUEUE', 'ai'),
+        'timeout' => (int) env('AI_ANALYSIS_TIMEOUT', 300),
+        // A stored analysis is reused for this long before it is refreshed.
+        'ttl_minutes' => (int) env('AI_ANALYSIS_TTL_MINUTES', 720),
+        // Do not spend a CPU-bound LLM call on league-average guesses.
+        'minimum_data_quality' => (float) env('AI_ANALYSIS_MIN_DATA_QUALITY', 0.35),
+        'max_fixtures_per_run' => (int) env('AI_ANALYSIS_MAX_FIXTURES', 4),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Support contact
     |--------------------------------------------------------------------------
     |

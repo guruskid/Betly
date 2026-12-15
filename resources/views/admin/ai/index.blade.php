@@ -100,4 +100,65 @@
             <a href="{{ route('admin.integrations.football') }}" class="btn-secondary btn-sm mt-4">Configure football provider</a>
         </div>
     </div>
+
+    <div class="mt-5 surface p-5 sm:p-6">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+                <div class="flex items-center gap-2">
+                    <h3 class="font-display text-[16px] font-bold text-white">Qwen3 analysis layer</h3>
+                    <span class="badge {{ ($analysisHealth['available'] ?? false) && ($analysisHealth['model_available'] ?? false) ? 'border-electric-400/20 bg-electric-400/10 text-electric-300 ring-electric-400/20' : 'border-amber-400/20 bg-amber-400/10 text-amber-300 ring-amber-400/20' }}">
+                        {{ $analysisHealth['status'] ?? 'unavailable' }}
+                    </span>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-500">Reviews verified model output. It never produces probabilities and never blocks prediction generation.</p>
+            </div>
+            <form method="POST" action="{{ route('admin.ai.analysis.queue') }}">
+                @csrf
+                <button class="btn-secondary btn-sm" onclick="window.setButtonLoading(this)"><i data-lucide="wand-sparkles" class="h-3.5 w-3.5"></i> Queue reviews</button>
+            </form>
+        </div>
+
+        <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            @foreach ([
+                ['label' => 'Ollama model', 'value' => $analysisHealth['model'] ?? '—'],
+                ['label' => 'Completed', 'value' => number_format((int) ($analysisStats['completed'] ?? 0))],
+                ['label' => 'Queued', 'value' => number_format((int) ($analysisStats['pending'] ?? 0))],
+                ['label' => 'Failed', 'value' => number_format((int) ($analysisStats['failed'] ?? 0))],
+                ['label' => 'Skipped', 'value' => number_format((int) ($analysisStats['skipped'] ?? 0))],
+                ['label' => 'Qwen / deterministic', 'value' => number_format((int) ($analysisStats['qwen'] ?? 0)).' / '.number_format((int) ($analysisStats['deterministic'] ?? 0))],
+            ] as $item)
+                <div class="rounded-xl border border-white/[0.06] bg-white/[0.025] p-3">
+                    <p class="text-[9px] uppercase tracking-wider text-slate-500">{{ $item['label'] }}</p>
+                    <p class="mt-1 truncate font-mono text-xs font-semibold text-white">{{ $item['value'] }}</p>
+                </div>
+            @endforeach
+        </div>
+
+        @if ($recentAnalyses->isNotEmpty())
+            <div class="mt-4 divide-y divide-white/[0.05]">
+                @foreach ($recentAnalyses as $analysis)
+                    <div class="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="min-w-0">
+                            <p class="truncate text-[12px] font-medium text-slate-200">
+                                {{ $analysis->fixture?->fixtureLabel() ?? 'Fixture #'.$analysis->fixture_id }}
+                            </p>
+                            <p class="truncate text-[10px] text-slate-500">{{ $analysis->summary ?: 'No summary stored.' }}</p>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-2 text-[10px] text-slate-500">
+                            <span class="badge border-white/[0.06] bg-white/[0.03] text-slate-300">{{ $analysis->status }}</span>
+                            <span class="badge border-white/[0.06] bg-white/[0.03] text-slate-300">{{ $analysis->source ?? '—' }}</span>
+                            <span>{{ $analysis->data_quality ?? '—' }}</span>
+                            <span>{{ $analysis->duration_ms ? number_format($analysis->duration_ms / 1000, 1).'s' : '—' }}</span>
+                            <span>{{ $analysis->completed_at?->diffForHumans() ?? $analysis->updated_at?->diffForHumans() }}</span>
+                        </div>
+                    </div>
+                    @if ($analysis->error)
+                        <p class="pb-2 text-[10px] text-amber-300/80">{{ $analysis->error }}</p>
+                    @endif
+                @endforeach
+            </div>
+        @else
+            <p class="mt-4 rounded-xl border border-white/[0.06] bg-white/[0.025] p-4 text-[11px] text-slate-500">No AI reviews yet. Analyses are queued after predictions are generated once <span class="font-mono">AI_ANALYSIS_ENABLED=true</span>.</p>
+        @endif
+    </div>
 @endsection

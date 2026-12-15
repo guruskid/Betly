@@ -24,6 +24,13 @@ class LiveMatchesTest extends TestCase
             'away_team_id' => Team::factory()->create(['name' => 'Upcoming Rovers'])->id,
             'kickoff_at' => now()->addHours(2),
         ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        Prediction::factory()->create([
+            'fixture_id' => $upcoming->id,
+            'prediction_market_id' => $market->id,
+            'data_quality' => 0.9,
+            'is_recommended' => true,
+        ]);
 
         Fixture::factory()->create([
             'home_team_id' => Team::factory()->create(['name' => 'Started City'])->id,
@@ -67,13 +74,22 @@ class LiveMatchesTest extends TestCase
             'is_recommended' => true,
         ]);
 
-        Fixture::factory()->create([
+        $halfTime = Fixture::factory()->create([
             'home_team_id' => Team::factory()->create(['name' => 'Half Time FC'])->id,
             'away_team_id' => Team::factory()->create(['name' => 'Break United'])->id,
             'kickoff_at' => now()->subMinutes(50),
             'status' => FixtureStatus::Halftime,
             'home_score' => 0,
             'away_score' => 0,
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $halfTime->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'away',
+            'outcome_label' => 'Away Win',
+            'probability' => 48.5,
+            'data_quality' => 0.9,
+            'is_recommended' => true,
         ]);
 
         Fixture::factory()->create([

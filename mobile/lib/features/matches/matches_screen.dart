@@ -62,6 +62,11 @@ class _MatchesScreenState extends State<MatchesScreen> {
     final filtered = source.where((view) {
       final fixture = view.fixture;
 
+      // Matches without reliable model data are not published on the board.
+      if (view.topPick == null) {
+        return false;
+      }
+
       if (!_filters.matches(view)) {
         return false;
       }

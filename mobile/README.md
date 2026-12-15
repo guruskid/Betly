@@ -278,6 +278,7 @@ The Laravel app exposes these versioned endpoints under
 | --- | --- | --- |
 | GET | `bootstrap` | public / optional auth |
 | GET | `fixtures`, `fixtures/{fixture}` | public / optional auth |
+| GET | `fixtures/{fixture}/analysis` | public / optional auth (queues review when missing) |
 | GET | `history` | public / optional auth |
 | GET | `bookmakers`, `plans` | public |
 | POST | `analyzer` | public / optional auth |
@@ -294,6 +295,15 @@ receives eight visible prediction markets, while Pro receives the full board.
 The app also mirrors the limits in its add-to-slip and create-slip flows.
 Bookmaker code generation is Pro-only on both the website and the app; free
 members can still copy the selection list and place it manually.
+
+Matches without reliable model data are hidden from the prediction and live
+feeds, matching the website. Fixture cards show an `AI` badge when a stored
+Qwen3/deterministic review exists (`has_analysis`), and the match detail screen
+shows the full AI review card (summary, team notes, market notes, model
+disagreement, risks, missing information and the "not a separate prediction"
+disclaimer). Opening a match without a review calls
+`fixtures/{fixture}/analysis`, which queues one for the background worker and
+returns the pending/ready state.
 
 ## Data boundary
 

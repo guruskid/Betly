@@ -325,6 +325,15 @@ AI_CONFIDENCE_HIGH=70
 AI_CONFIDENCE_MEDIUM=45
 AI_BATCH_SIZE=12
 
+# Qwen3 review layer (optional). Queued, never on a page request.
+AI_ANALYSIS_ENABLED=true
+AI_ANALYSIS_AUTO=true
+AI_ANALYSIS_QUEUE=ai
+AI_ANALYSIS_TIMEOUT=300
+AI_ANALYSIS_TTL_MINUTES=720
+AI_ANALYSIS_MIN_DATA_QUALITY=0.35
+AI_ANALYSIS_MAX_FIXTURES=4
+
 # Payments — use whichever gateways you have
 PAYSTACK_PUBLIC_KEY=REPLACE_PAYSTACK_PUBLIC_KEY
 PAYSTACK_SECRET_KEY=REPLACE_PAYSTACK_SECRET_KEY
@@ -570,6 +579,18 @@ AI_RANDOM_SEED=42
 AI_DIXON_COLES_RHO=-0.10
 AI_ALLOWED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
 AI_ENGINE_TRAIN_TOKEN=REPLACE_TRAIN_TOKEN
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen3:4b
+OLLAMA_TIMEOUT=120
+OLLAMA_ENABLED=true
+OLLAMA_MAX_CONCURRENCY=1
+OLLAMA_RETRIES=1
+OLLAMA_CACHE_TTL=900
+OLLAMA_MAX_OUTPUT_TOKENS=400
+OLLAMA_NUM_CTX=3072
+OLLAMA_NUM_THREAD=4
+OLLAMA_KEEP_ALIVE=10m
+OLLAMA_TEMPERATURE=0
 ```
 
 The token must be identical to the Laravel `.env` value.
@@ -629,6 +650,114 @@ stderr_logfile_backups=5
 
 Use `OMP_NUM_THREADS` equal to the number of vCPUs or lower. One Uvicorn worker is intentional: each worker loads its own copy of the model artifact.
 
+### 9.1 Optional Qwen3 analysis layer (Ollama)
+
+The review layer is optional. Predictions, settlement and backtests work without it;
+when Ollama is down `/analysis` returns a deterministic summary and the fixture
+keeps its mathematical prediction.
+
+Install Ollama and pull the model:
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+sudo systemctl enable --now ollama
+sudo -u ollama ollama pull qwen3:4b
+```
+
+Protect the VPS with two Ollama settings. Edit the systemd unit:
+
+```bash
+sudo systemctl edit ollama --full
+```
+
+Ensure the `[Service]` section contains:
+
+```ini
+Environment="OLLAMA_NUM_PARALLEL=1"
+Environment="OLLAMA_MAX_LOADED_MODELS=1"
+Environment="OLLAMA_HOST=127.0.0.1:11434"
+```
+
+Then:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart ollama
+```
+
+`OLLAMA_HOST=127.0.0.1:11434` keeps the API private. Never proxy port `11434`
+through Nginx and never open it in UFW; only the FastAPI process on the same host
+needs it.
+
+Verify the engine integration:
+
+```bash
+curl -fsS http://127.0.0.1:11434/api/tags
+curl -fsS http://127.0.0.1:8100/ai/health
+```
+
+`/ai/health` returns `model_available: true` when the configured model is
+installed. The first review after a restart is slow because Ollama loads the
+model into RAM (roughly 30–90 seconds on a 4-core VPS); later calls reuse it for
+`OLLAMA_KEEP_ALIVE`.
+
+Queue behaviour:
+
+- Laravel dispatches `GeneratePredictionAnalysisJob` after predictions are
+  stored, and the scheduler runs `betly:queue-prediction-analyses --limit=4`
+  every 5 minutes for upcoming fixtures, closest kick-off first.
+- Reviews run on a dedicated `ai` queue (with an `ai-priority` queue processed
+  first for on-demand mobile requests and changed predictions) and one worker,
+  so a review backlog never blocks prediction generation, settlement or other
+  default-queue jobs. The job is unique per fixture and the engine enforces
+  Ollama concurrency 1.
+- Visiting public pages does not queue LLM work. The mobile analysis endpoint
+  is the only on-demand trigger and is rate limited to 10 requests per minute
+  per user/IP so it cannot flood Ollama.
+- `AI_ANALYSIS_ENABLED=false` stops new reviews, hides the admin action and
+  leaves stored analyses readable.
+- Scheduled runs only select fixtures with no report, changed prediction
+  inputs, or failed/stalled attempts. Pending reviews are skipped for 60 minutes
+  so a waiting job never starves newer fixtures.
+- A review is tied to the model output it was given. When predictions are
+  regenerated with identical output the review is reused without an LLM call;
+  when probabilities/features actually change, the new review is queued.
+  Fixtures with league-average output are stored as `skipped`, not `failed`.
+- Qwen output is rejected and replaced with the deterministic analysis if it is
+  empty, echoes the input, or quotes a percentage that was not in the evidence
+  pack. The stored `payload.llm.error_code` explains the fallback
+  (`empty_analysis`, `invented_percentage`, `timeout`, `unavailable`).
+- `GET /api/v1/mobile/fixtures/{fixture}/analysis` is rate limited to 10
+  requests per minute per user/IP so on-demand reviews cannot flood Ollama.
+- Public prediction, live and dashboard lists only show fixtures whose
+  recommended predictions pass `AI_MINIMUM_DATA_QUALITY`; fixtures without
+  usable model data stay reachable only by direct URL. The dashboard shows the
+  stored AI review for the selected match, and the AI queue prioritises
+  high-priority leagues before kick-off order.
+- Inspect progress with:
+
+```bash
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan betly:queue-prediction-analyses --limit=5'
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan queue:monitor ai --max=20'
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan tinker --execute "App\Models\PredictionAnalysis::latest()->take(5)->get([\"fixture_id\",\"status\",\"source\",\"duration_ms\"]);"'
+```
+
+To run one review inline (useful for testing, blocks until finished):
+
+```bash
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan betly:queue-prediction-analyses --sync --limit=1 --force'
+```
+
+Memory: `qwen3:4b` uses about 3 GB resident once loaded. On an 8 GB VPS keep
+`OLLAMA_MAX_CONCURRENCY=1` and avoid running manual `--sync` reviews while a
+queue worker is busy. Monitor with `free -m` and `curl -s
+http://127.0.0.1:11434/api/ps`.
+
+`AI_ANALYSIS_QUEUE` defaults to `ai`. Keep that setting and run the dedicated
+worker from section 10. If you change it to `default`, add `--queue=default,ai`
+to the main worker command and expect long reviews to share that worker with
+predictions and settlement.
+
 ---
 
 ## 10. Supervisor: Laravel queue workers
@@ -652,7 +781,25 @@ stdout_logfile=/var/log/betly/worker.log
 stopwaitsecs=900
 ```
 
-Use `numprocs=1` on a 2 GB server and `numprocs=2` on 4 GB.
+Create `/etc/supervisor/conf.d/betly-ai-worker.conf` for the dedicated AI
+review queue (one worker; Ollama only allows one inference at a time):
+
+```ini
+[program:betly-ai-worker]
+process_name=%(program_name)s_%(process_num)02d
+directory=/var/www/betly
+command=/usr/bin/php artisan queue:work --queue=ai --sleep=3 --tries=3 --max-time=3600 --timeout=600
+user=betly
+group=betly
+autostart=true
+autorestart=true
+numprocs=1
+redirect_stderr=true
+stdout_logfile=/var/log/betly/ai-worker.log
+stopwaitsecs=900
+```
+
+Use `numprocs=1` on a 2 GB server and `numprocs=2` on 4 GB for the main worker.
 
 Create the log directory and load the programs:
 
@@ -662,7 +809,7 @@ sudo chown -R betly:betly /var/log/betly
 
 sudo supervisorctl reread
 sudo supervisorctl update
-sudo supervisorctl start betly-ai betly-worker:*
+sudo supervisorctl start betly-ai betly-ai-worker:* betly-worker:*
 sudo systemctl enable supervisor
 ```
 
@@ -686,6 +833,8 @@ The scheduler runs:
 - Market odds every 30 minutes
 - SportAPI lineups every 30 minutes and statistics every 3 hours
 - Daily historical lineup backfill at 04:15
+- AI review queue every 10 minutes (`betly:queue-prediction-analyses --limit=6`)
+- Daily top-five-league history import from football-data.co.uk at 03:20
 - **Daily model training at 04:30**
 - **Weekly walk-forward backtest every Monday at 05:00**
 - Daily log pruning and reliability reconciliation
@@ -711,6 +860,24 @@ sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan schedule:list'
 ```
 
 You should see `ai-model-training` and `ai-model-backtest` in the list.
+
+### 11.0 Top-league history backfill
+
+The primary live feed only carries a narrow window around today, so a newly
+connected top league can have too few finished matches for the model to publish
+reliable probabilities (fixtures are then hidden from the public prediction and
+live boards). Football-Data.co.uk provides free season history for the top five
+European leagues and is imported daily at 03:20. To backfill immediately:
+
+```bash
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan football:import-free --season=2026 --leagues=E0,SP1,I1,D1,F1'
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan football:import-free --season=2025 --leagues=E0,SP1,I1,D1,F1'
+sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan betly:generate-predictions --limit=60 --force'
+```
+
+The importer maps league aliases (`La Liga`, `Serie A`, `Bundesliga`, `Ligue 1`)
+to the existing Betly league records and resolves club aliases by country so
+history attaches to the live fixture board instead of creating duplicates.
 
 ---
 
@@ -915,6 +1082,10 @@ curl -fsS https://betly.example.com/up
 # AI engine
 curl -fsS http://127.0.0.1:8100/health
 
+# Ollama / Qwen review layer (if enabled)
+curl -fsS http://127.0.0.1:8100/ai/health
+curl -fsS http://127.0.0.1:11434/api/tags
+
 # Process supervision
 sudo supervisorctl status
 
@@ -931,7 +1102,8 @@ sudo -u betly -H bash -lc 'cd /var/www/betly && php artisan queue:failed'
 Admin pages:
 
 - **Admin → Operational health** — database, cache, AI engine, provider, queue, SportAPI, latest logs
-- **Admin → AI engine** — model version, sample count, trained at, last backtest
+- **Admin → AI engine** — model version, sample count, trained at, last backtest, Qwen health and recent reviews
+- **Admin → Model accuracy** — Brier score, log loss, calibration buckets and per-model-version record
 - **Admin → Football provider** — provider status and SportAPI enrichment
 - **Admin → System logs** — recent provider/bookmaker calls
 
@@ -944,6 +1116,7 @@ tail -f /var/log/betly/ai-error.log
 tail -f /var/log/betly/worker.log
 tail -f /var/log/betly/scheduler.log
 tail -f /var/log/nginx/error.log
+sudo journalctl -u ollama -f
 ```
 
 ---
@@ -1029,6 +1202,16 @@ sudo -u betly -H bash -lc '
   .venv/bin/pip install --no-cache-dir -r requirements.txt
 '
 sudo supervisorctl restart betly-ai
+```
+
+The analysis migration (`prediction_analyses`) is applied by `php artisan migrate`.
+`queue:restart` in the block above reloads workers, so a deploy never leaves an
+old worker process without the new job class. If you also upgraded Ollama or
+changed its unit, restart it separately:
+
+```bash
+sudo systemctl restart ollama
+curl -fsS http://127.0.0.1:8100/ai/health
 ```
 
 After deploying new compiled `public/assets`, no Node build is needed on the server; commit the compiled files locally.

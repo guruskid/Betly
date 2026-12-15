@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Mobile\AnalysisController;
 use App\Http\Controllers\Api\Mobile\AnalyzerController;
 use App\Http\Controllers\Api\Mobile\AuthController;
 use App\Http\Controllers\Api\Mobile\BillingController;
@@ -22,6 +23,9 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
         Route::get('fixtures', [FixtureController::class, 'index'])->name('fixtures.index');
         Route::get('fixtures/live', [FixtureController::class, 'live'])->name('fixtures.live');
         Route::get('fixtures/{fixture}', [FixtureController::class, 'show'])->name('fixtures.show');
+        Route::get('fixtures/{fixture}/analysis', AnalysisController::class)
+            ->middleware('throttle:mobile-analysis')
+            ->name('fixtures.analysis');
         Route::get('history', HistoryController::class)->name('history');
         Route::get('keystone', KeystoneController::class)->name('keystone');
         Route::get('bookmakers', BookmakerController::class)->name('bookmakers');

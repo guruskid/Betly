@@ -17,6 +17,16 @@ Map<String, dynamic> _jsonMap(Object? value) {
   return const <String, dynamic>{};
 }
 
+List<String> _strings(Object? value) {
+  if (value is! List) {
+    return const <String>[];
+  }
+  return value
+      .map((item) => _text(item))
+      .where((item) => item.isNotEmpty)
+      .toList();
+}
+
 String _text(Object? value, {String fallback = ''}) {
   final text = value?.toString().trim();
   return text == null || text.isEmpty ? fallback : text;
@@ -650,11 +660,191 @@ class Prediction {
 }
 
 @immutable
+class AiMarketNote {
+  const AiMarketNote({
+    required this.marketCode,
+    required this.marketName,
+    required this.assessment,
+    this.confidenceNote = '',
+  });
+
+  factory AiMarketNote.fromJson(Map<String, dynamic> json) {
+    final code = _text(json['market_code']);
+    return AiMarketNote(
+      marketCode: code,
+      marketName: _text(json['market_name'], fallback: code),
+      assessment: _text(json['assessment']),
+      confidenceNote: _text(json['confidence_note']),
+    );
+  }
+
+  final String marketCode;
+  final String marketName;
+  final String assessment;
+  final String confidenceNote;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'market_code': marketCode,
+    'market_name': marketName,
+    'assessment': assessment,
+    'confidence_note': confidenceNote,
+  };
+}
+
+@immutable
+class AiAnalysis {
+  const AiAnalysis({
+    required this.fixtureId,
+    required this.status,
+    required this.source,
+    this.model,
+    this.dataQuality,
+    this.recommendedReview = false,
+    this.summary = '',
+    this.teamHome = '',
+    this.teamAway = '',
+    this.marketNotes = const <AiMarketNote>[],
+    this.modelAgreement = '',
+    this.modelDisagreement = const <String>[],
+    this.riskItems = const <String>[],
+    this.missingInformation = const <String>[],
+    this.explanation = '',
+    this.errorCode,
+    this.durationMs,
+    this.generatedAt,
+    this.message = '',
+  });
+
+  factory AiAnalysis.fromJson(Map<String, dynamic> json) {
+    final analysis = _jsonMap(json['analysis']);
+    final team = _jsonMap(analysis['team_analysis']);
+    final quality = _jsonMap(analysis['data_quality']);
+    final llm = _jsonMap(json['llm']);
+    final rawTopQuality = json['data_quality'];
+    final topQuality = rawTopQuality is Map
+        ? _text(_jsonMap(rawTopQuality)['status'])
+        : _text(rawTopQuality);
+    final rawMarkets = analysis['market_analysis'];
+    final notes = rawMarkets is List
+        ? rawMarkets
+              .whereType<Object>()
+              .map((value) => AiMarketNote.fromJson(_jsonMap(value)))
+              .where((note) => note.assessment.isNotEmpty)
+              .toList()
+        : const <AiMarketNote>[];
+
+    return AiAnalysis(
+      fixtureId: _text(json['fixture_id']),
+      status: _text(
+        json['status'],
+        fallback: analysis.isEmpty ? 'pending' : 'completed',
+      ),
+      source: _text(json['source']),
+      model: _optionalText(json['model'] ?? llm['model']),
+      dataQuality:
+          _optionalText(topQuality) ?? _optionalText(quality['status']),
+      recommendedReview: _boolean(
+        json['recommended_review'] ?? analysis['recommended_review'],
+      ),
+      summary: _text(analysis['summary'] ?? json['summary']),
+      teamHome: _text(team['home']),
+      teamAway: _text(team['away']),
+      marketNotes: notes,
+      modelAgreement: _text(analysis['model_agreement']),
+      modelDisagreement: _strings(analysis['model_disagreement']),
+      riskItems: _strings(analysis['risks']),
+      missingInformation: _strings(
+        quality['missing_information'] ?? analysis['missing_information'],
+      ),
+      explanation: _text(analysis['explanation'] ?? json['explanation']),
+      errorCode: _optionalText(llm['error_code'] ?? json['error_code']),
+      durationMs: _integer(json['duration_ms']),
+      generatedAt: _date(json['generated_at']),
+      message: _text(json['message']),
+    );
+  }
+
+  final String fixtureId;
+  final String status;
+  final String source;
+  final String? model;
+  final String? dataQuality;
+  final bool recommendedReview;
+  final String summary;
+  final String teamHome;
+  final String teamAway;
+  final List<AiMarketNote> marketNotes;
+  final String modelAgreement;
+  final List<String> modelDisagreement;
+  final List<String> riskItems;
+  final List<String> missingInformation;
+  final String explanation;
+  final String? errorCode;
+  final int? durationMs;
+  final DateTime? generatedAt;
+  final String message;
+
+  bool get hasContent =>
+      summary.isNotEmpty ||
+      teamHome.isNotEmpty ||
+      teamAway.isNotEmpty ||
+      marketNotes.isNotEmpty ||
+      modelAgreement.isNotEmpty ||
+      explanation.isNotEmpty;
+
+  bool get isQwen => source == 'qwen';
+  bool get isPending => !hasContent && status == 'pending';
+
+  String get badgeLabel {
+    if (isQwen) {
+      return 'Qwen3';
+    }
+    return hasContent ? 'Deterministic' : 'Pending';
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'fixture_id': fixtureId,
+    'status': status,
+    'source': source,
+    'model': model,
+    'data_quality': dataQuality,
+    'recommended_review': recommendedReview,
+    'summary': summary,
+    'analysis': <String, dynamic>{
+      'fixture_id': fixtureId,
+      'summary': summary,
+      'team_analysis': <String, dynamic>{'home': teamHome, 'away': teamAway},
+      'market_analysis': marketNotes.map((note) => note.toJson()).toList(),
+      'model_agreement': modelAgreement,
+      'model_disagreement': modelDisagreement,
+      'data_quality': <String, dynamic>{
+        'status': dataQuality ?? 'limited',
+        'missing_information': missingInformation,
+      },
+      'risks': riskItems,
+      'recommended_review': recommendedReview,
+      'explanation': explanation,
+    },
+    'llm': <String, dynamic>{'error_code': errorCode, 'model': model},
+    'duration_ms': durationMs,
+    'generated_at': generatedAt?.toUtc().toIso8601String(),
+    'message': message,
+  };
+}
+
+@immutable
 class FixtureView {
-  const FixtureView({required this.fixture, required this.predictions});
+  const FixtureView({
+    required this.fixture,
+    required this.predictions,
+    this.analysis,
+    this.hasAnalysis = false,
+  });
 
   final Fixture fixture;
   final List<Prediction> predictions;
+  final AiAnalysis? analysis;
+  final bool hasAnalysis;
 
   factory FixtureView.fromJson(Map<String, dynamic> json) {
     final fixture = Fixture.fromJson(
@@ -676,7 +866,27 @@ class FixtureView {
               );
             })
             .toList();
-    return FixtureView(fixture: fixture, predictions: predictions);
+    final rawAnalysis = _jsonMap(json['analysis']);
+    final analysis = rawAnalysis.isEmpty
+        ? null
+        : AiAnalysis.fromJson(rawAnalysis);
+    return FixtureView(
+      fixture: fixture,
+      predictions: predictions,
+      analysis: analysis,
+      hasAnalysis:
+          _boolean(json['has_analysis']) ||
+          (analysis != null && analysis.hasContent),
+    );
+  }
+
+  FixtureView copyWith({AiAnalysis? analysis, bool? hasAnalysis}) {
+    return FixtureView(
+      fixture: fixture,
+      predictions: predictions,
+      analysis: analysis ?? this.analysis,
+      hasAnalysis: hasAnalysis ?? this.hasAnalysis,
+    );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -684,6 +894,8 @@ class FixtureView {
     'predictions': predictions
         .map((prediction) => prediction.toJson())
         .toList(),
+    'has_analysis': hasAnalysis,
+    'analysis': analysis?.toJson(),
   };
 
   Prediction? get topPick {

@@ -211,3 +211,124 @@ class HealthResponse(BaseModel):
     version: str
     model_loaded: bool
     model_version: str
+
+
+class AnalysisOutcome(BaseModel):
+    code: str
+    label: str
+    probability: float = Field(ge=0, le=100)
+
+
+class AnalysisMarket(BaseModel):
+    code: str
+    name: str
+    outcomes: list[AnalysisOutcome]
+
+
+class AnalysisPrediction(BaseModel):
+    """Trusted model output produced by Betly, not by the language model."""
+
+    model_version: str
+    experimental: bool = True
+    data_quality: float | None = Field(default=None, ge=0, le=1)
+    expected_goals: dict[str, float] = Field(default_factory=dict)
+    markets: list[AnalysisMarket] = Field(default_factory=list)
+
+
+class AnalysisRequest(BaseModel):
+    features: FixtureFeatures
+    prediction: AnalysisPrediction
+
+
+class AnalysisTeamText(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    home: str = ""
+    away: str = ""
+
+
+class AnalysisMarketNote(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    market_code: str = ""
+    market_name: str = ""
+    assessment: str = ""
+    confidence_note: str = ""
+
+
+class AnalysisDataQuality(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    status: Literal["good", "limited", "poor"] = "limited"
+    missing_information: list[str] = Field(default_factory=list)
+
+
+class MatchAnalysis(BaseModel):
+    """The only shape the LLM is allowed to fill.
+
+    Deliberately contains no probability, scoreline or fixture-id fields:
+    those are populated from trusted application data. ``extra="ignore"``
+    drops any attempt by the model to add them.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    summary: str = ""
+    team_analysis: AnalysisTeamText = Field(default_factory=AnalysisTeamText)
+    market_analysis: list[AnalysisMarketNote] = Field(default_factory=list)
+    model_agreement: str = ""
+    model_disagreement: list[str] = Field(default_factory=list)
+    data_quality: AnalysisDataQuality = Field(default_factory=AnalysisDataQuality)
+    risks: list[str] = Field(default_factory=list)
+    recommended_review: bool = False
+    explanation: str = ""
+
+
+class AnalysisOutcomeVector(BaseModel):
+    home: float | None = None
+    draw: float | None = None
+    away: float | None = None
+
+
+class AnalysisEvidence(BaseModel):
+    statistical: AnalysisOutcomeVector | None = None
+    machine_learning: AnalysisOutcomeVector | None = None
+    ensemble: AnalysisOutcomeVector | None = None
+    expected_goals: dict[str, float] = Field(default_factory=dict)
+    statistical_expected_goals: dict[str, float] = Field(default_factory=dict)
+    disagreement: list[str] = Field(default_factory=list)
+    missing_information: list[str] = Field(default_factory=list)
+    data_quality: str = "limited"
+    market_glossary: dict[str, str] = Field(default_factory=dict)
+
+
+class AnalysisMeta(BaseModel):
+    attempted: bool = False
+    model: str | None = None
+    latency_ms: int | None = None
+    cached: bool = False
+    error_code: str | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+
+
+class AnalysisResponse(BaseModel):
+    fixture_id: int
+    status: Literal["completed", "fallback", "disabled"]
+    source: Literal["qwen", "deterministic"]
+    generated_at: str
+    analysis: MatchAnalysis
+    evidence: AnalysisEvidence
+    llm: AnalysisMeta = Field(default_factory=AnalysisMeta)
+
+
+class OllamaHealthResponse(BaseModel):
+    status: str
+    enabled: bool
+    model: str
+    model_available: bool
+    base_url: str
+    latency_ms: int | None = None
+    models: list[str] = Field(default_factory=list)
+    error: str | None = None
+

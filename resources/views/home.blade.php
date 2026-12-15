@@ -90,7 +90,14 @@
                         <div class="flex items-stretch border-l-2 transition {{ $isSelected ? 'border-[#1f7a4d] bg-[#edf4ee]' : 'border-transparent hover:bg-[#f4f7f2]' }}">
                         <a href="{{ $link }}" data-ajax="true" @if ($isSelected) data-current="1" @endif class="min-w-0 flex-1 px-3 py-2.5">
                             <div class="flex items-center justify-between gap-2 text-[9px] text-slate-500">
-                                <span class="truncate">{{ $fixture->league->short_name }}</span>
+                                <span class="flex min-w-0 items-center gap-1.5">
+                                    <span class="truncate">{{ $fixture->league->short_name }}</span>
+                                    @if ($fixture->has_analysis ?? false)
+                                        <span class="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#edf4ee] px-1 py-0.5 text-[7px] font-bold uppercase tracking-[0.04em] text-[#1d7047]" title="AI review available">
+                                            <i data-lucide="sparkles" class="h-2 w-2"></i>AI
+                                        </span>
+                                    @endif
+                                </span>
                                 <span class="shrink-0 font-semibold">
                                     @include('partials.fixture-clock', ['fixture' => $fixture])
                                 </span>
@@ -253,6 +260,64 @@
                                 <p class="mt-1 text-[10px] text-slate-500">Markets will appear when the engine has enough data.</p>
                             </div>
                         @endif
+
+                        @php
+                            $homeReview = $selectedAnalysis?->payload['analysis'] ?? [];
+                            $reviewTeams = $homeReview['team_analysis'] ?? [];
+                            $reviewMarkets = $homeReview['market_analysis'] ?? [];
+                            $reviewMissing = $homeReview['data_quality']['missing_information'] ?? [];
+                            $reviewDisagreement = array_slice($homeReview['model_disagreement'] ?? [], 0, 2);
+                        @endphp
+                        <div class="mt-3 rounded-xl border border-[#e3e8e2] bg-[#fafcf9] p-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <p class="flex items-center gap-1 text-[9px] font-bold uppercase tracking-[0.1em] text-slate-500">
+                                    <i data-lucide="sparkles" class="h-3 w-3 text-[#1d7047]"></i> AI review
+                                </p>
+                                @if ($selectedAnalysis)
+                                    <span class="rounded-full border border-[#d7e5da] bg-[#f1f7f2] px-2 py-0.5 text-[7px] font-bold uppercase tracking-[0.05em] text-[#1d7047]">
+                                        {{ $selectedAnalysis->source === 'qwen' ? 'Qwen3' : 'Deterministic' }}
+                                    </span>
+                                @endif
+                            </div>
+                            @if ($selectedAnalysis)
+                                <p class="mt-1.5 text-[10px] leading-relaxed text-slate-400">{{ $selectedAnalysis->summary }}</p>
+
+                                @if (($reviewTeams['home'] ?? '') !== '' || ($reviewTeams['away'] ?? '') !== '')
+                                    <div class="mt-2 space-y-1 border-t border-[#eef1ec] pt-2">
+                                        @if (($reviewTeams['home'] ?? '') !== '')
+                                            <p class="text-[9px] leading-relaxed text-slate-500"><span class="font-semibold text-slate-300">{{ $selected->homeTeam->short_name ?: $selected->homeTeam->name }}:</span> {{ $reviewTeams['home'] }}</p>
+                                        @endif
+                                        @if (($reviewTeams['away'] ?? '') !== '')
+                                            <p class="text-[9px] leading-relaxed text-slate-500"><span class="font-semibold text-slate-300">{{ $selected->awayTeam->short_name ?: $selected->awayTeam->name }}:</span> {{ $reviewTeams['away'] }}</p>
+                                        @endif
+                                    </div>
+                                @endif
+
+                                @if ($reviewMarkets !== [])
+                                    <div class="mt-2 space-y-1 border-t border-[#eef1ec] pt-2">
+                                        @foreach (array_slice($reviewMarkets, 0, 2) as $note)
+                                            <p class="text-[9px] leading-relaxed text-slate-500"><span class="font-semibold text-slate-300">{{ $note['market_name'] ?? $note['market_code'] }}:</span> {{ $note['assessment'] }}</p>
+                                        @endforeach
+                                    </div>
+                                @endif
+
+                                @if ($reviewDisagreement !== [])
+                                    <div class="mt-2 space-y-1 border-t border-[#eef1ec] pt-2">
+                                        @foreach ($reviewDisagreement as $item)
+                                            <p class="text-[9px] leading-relaxed text-amber-300/80"><span class="font-semibold">Models differ:</span> {{ $item }}</p>
+                                        @endforeach
+                                    </div>
+                                @endif
+
+                                @if ($reviewMissing !== [])
+                                    <p class="mt-2 text-[8px] leading-relaxed text-slate-500">Missing: {{ implode(', ', array_slice($reviewMissing, 0, 3)) }}</p>
+                                @endif
+
+                                <p class="mt-2 text-[7px] uppercase tracking-[0.05em] text-slate-600">AI review of model output · not a separate prediction</p>
+                            @else
+                                <p class="mt-1.5 text-[9px] leading-relaxed text-slate-500">The AI review for this match is being prepared. Probabilities above come from the mathematical model.</p>
+                            @endif
+                        </div>
 
                         @if ($selectedGroups->isNotEmpty())
                             <div class="mt-5 flex items-center justify-between">

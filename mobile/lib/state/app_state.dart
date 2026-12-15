@@ -101,7 +101,9 @@ class AppState extends ChangeNotifier {
   /// Matches currently in play, used by the header live indicator and the
   /// dedicated scoreboard.
   List<FixtureView> get liveFixtures => List<FixtureView>.unmodifiable(
-    _fixtures.where((view) => view.fixture.isInPlay),
+    _fixtures.where(
+      (view) => view.fixture.isInPlay && view.topPick != null,
+    ),
   );
   List<HistoryRecord> get history => List<HistoryRecord>.unmodifiable(_history);
   ModelStats get stats => _stats;
@@ -236,6 +238,46 @@ class AppState extends ChangeNotifier {
       _notify();
     } catch (_) {
       // Keep the last known scores; the next poll or pull-to-refresh retries.
+    }
+  }
+
+  FixtureView? fixtureById(String id) {
+    for (final view in _fixtures) {
+      if (view.fixture.id == id) {
+        return view;
+      }
+    }
+    return null;
+  }
+
+  /// Loads the AI review for one fixture (stored review, or queues one on the
+  /// server) and caches it on the in-memory fixture view.
+  Future<AiAnalysis?> loadFixtureAnalysis(String fixtureId) async {
+    if (_disposed) {
+      return null;
+    }
+    try {
+      final analysis = await _repository.fetchFixtureAnalysis(fixtureId);
+      if (analysis == null || _disposed) {
+        return analysis;
+      }
+      final index = _fixtures.indexWhere(
+        (view) => view.fixture.id == fixtureId,
+      );
+      if (index >= 0) {
+        final updated = List<FixtureView>.of(_fixtures);
+        final view = updated[index];
+        updated[index] = view.copyWith(
+          analysis: analysis,
+          hasAnalysis: view.hasAnalysis || analysis.hasContent,
+        );
+        _fixtures = updated;
+        _refreshSelectionFixtures();
+        _notify();
+      }
+      return analysis;
+    } catch (_) {
+      return null;
     }
   }
 

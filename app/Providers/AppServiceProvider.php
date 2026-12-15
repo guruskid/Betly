@@ -175,6 +175,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
         });
 
+        // A review is CPU-bound on the shared VPS, so on-demand analysis gets a
+        // much tighter budget than the read-only fixture endpoints.
+        RateLimiter::for('mobile-analysis', function (Request $request): Limit {
+            return Limit::perMinute(10)->by($request->user()?->id ?: $request->ip());
+        });
+
         RateLimiter::for('mobile-sensitive', function (Request $request): Limit {
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });

@@ -9,15 +9,20 @@ from fastapi import FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.analysis import analyse
 from app.model_store import backtest_model, load_bundle, model_info, train_model
 from app.mathmodel import build_goal_model, build_markets, data_quality
+from app.ollama import OllamaClient
 from app.predictor import predict_fixture
 from app.schemas import (
+    AnalysisRequest,
+    AnalysisResponse,
     FixturePrediction,
     BacktestRequest,
     BacktestResponse,
     HealthResponse,
     ModelInfo,
+    OllamaHealthResponse,
     PredictRequest,
     PredictResponse,
     TrainRequest,
@@ -119,6 +124,27 @@ def predict(request: PredictRequest) -> PredictResponse:
                 )
 
     return PredictResponse(predictions=predictions, model=model_info(bundle))
+
+
+@app.get("/ai/health", response_model=OllamaHealthResponse)
+async def ai_health() -> OllamaHealthResponse:
+    """Local health probe for the optional Qwen analysis layer."""
+
+    health = await OllamaClient().health()
+
+    return OllamaHealthResponse(**health.model_dump())
+
+
+@app.post("/analysis", response_model=AnalysisResponse)
+async def analysis(request: AnalysisRequest) -> AnalysisResponse:
+    """Review a verified fixture. Never blocks the /predict path.
+
+    The response is always a validated analysis object. When Ollama is
+    disabled, unreachable or returns unusable JSON, a deterministic analysis
+    built from the same evidence is returned with a non-LLM source.
+    """
+
+    return await analyse(request)
 
 
 @app.post("/backtest", response_model=BacktestResponse)

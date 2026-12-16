@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -13,7 +12,7 @@ import 'pricing_screen.dart';
 import 'settings_screen.dart';
 import 'transactions_screen.dart';
 import 'account_editor_screens.dart';
-import 'legal_web_view_screen.dart';
+import 'terms_summary.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
@@ -413,13 +412,10 @@ class _AccountScreenState extends State<AccountScreen> {
                     icon: Icons.description_outlined,
                     label: 'Terms of Service',
                     hint: 'The agreement',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => LegalWebViewScreen(
-                          title: 'Terms of Service',
-                          url: AppConfig.webUri('/terms'),
-                        ),
-                      ),
+                    onTap: () => _showInfoSheet(
+                      context,
+                      title: 'Terms of Service',
+                      body: kTermsSummary,
                     ),
                   ),
                   Container(height: 1, color: colors.line),

@@ -23,14 +23,27 @@ class BetlyApp extends StatefulWidget {
 }
 
 class _BetlyAppState extends State<BetlyApp> {
-  late final AppState _state = AppState(
-    repository:
+  late final AppState _state;
+
+  @override
+  void initState() {
+    super.initState();
+    final repository =
         widget.repository ??
-        ApiAppRepository(ApiClient(baseUrl: AppConfig.apiBaseUrl)),
-    storage:
-        widget.storage ??
-        (widget.repository != null ? MemoryAppStorage() : null),
-  );
+        ApiAppRepository(
+          ApiClient(
+            baseUrl: AppConfig.apiBaseUrl,
+            onNetworkFailure: (error) =>
+                _state.markConnectionLost(error.message),
+          ),
+        );
+    _state = AppState(
+      repository: repository,
+      storage:
+          widget.storage ??
+          (widget.repository != null ? MemoryAppStorage() : null),
+    );
+  }
 
   @override
   void dispose() {

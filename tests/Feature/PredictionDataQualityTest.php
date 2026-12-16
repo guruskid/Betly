@@ -242,7 +242,7 @@ class PredictionDataQualityTest extends TestCase
 
         $this->get(route('home', ['fixture' => $thin->id]))
             ->assertOk()
-            ->assertSee($thin->homeTeam->name)
+            ->assertSee($thin->homeTeam->short_name ?: $thin->homeTeam->name)
             ->assertSee('Insufficient data')
             ->assertDontSee('Markets will appear when the engine has enough data')
             ->assertDontSee('Home Win');

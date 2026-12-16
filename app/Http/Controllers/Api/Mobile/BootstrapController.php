@@ -32,6 +32,8 @@ class BootstrapController extends Controller
         return response()->json([
             'data' => [
                 'fixtures' => $fixtures,
+                'leagues' => $mobile->leagues(),
+                'markets' => $mobile->markets(),
                 'history' => $mobile->history($request->user()),
                 'keystone' => $keystone->board($user),
                 'stats' => $mobile->stats(),

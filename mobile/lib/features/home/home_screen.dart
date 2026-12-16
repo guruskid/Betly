@@ -10,7 +10,6 @@ import '../../core/widgets/filter_chip.dart';
 import '../../core/widgets/auth_prompt.dart';
 import '../../core/widgets/fixture_tile.dart';
 import '../../core/widgets/keystone_card.dart';
-import '../../core/widgets/prediction_filters.dart';
 import '../../core/widgets/live_now_button.dart';
 import '../../core/widgets/membership_banner.dart';
 import '../../core/widgets/screen_header.dart';
@@ -50,7 +49,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _search = TextEditingController();
   _DeskFilter _filter = _DeskFilter.all;
-  PredictionFilters _filters = const PredictionFilters();
+
   @override
   void dispose() {
     _search.dispose();
@@ -65,10 +64,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
       // Matches without reliable model data are not published on the board.
       if (view.topPick == null) {
-        return false;
-      }
-
-      if (!_filters.matches(view)) {
         return false;
       }
 
@@ -92,14 +87,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }).toList();
 
     fixtures.sort((a, b) {
-      if (_filters.sort == PredictionSort.probability) {
-        final byProbability = (_filters.pickFor(b)?.probability ?? 0).compareTo(
-          _filters.pickFor(a)?.probability ?? 0,
-        );
+      final byProbability = (b.topPick?.probability ?? 0).compareTo(
+        a.topPick?.probability ?? 0,
+      );
 
-        if (byProbability != 0) {
-          return byProbability;
-        }
+      if (byProbability != 0) {
+        return byProbability;
       }
 
       return a.fixture.kickoff.compareTo(b.fixture.kickoff);
@@ -108,65 +101,12 @@ class _HomeScreenState extends State<HomeScreen> {
     return fixtures;
   }
 
-  /// Markets present in the loaded feed, so the sheet never offers a filter
-  /// that would empty the desk.
-  Map<String, String> _availableMarkets(List<FixtureView> source) {
-    final markets = <String, String>{};
-
-    for (final view in source) {
-      if (!view.fixture.isOpenForPredictions) {
-        continue;
-      }
-
-      for (final pick in view.predictions) {
-        markets.putIfAbsent(pick.marketCode, () => pick.marketName);
-      }
-    }
-
-    return markets;
-  }
-
-  Future<void> _openFilters(List<FixtureView> all) async {
-    final leagues = <String, String>{
-      for (final view in all)
-        if (view.fixture.isOpenForPredictions)
-          view.fixture.league.shortName: view.fixture.league.name,
-    };
-
-    final result = await showPredictionFilterSheet(
-      context,
-      initial: _filters,
-      leagues: leagues,
-      markets: _availableMarkets(all),
-      countFor: (filters) => all.where(filters.matches).length,
-    );
-
-    if (result == null || !mounted) {
-      return;
-    }
-
-    setState(() => _filters = result);
-  }
-
-  String? _marketName(String? code) {
-    if (code == null) {
-      return null;
-    }
-
-    for (final view in AppScope.read(context).fixtures) {
-      for (final pick in view.predictions) {
-        if (pick.marketCode == code) {
-          return pick.marketName;
-        }
-      }
-    }
-
-    return code;
-  }
-
   /// Adds a Keystone leg to the slip from the desk card.
   void _addKeystonePick(String predictionId) {
     final state = AppScope.read(context);
+    if (state.connectionLost) {
+      return;
+    }
     Prediction? pick;
     FixtureView? view;
 
@@ -224,6 +164,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _addToSlip(FixtureView view) {
     final state = AppScope.read(context);
+    if (state.connectionLost) {
+      return;
+    }
     final pick = view.topPick;
     if (pick == null) {
       return;
@@ -288,13 +231,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 LiveNowButton(
                   liveCount: state.liveFixtures.length,
                   onTap: widget.onOpenLive,
-                ),
-                const SizedBox(width: 8),
-                HeaderIconButton(
-                  icon: Icons.tune_rounded,
-                  showDot: _filters.isActive,
-                  tooltip: 'Filter predictions',
-                  onTap: () => _openFilters(state.fixtures),
                 ),
                 const SizedBox(width: 8),
                 HeaderIconButton(
@@ -495,66 +431,13 @@ class _HomeScreenState extends State<HomeScreen> {
               },
             ),
           ),
-          if (_filters.isActive)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  if (_filters.marketCode != null)
-                    ActiveFilterChip(
-                      label:
-                          _marketName(_filters.marketCode) ??
-                          _filters.marketCode!,
-                      onClear: () => setState(
-                        () => _filters = _filters.copyWith(marketCode: null),
-                      ),
-                    ),
-                  if (_filters.league != null)
-                    ActiveFilterChip(
-                      label: _filters.league!,
-                      onClear: () => setState(
-                        () => _filters = _filters.copyWith(league: null),
-                      ),
-                    ),
-                  if (_filters.confidence != null)
-                    ActiveFilterChip(
-                      label: switch (_filters.confidence!) {
-                        Confidence.high => 'High confidence',
-                        Confidence.medium => 'Medium confidence',
-                        Confidence.low => 'Low confidence',
-                      },
-                      onClear: () => setState(
-                        () => _filters = _filters.copyWith(confidence: null),
-                      ),
-                    ),
-                  if (_filters.minProbability > 0)
-                    ActiveFilterChip(
-                      label: '${_filters.minProbability}%+ model',
-                      onClear: () => setState(
-                        () => _filters = _filters.copyWith(minProbability: 0),
-                      ),
-                    ),
-                  if (_filters.sort == PredictionSort.kickoff)
-                    ActiveFilterChip(
-                      label: 'Kick-off order',
-                      onClear: () => setState(
-                        () => _filters = _filters.copyWith(
-                          sort: PredictionSort.probability,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 9),
             child: Row(
               children: <Widget>[
                 Text(
                   '${fixtures.length} MATCH${fixtures.length == 1 ? '' : 'ES'} · '
-                  '${_filters.sort == PredictionSort.probability ? 'STRONGEST FIRST' : 'BY KICK-OFF'}',
+                  'STRONGEST FIRST',
                   style: TextStyle(
                     fontFamily: AppTheme.monoFamily,
                     fontSize: 8.5,

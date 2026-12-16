@@ -101,6 +101,18 @@ class MobileApiTest extends TestCase
                             'explanation',
                         ]],
                     ]],
+                    'leagues' => [[
+                        'id',
+                        'name',
+                        'short_name',
+                        'country',
+                        'matches_count',
+                    ]],
+                    'markets' => [[
+                        'code',
+                        'name',
+                        'category',
+                    ]],
                     'history',
                     'stats' => [
                         'accuracy',

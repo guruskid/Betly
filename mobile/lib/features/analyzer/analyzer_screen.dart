@@ -111,6 +111,10 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
     }
 
     final state = AppScope.of(context);
+    if (state.connectionLost) {
+      _showMessage('Connect to the internet to add picks to your slip.');
+      return;
+    }
 
     if (state.selections.length >= state.maxSelections) {
       _showMessage(
@@ -975,6 +979,7 @@ class _SuggestionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final offline = AppScope.of(context).connectionLost;
     final strengthColor = switch (suggestion.strength) {
       LegStrength.strong => colors.brand,
       LegStrength.lean => colors.sky,
@@ -1088,13 +1093,24 @@ class _SuggestionRow extends StatelessWidget {
             )
           else
             OutlinedButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_rounded, size: 13),
+              onPressed: offline ? null : onAdd,
+              icon: Icon(
+                offline ? Icons.lock_outline_rounded : Icons.add_rounded,
+                size: 13,
+              ),
               label: const Text('Add'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: colors.brand,
-                backgroundColor: colors.brandSoft,
-                side: BorderSide(color: colors.brand.withValues(alpha: 0.22)),
+                disabledForegroundColor: colors.faint,
+                backgroundColor: offline
+                    ? colors.surfaceMuted
+                    : colors.brandSoft,
+                disabledBackgroundColor: colors.surfaceMuted,
+                side: BorderSide(
+                  color: offline
+                      ? colors.line
+                      : colors.brand.withValues(alpha: 0.22),
+                ),
                 padding: const EdgeInsets.symmetric(horizontal: 7),
                 minimumSize: const Size(0, 28),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,

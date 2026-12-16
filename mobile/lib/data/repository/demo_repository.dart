@@ -10,6 +10,8 @@ class DemoAppRepository implements AppRepository {
   @override
   Future<BootstrapData> fetchBootstrap() async => BootstrapData(
     fixtures: SampleData.fixtureViews,
+    leagues: SampleData.leagues,
+    markets: SampleData.markets,
     history: SampleData.history,
     stats: SampleData.stats,
     notifications: SampleData.notifications,

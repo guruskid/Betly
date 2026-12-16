@@ -47,11 +47,6 @@ class _MatchesScreenState extends State<MatchesScreen> {
     super.dispose();
   }
 
-  bool get _hasFilters =>
-      _filters.isActive ||
-      _dateFilter != _DateFilter.all ||
-      _search.text.trim().isNotEmpty;
-
   /// The pick shown for a fixture: the chosen market's prediction when a
   /// market filter is on, otherwise the model's overall best call.
   Prediction? _pickFor(FixtureView view) => _filters.pickFor(view);
@@ -105,11 +100,34 @@ class _MatchesScreenState extends State<MatchesScreen> {
     });
   }
 
-  /// Markets present in the current feed, with how many fixtures carry a
-  /// model call for each. Built from the loaded data so the list never
-  /// advertises a market the feed cannot show.
+  String _leagueLabel(League league) => league.country.isEmpty
+      ? league.name
+      : '${league.name} (${league.country})';
+
+  Map<String, String> _availableLeagues(List<FixtureView> source) {
+    final leagues = <String, String>{};
+    for (final league in AppScope.read(context).leagues) {
+      leagues[league.key] = _leagueLabel(league);
+    }
+    for (final view in source) {
+      if (!view.fixture.isOpenForPredictions) {
+        continue;
+      }
+      final league = view.fixture.league;
+      leagues.putIfAbsent(league.key, () => _leagueLabel(league));
+    }
+    return leagues;
+  }
+
+  /// The full active market catalogue from the server, topped up with any
+  /// market code found in the loaded feed.
   Map<String, String> _availableMarkets(List<FixtureView> source) {
-    final markets = <String, String>{};
+    final catalog = AppScope.read(context).markets;
+    final markets = <String, String>{
+      for (final market
+          in (catalog.isEmpty ? defaultPredictionMarkets : catalog))
+        market.code: market.name,
+    };
     for (final view in source) {
       if (!view.fixture.isOpenForPredictions) {
         continue;
@@ -137,6 +155,9 @@ class _MatchesScreenState extends State<MatchesScreen> {
 
   void _addToSlip(FixtureView view, Prediction pick) {
     final state = AppScope.read(context);
+    if (state.connectionLost) {
+      return;
+    }
     if (!state.isFixtureInSlip(view.fixture.id) &&
         state.selections.length >= state.maxSelections) {
       showPlanPrompt(
@@ -185,27 +206,244 @@ class _MatchesScreenState extends State<MatchesScreen> {
     );
   }
 
-  Future<void> _openFilters(List<FixtureView> all) async {
-    final leagues = <String, String>{
-      for (final view in all)
-        if (view.fixture.isOpenForPredictions)
-          view.fixture.league.shortName: view.fixture.league.name,
-    };
-    final markets = _availableMarkets(all);
+  Future<void> _pickLeague(List<FixtureView> all) async {
+    final leagues = _availableLeagues(all);
+    final entries = <_OptionEntry>[
+      _OptionEntry(
+        value: '',
+        label: 'All leagues',
+        count: all.where(_filters.copyWith(league: null).matches).length,
+      ),
+      for (final entry in leagues.entries)
+        _OptionEntry(
+          value: entry.key,
+          label: entry.value,
+          count: all.where(_filters.copyWith(league: entry.key).matches).length,
+        ),
+    ];
 
-    final result = await showPredictionFilterSheet(
-      context,
-      initial: _filters,
-      leagues: leagues,
-      markets: markets,
-      countFor: (filters) => all.where(filters.matches).length,
+    final result = await _showOptionPicker(
+      title: 'League',
+      options: entries,
+      selected: _filters.league ?? '',
     );
 
     if (result == null || !mounted) {
       return;
     }
 
-    setState(() => _filters = result);
+    setState(() {
+      _filters = _filters.copyWith(league: result.isEmpty ? null : result);
+    });
+  }
+
+  Future<void> _pickMarket(List<FixtureView> all) async {
+    final markets = _availableMarkets(all);
+    final entries = <_OptionEntry>[
+      _OptionEntry(
+        value: '',
+        label: 'All markets',
+        count: all.where(_filters.copyWith(marketCode: null).matches).length,
+      ),
+      for (final entry in markets.entries)
+        _OptionEntry(
+          value: entry.key,
+          label: entry.value,
+          count: all
+              .where(_filters.copyWith(marketCode: entry.key).matches)
+              .length,
+        ),
+    ];
+
+    final result = await _showOptionPicker(
+      title: 'Market',
+      options: entries,
+      selected: _filters.marketCode ?? '',
+    );
+
+    if (result == null || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _filters = _filters.copyWith(marketCode: result.isEmpty ? null : result);
+    });
+  }
+
+  Future<void> _pickConfidence(List<FixtureView> all) async {
+    final entries = <_OptionEntry>[
+      _OptionEntry(
+        value: '',
+        label: 'Any confidence',
+        count: all.where(_filters.copyWith(confidence: null).matches).length,
+      ),
+      for (final confidence in Confidence.values)
+        _OptionEntry(
+          value: confidence.name,
+          label: switch (confidence) {
+            Confidence.high => 'High confidence',
+            Confidence.medium => 'Medium confidence',
+            Confidence.low => 'Low confidence',
+          },
+          count: all
+              .where(_filters.copyWith(confidence: confidence).matches)
+              .length,
+        ),
+    ];
+
+    final result = await _showOptionPicker(
+      title: 'Confidence',
+      options: entries,
+      selected: _filters.confidence?.name ?? '',
+    );
+
+    if (result == null || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _filters = _filters.copyWith(
+        confidence: result.isEmpty
+            ? null
+            : Confidence.values.firstWhere((item) => item.name == result),
+      );
+    });
+  }
+
+  Future<void> _pickMinProbability(List<FixtureView> all) async {
+    const floors = <int>[0, 75, 85, 90];
+    final entries = <_OptionEntry>[
+      for (final floor in floors)
+        _OptionEntry(
+          value: '$floor',
+          label: floor == 0 ? 'Any probability' : '$floor%+',
+          count: all
+              .where(_filters.copyWith(minProbability: floor).matches)
+              .length,
+        ),
+    ];
+
+    final result = await _showOptionPicker(
+      title: 'Minimum model probability',
+      options: entries,
+      selected: '${_filters.minProbability}',
+    );
+
+    if (result == null || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _filters = _filters.copyWith(minProbability: int.parse(result));
+    });
+  }
+
+  Future<String?> _showOptionPicker({
+    required String title,
+    required List<_OptionEntry> options,
+    required String selected,
+  }) {
+    return showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final colors = sheetContext.colors;
+
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(sheetContext).size.height * 0.65,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(
+                    title,
+                    style: Theme.of(sheetContext).textTheme.headlineSmall
+                        ?.copyWith(fontSize: 18),
+                  ),
+                ),
+                Flexible(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    itemCount: options.length,
+                    separatorBuilder: (_, _) =>
+                        Container(height: 1, color: colors.line),
+                    itemBuilder: (context, index) {
+                      final option = options[index];
+                      final isSelected = option.value == selected;
+                      return InkWell(
+                        onTap: () =>
+                            Navigator.of(sheetContext).pop(option.value),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 12,
+                            horizontal: 2,
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  option.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: AppTheme.bodyFamily,
+                                    fontSize: 13,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: colors.ink,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${option.count}',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.monoFamily,
+                                  fontSize: 10,
+                                  color: colors.muted,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Container(
+                                height: 18,
+                                width: 18,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isSelected
+                                      ? colors.brand
+                                      : Colors.transparent,
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? colors.brand
+                                        : colors.lineStrong,
+                                  ),
+                                ),
+                                child: isSelected
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: 11,
+                                        color: colors.onBrand,
+                                      )
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -213,6 +451,20 @@ class _MatchesScreenState extends State<MatchesScreen> {
     final state = AppScope.of(context);
     final colors = context.colors;
     final filtered = _filtered(state.fixtures);
+    final leagueLabel = _filters.league == null
+        ? 'All leagues'
+        : (_availableLeagues(state.fixtures)[_filters.league] ??
+              _filters.league!);
+    final marketLabel = _marketName(_filters.marketCode) ?? 'All markets';
+    final confidenceLabel = switch (_filters.confidence) {
+      null => 'Confidence',
+      Confidence.high => 'High confidence',
+      Confidence.medium => 'Medium confidence',
+      Confidence.low => 'Low confidence',
+    };
+    final probabilityLabel = _filters.minProbability == 0
+        ? 'Min %'
+        : '${_filters.minProbability}%+';
 
     return RefreshIndicator(
       onRefresh: state.refresh,
@@ -231,12 +483,6 @@ class _MatchesScreenState extends State<MatchesScreen> {
                       : state.dataMode == 'cached'
                       ? 'saved data'
                       : 'demo data'}',
-              trailing: HeaderIconButton(
-                icon: Icons.tune_rounded,
-                showDot: _hasFilters,
-                tooltip: 'Filter fixtures',
-                onTap: () => _openFilters(state.fixtures),
-              ),
             ),
           ),
           SliverToBoxAdapter(
@@ -283,72 +529,41 @@ class _MatchesScreenState extends State<MatchesScreen> {
               ),
             ),
           ),
-          if (_filters.isActive)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
                   children: <Widget>[
-                    if (_filters.marketCode != null)
-                      ActiveFilterChip(
-                        label:
-                            _marketName(_filters.marketCode) ??
-                            _filters.marketCode!,
-                        onClear: () => setState(
-                          () => _filters = _filters.copyWith(marketCode: null),
-                        ),
-                      ),
-                    if (_filters.league != null)
-                      ActiveFilterChip(
-                        label: _filters.league!,
-                        onClear: () => setState(
-                          () => _filters = _filters.copyWith(league: null),
-                        ),
-                      ),
-                    if (_filters.confidence != null)
-                      ActiveFilterChip(
-                        label: switch (_filters.confidence!) {
-                          Confidence.high => 'High confidence',
-                          Confidence.medium => 'Medium confidence',
-                          Confidence.low => 'Low confidence',
-                        },
-                        onClear: () => setState(
-                          () => _filters = _filters.copyWith(confidence: null),
-                        ),
-                      ),
-                    if (_filters.minProbability > 0)
-                      ActiveFilterChip(
-                        label: '${_filters.minProbability}%+ model',
-                        onClear: () => setState(
-                          () => _filters = _filters.copyWith(minProbability: 0),
-                        ),
-                      ),
-                    if (_filters.sort == PredictionSort.kickoff)
-                      ActiveFilterChip(
-                        label: 'Kick-off order',
-                        onClear: () => setState(
-                          () => _filters = _filters.copyWith(
-                            sort: PredictionSort.probability,
-                          ),
-                        ),
-                      ),
-                    Text(
-                      _filters.sort == PredictionSort.probability
-                          ? 'Sorted by probability'
-                          : 'Sorted by kick-off',
-                      style: TextStyle(
-                        fontFamily: AppTheme.monoFamily,
-                        fontSize: 8.5,
-                        color: colors.faint,
-                      ),
+                    _SelectorButton(
+                      label: leagueLabel,
+                      active: _filters.league != null,
+                      onTap: () => _pickLeague(state.fixtures),
+                    ),
+                    const SizedBox(width: 6),
+                    _SelectorButton(
+                      label: marketLabel,
+                      active: _filters.marketCode != null,
+                      onTap: () => _pickMarket(state.fixtures),
+                    ),
+                    const SizedBox(width: 6),
+                    _SelectorButton(
+                      label: confidenceLabel,
+                      active: _filters.confidence != null,
+                      onTap: () => _pickConfidence(state.fixtures),
+                    ),
+                    const SizedBox(width: 6),
+                    _SelectorButton(
+                      label: probabilityLabel,
+                      active: _filters.minProbability > 0,
+                      onTap: () => _pickMinProbability(state.fixtures),
                     ),
                   ],
                 ),
               ),
             ),
+          ),
           if (filtered.isEmpty)
             const SliverFillRemaining(
               hasScrollBody: false,
@@ -440,5 +655,77 @@ class _MatchesScreenState extends State<MatchesScreen> {
       return 'TOMORROW · ${Fmt.shortDate(date).toUpperCase()}';
     }
     return Fmt.shortDate(date).toUpperCase();
+  }
+}
+
+class _OptionEntry {
+  const _OptionEntry({
+    required this.value,
+    required this.label,
+    required this.count,
+  });
+
+  final String value;
+  final String label;
+  final int count;
+}
+
+class _SelectorButton extends StatelessWidget {
+  const _SelectorButton({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: active ? colors.brandSoft : colors.surface,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          height: 36,
+          constraints: const BoxConstraints(maxWidth: 176),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: active ? colors.brand.withValues(alpha: 0.4) : colors.line,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFamily,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: active ? colors.brand : colors.inkSoft,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 1),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 14,
+                color: active ? colors.brand : colors.muted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models.dart';
+import '../../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
@@ -39,6 +40,7 @@ class _KeystoneCardState extends State<KeystoneCard> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final offline = AppScope.of(context).connectionLost;
     final board = widget.board;
     final tickets = board.tickets
         .where((ticket) => ticket.legs.isNotEmpty)
@@ -131,6 +133,7 @@ class _KeystoneCardState extends State<KeystoneCard> {
             _LegRow(
               leg: leg,
               inSlip: widget.isInSlip?.call(leg.predictionId) ?? false,
+              addLocked: offline,
               onAdd: widget.onAdd == null || leg.predictionId.isEmpty
                   ? null
                   : () => widget.onAdd?.call(leg.predictionId),
@@ -235,12 +238,14 @@ class _LegRow extends StatelessWidget {
     this.onTap,
     this.onAdd,
     this.inSlip = false,
+    this.addLocked = false,
   });
 
   final KeystoneLeg leg;
   final VoidCallback? onTap;
   final VoidCallback? onAdd;
   final bool inSlip;
+  final bool addLocked;
 
   @override
   Widget build(BuildContext context) {
@@ -310,9 +315,9 @@ class _LegRow extends StatelessWidget {
                     color: colors.brand,
                   ),
                 ),
-              ] else if (onAdd != null) ...<Widget>[
+              ] else if (onAdd != null || addLocked) ...<Widget>[
                 const SizedBox(width: 8),
-                _AddChip(onTap: onAdd!),
+                _AddChip(onTap: addLocked ? null : onAdd, locked: addLocked),
               ],
             ],
           ],
@@ -323,41 +328,55 @@ class _LegRow extends StatelessWidget {
 }
 
 class _AddChip extends StatelessWidget {
-  const _AddChip({required this.onTap});
+  const _AddChip({this.onTap, this.locked = false});
 
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Material(
-      color: colors.brandSoft,
-      borderRadius: BorderRadius.circular(7),
-      child: InkWell(
-        onTap: onTap,
+    return Semantics(
+      button: !locked,
+      enabled: !locked && onTap != null,
+      label: locked ? 'Add is locked while offline' : 'Add to slip',
+      child: Material(
+        color: locked ? colors.surfaceMuted : colors.brandSoft,
         borderRadius: BorderRadius.circular(7),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(7),
-            border: Border.all(color: colors.brand.withValues(alpha: 0.25)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(Icons.add_rounded, size: 11, color: colors.brand),
-              const SizedBox(width: 2),
-              Text(
-                'Add',
-                style: TextStyle(
-                  fontFamily: AppTheme.bodyFamily,
-                  fontSize: 9.5,
-                  height: 1.1,
-                  fontWeight: FontWeight.w700,
-                  color: colors.brand,
-                ),
+        child: InkWell(
+          onTap: locked ? null : onTap,
+          borderRadius: BorderRadius.circular(7),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(
+                color: locked
+                    ? colors.line
+                    : colors.brand.withValues(alpha: 0.25),
               ),
-            ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  locked ? Icons.lock_outline_rounded : Icons.add_rounded,
+                  size: 11,
+                  color: locked ? colors.faint : colors.brand,
+                ),
+                const SizedBox(width: 2),
+                Text(
+                  'Add',
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFamily,
+                    fontSize: 9.5,
+                    height: 1.1,
+                    fontWeight: FontWeight.w700,
+                    color: locked ? colors.faint : colors.brand,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -202,7 +202,7 @@ def disagreement_items(
         goal_gap = abs((statistical_expected[0] + statistical_expected[1]) - (ensemble_expected[0] + ensemble_expected[1]))
         if goal_gap > 0.5:
             items.append(
-                "The statistical and XGBoost goal expectancies differ by more than half a goal, "
+                "The statistical and ensemble goal expectancies differ by more than half a goal, "
                 "so the total-goals markets are less stable."
             )
 
@@ -698,7 +698,7 @@ async def analyse(payload: AnalysisRequest) -> AnalysisResponse:
         ensemble = tuple(float(value) for value in components.blended_outcomes)
 
     statistical_outcomes = components.statistical_outcomes
-    statistical_expected = (components.expected_home, components.expected_away)
+    statistical_expected = (components.statistical_expected_home, components.statistical_expected_away)
     ensemble_expected = (components.expected_home, components.expected_away)
 
     evidence = build_evidence(

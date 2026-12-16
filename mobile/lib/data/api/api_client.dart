@@ -11,12 +11,14 @@ class ApiClient {
     required String baseUrl,
     http.Client? client,
     this.timeout = const Duration(seconds: 15),
+    this.onNetworkFailure,
   }) : _baseUri = Uri.parse(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
        _client = client ?? http.Client();
 
   final Uri _baseUri;
   final http.Client _client;
   final Duration timeout;
+  final void Function(AppException error)? onNetworkFailure;
   String? accessToken;
 
   Future<Map<String, dynamic>> get(String path) => _request('GET', path);
@@ -73,19 +75,28 @@ class ApiClient {
     } on AppException {
       rethrow;
     } on TimeoutException catch (error) {
-      throw AppException(
-        'The server took too long to respond. Please try again.',
-        cause: error,
+      throw _networkFailure(
+        AppException(
+          'The server took too long to respond. Check your connection and try again.',
+          cause: error,
+          isNetworkError: true,
+        ),
       );
     } on SocketException catch (error) {
-      throw AppException(
-        'Unable to reach Betly. Check your connection and try again.',
-        cause: error,
+      throw _networkFailure(
+        AppException(
+          'Unable to reach Betly. Check your connection and try again.',
+          cause: error,
+          isNetworkError: true,
+        ),
       );
     } on HttpException catch (error) {
-      throw AppException(
-        'A network error occurred. Please try again.',
-        cause: error,
+      throw _networkFailure(
+        AppException(
+          'A network error occurred. Check your connection and try again.',
+          cause: error,
+          isNetworkError: true,
+        ),
       );
     } on FormatException catch (error) {
       throw AppException(
@@ -93,11 +104,19 @@ class ApiClient {
         cause: error,
       );
     } catch (error) {
-      throw AppException(
-        'Unable to complete the request. Please try again.',
-        cause: error,
+      throw _networkFailure(
+        AppException(
+          'Unable to reach Betly. Check your connection and try again.',
+          cause: error,
+          isNetworkError: true,
+        ),
       );
     }
+  }
+
+  AppException _networkFailure(AppException error) {
+    onNetworkFailure?.call(error);
+    return error;
   }
 
   Map<String, dynamic> _decode(String body) {

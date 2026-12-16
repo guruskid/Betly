@@ -27,6 +27,8 @@ class BuilderScreen extends StatefulWidget {
 }
 
 class _BuilderScreenState extends State<BuilderScreen> {
+  int _tabIndex = 0;
+
   @override
   void initState() {
     super.initState();
@@ -43,6 +45,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
     final state = AppScope.of(context);
     final colors = context.colors;
     final selections = state.selections;
+    final isHistoryTab = _tabIndex == 1;
 
     return Scaffold(
       body: SafeArea(
@@ -62,7 +65,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
                             onTap: widget.onClose,
                           ),
                         const Spacer(),
-                        if (selections.isNotEmpty)
+                        if (!isHistoryTab && selections.isNotEmpty)
                           HeaderIconButton(
                             icon: Icons.delete_sweep_outlined,
                             tooltip: 'Clear slip',
@@ -71,224 +74,249 @@ class _BuilderScreenState extends State<BuilderScreen> {
                       ],
                     ),
                   ),
-                  ScreenHeader(
-                    eyebrow: 'Your selections',
-                    title: 'Bet slip',
-                    subtitle: selections.isEmpty
-                        ? 'One market per fixture. Combined with transparent pricing.'
-                        : '${selections.length} selection${selections.length == 1 ? '' : 's'} · combined probability below',
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: _BuilderTabs(
+                      index: _tabIndex,
+                      onChanged: (index) => setState(() => _tabIndex = index),
+                    ),
                   ),
                 ],
               ),
             ),
-            if (selections.isEmpty)
+            if (!isHistoryTab) ...<Widget>[
               SliverToBoxAdapter(
-                child: _EmptySlip(onBrowse: widget.onBrowse),
-              )
-            else ...<Widget>[
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                  child: BrandBand(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            Text(
-                              'COMBINED PROBABILITY',
-                              style: TextStyle(
-                                fontFamily: AppTheme.monoFamily,
-                                fontSize: 8,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 1,
-                                color: const Color(0xFFF6F4EC)
-                                    .withValues(alpha: 0.52),
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              '${selections.length} PICKS',
-                              style: TextStyle(
-                                fontFamily: AppTheme.monoFamily,
-                                fontSize: 8,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 1,
-                                color: const Color(0xFFE4C98F),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: <Widget>[
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.baseline,
-                                    textBaseline: TextBaseline.alphabetic,
-                                    children: <Widget>[
-                                      Text(
-                                        state.combinedProbability
-                                            .toStringAsFixed(1),
-                                        style: TextStyle(
-                                          fontFamily: AppTheme.displayFamily,
-                                          fontSize: 30,
-                                          height: 0.95,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: -1.4,
-                                          color: const Color(0xFFF6F4EC),
-                                        ),
-                                      ),
-                                      Text(
-                                        '%',
-                                        style: TextStyle(
-                                          fontFamily: AppTheme.monoFamily,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w600,
-                                          color: const Color(0xFFF6F4EC)
-                                              .withValues(alpha: 0.65),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        '1 in ${_oneIn(state.combinedProbability)}',
-                                        style: TextStyle(
-                                          fontFamily: AppTheme.monoFamily,
-                                          fontSize: 8.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFFF6F4EC)
-                                              .withValues(alpha: 0.48),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${selections.length} selections · '
-                                    '${(selections.map((item) => item.probability).reduce((a, b) => a + b) / selections.length).toStringAsFixed(1)}% average',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontFamily: AppTheme.bodyFamily,
-                                      fontSize: 9.5,
-                                      color: const Color(0xFFF6F4EC)
-                                          .withValues(alpha: 0.55),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            BrandButton(
-                              label: 'Create slip',
-                              icon: Icons.arrow_outward_rounded,
-                              onPressed: () => _openCheckout(context),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+                child: ScreenHeader(
+                  eyebrow: 'Your selections',
+                  title: 'Bet slip',
+                  subtitle: selections.isEmpty
+                      ? 'One market per fixture. Combined with transparent pricing.'
+                      : '${selections.length} selection${selections.length == 1 ? '' : 's'} · combined probability below',
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                 ),
               ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
-                  child: SectionHeader(
-                    title: 'Selections',
-                    subtitle: 'One market per fixture · tap × to remove',
-                  ),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                sliver: SliverList.separated(
-                  itemCount: selections.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 9),
-                  itemBuilder: (context, index) {
-                    final selection = selections[index];
-                    return _SelectionCard(
-                      selection: selection,
-                      onRemove: () =>
-                          state.removeSelection(selection.prediction),
-                    );
-                  },
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-                  child: AppCard(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            Icon(
-                              Icons.calculate_outlined,
-                              size: 15,
-                              color: colors.brand,
-                            ),
-                            const SizedBox(width: 7),
-                            Text(
-                              'How this slip is calculated',
-                              style: Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(fontSize: 12.5),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 9),
-                        Text(
-                          'Each percentage is an independent model probability. '
-                          'Multiplying them gives ${state.combinedProbability.toStringAsFixed(1)}%. '
-                          'Choose a bookmaker after reviewing the selections. '
-                          'Enter your stake only on the bookmaker’s own website.',
-                          style: TextStyle(
-                            fontFamily: AppTheme.bodyFamily,
-                            fontSize: 11.5,
-                            height: 1.55,
-                            color: colors.muted,
+              if (selections.isEmpty)
+                SliverToBoxAdapter(child: _EmptySlip(onBrowse: widget.onBrowse))
+              else ...<Widget>[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: BrandBand(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Text(
+                                'COMBINED PROBABILITY',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.monoFamily,
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 1,
+                                  color: const Color(0xFFF6F4EC)
+                                      .withValues(alpha: 0.52),
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                '${selections.length} PICKS',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.monoFamily,
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 1,
+                                  color: const Color(0xFFE4C98F),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 6),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: <Widget>[
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.baseline,
+                                      textBaseline: TextBaseline.alphabetic,
+                                      children: <Widget>[
+                                        Text(
+                                          state.combinedProbability
+                                              .toStringAsFixed(1),
+                                          style: TextStyle(
+                                            fontFamily: AppTheme.displayFamily,
+                                            fontSize: 30,
+                                            height: 0.95,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: -1.4,
+                                            color: const Color(0xFFF6F4EC),
+                                          ),
+                                        ),
+                                        Text(
+                                          '%',
+                                          style: TextStyle(
+                                            fontFamily: AppTheme.monoFamily,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            color: const Color(0xFFF6F4EC)
+                                                .withValues(alpha: 0.65),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          '1 in ${_oneIn(state.combinedProbability)}',
+                                          style: TextStyle(
+                                            fontFamily: AppTheme.monoFamily,
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.w500,
+                                            color: const Color(0xFFF6F4EC)
+                                                .withValues(alpha: 0.48),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '${selections.length} selections · '
+                                      '${(selections.map((item) => item.probability).reduce((a, b) => a + b) / selections.length).toStringAsFixed(1)}% average',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: AppTheme.bodyFamily,
+                                        fontSize: 9.5,
+                                        color: const Color(0xFFF6F4EC)
+                                            .withValues(alpha: 0.55),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              BrandButton(
+                                label: 'Create slip',
+                                icon: Icons.arrow_outward_rounded,
+                                onPressed: () => _openCheckout(context),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
-                  child: InfoBanner(
-                    icon: Icons.shield_outlined,
-                    message:
-                        'A booking code is shown only when an authorised bookmaker '
-                        'API confirms it. This demo never invents one.',
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+                    child: SectionHeader(
+                      title: 'Selections',
+                      subtitle: 'One market per fixture · tap × to remove',
+                    ),
                   ),
                 ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
-            ],
-            if (state.isSignedIn) ...<Widget>[
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  sliver: SliverList.separated(
+                    itemCount: selections.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 9),
+                    itemBuilder: (context, index) {
+                      final selection = selections[index];
+                      return _SelectionCard(
+                        selection: selection,
+                        onRemove: () =>
+                            state.removeSelection(selection.prediction),
+                      );
+                    },
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                    child: AppCard(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Icon(
+                                Icons.calculate_outlined,
+                                size: 15,
+                                color: colors.brand,
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                'How this slip is calculated',
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(fontSize: 12.5),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 9),
+                          Text(
+                            'Each percentage is an independent model probability. '
+                            'Multiplying them gives ${state.combinedProbability.toStringAsFixed(1)}%. '
+                            'Choose a bookmaker after reviewing the selections. '
+                            'Enter your stake only on the bookmaker’s own website.',
+                            style: TextStyle(
+                              fontFamily: AppTheme.bodyFamily,
+                              fontSize: 11.5,
+                              height: 1.55,
+                              color: colors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: InfoBanner(
+                      icon: Icons.shield_outlined,
+                      message:
+                          'A booking code is shown only when an authorised bookmaker '
+                          'API confirms it. This demo never invents one.',
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              ],
+            ] else ...<Widget>[
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
-                  child: SectionHeader(
-                    title: 'Slip history',
-                    subtitle: state.slips.isEmpty
-                        ? 'Slips you create will appear here.'
-                        : 'Your last ${state.slips.length} saved ${state.slips.length == 1 ? 'slip' : 'slips'}',
-                  ),
+                child: ScreenHeader(
+                  eyebrow: 'Saved slips',
+                  title: 'Slip history',
+                  subtitle: state.slips.isEmpty
+                      ? 'Created slips and their booking codes will appear here.'
+                      : 'Your last ${state.slips.length} saved ${state.slips.length == 1 ? 'slip' : 'slips'}',
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                 ),
               ),
-              if (state.slipsLoading && state.slips.isEmpty)
+              if (!state.isSignedIn)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                    child: AppCard(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'Sign in to save slips and keep their booking codes and status here.',
+                        style: TextStyle(
+                          fontFamily: AppTheme.bodyFamily,
+                          fontSize: 10.5,
+                          height: 1.5,
+                          color: colors.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else if (state.slipsLoading && state.slips.isEmpty)
                 const SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.all(22),
@@ -304,7 +332,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
               else if (state.slips.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                     child: AppCard(
                       padding: const EdgeInsets.all(16),
                       child: Text(
@@ -321,7 +349,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
                 )
               else
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                   sliver: SliverList.separated(
                     itemCount: state.slips.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
@@ -588,6 +616,94 @@ class _BuilderScreenState extends State<BuilderScreen> {
   }
 }
 
+class _BuilderTabs extends StatelessWidget {
+  const _BuilderTabs({required this.index, required this.onChanged});
+
+  final int index;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.line),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: _BuilderTab(
+              label: 'Bet slip',
+              icon: Icons.receipt_long_outlined,
+              selected: index == 0,
+              onTap: () => onChanged(0),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _BuilderTab(
+              label: 'Slip history',
+              icon: Icons.history_rounded,
+              selected: index == 1,
+              onTap: () => onChanged(1),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BuilderTab extends StatelessWidget {
+  const _BuilderTab({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final foreground = selected ? colors.onBrand : colors.muted;
+    return Material(
+      color: selected ? colors.brand : Colors.transparent,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: SizedBox(
+          height: 38,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Icon(icon, size: 14, color: foreground),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFamily,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: foreground,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SlipHistoryCard extends StatelessWidget {
   const _SlipHistoryCard({required this.slip, required this.onTap});
 
@@ -664,7 +780,9 @@ class _SlipHistoryCard extends StatelessWidget {
                           : AppTheme.bodyFamily,
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: slip.hasConfirmedCode ? colors.brand : colors.muted,
+                      color: slip.hasConfirmedCode
+                          ? colors.brand
+                          : colors.muted,
                     ),
                   ),
                 ],

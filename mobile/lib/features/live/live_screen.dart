@@ -37,7 +37,7 @@ class LiveScreen extends StatefulWidget {
 
 class _LiveScreenState extends State<LiveScreen> {
   final TextEditingController _search = TextEditingController();
-  String? _leagueShortName;
+  String? _leagueKey;
   int _minGoals = 0;
   Timer? _refreshTimer;
 
@@ -96,8 +96,7 @@ class _LiveScreenState extends State<LiveScreen> {
           fixture.venue.toLowerCase().contains(query);
 
       final matchesLeague =
-          _leagueShortName == null ||
-          fixture.league.shortName == _leagueShortName;
+          _leagueKey == null || fixture.league.key == _leagueKey;
 
       final totalGoals = (fixture.homeScore ?? 0) + (fixture.awayScore ?? 0);
 
@@ -109,7 +108,7 @@ class _LiveScreenState extends State<LiveScreen> {
     final buckets = <String, List<FixtureView>>{};
     for (final view in views) {
       buckets
-          .putIfAbsent(view.fixture.league.shortName, () => <FixtureView>[])
+          .putIfAbsent(view.fixture.league.key, () => <FixtureView>[])
           .add(view);
     }
 
@@ -127,6 +126,24 @@ class _LiveScreenState extends State<LiveScreen> {
     return groups;
   }
 
+  String? _selectedLeagueLabel(AppState state, List<FixtureView> live) {
+    final key = _leagueKey;
+    if (key == null) {
+      return null;
+    }
+    for (final league in state.leagues) {
+      if (league.key == key) {
+        return league.name;
+      }
+    }
+    for (final view in live) {
+      if (view.fixture.league.key == key) {
+        return view.fixture.league.name;
+      }
+    }
+    return null;
+  }
+
   void _openFixture(FixtureView view) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => MatchDetailScreen(view: view)),
@@ -135,8 +152,7 @@ class _LiveScreenState extends State<LiveScreen> {
 
   int _sheetCount(List<FixtureView> live, String? league, int minGoals) {
     return live.where((view) {
-      final matchesLeague =
-          league == null || view.fixture.league.shortName == league;
+      final matchesLeague = league == null || view.fixture.league.key == league;
       final goals =
           (view.fixture.homeScore ?? 0) + (view.fixture.awayScore ?? 0);
 
@@ -148,14 +164,14 @@ class _LiveScreenState extends State<LiveScreen> {
     final live = _liveOnly(all);
     final leagues = <String, String>{
       for (final view in live)
-        view.fixture.league.shortName: view.fixture.league.name,
+        view.fixture.league.key: view.fixture.league.name,
     };
 
     if (live.isEmpty) {
       return;
     }
 
-    var league = _leagueShortName;
+    var league = _leagueKey;
     var minGoals = _minGoals;
 
     final result = await showModalBottomSheet<(String?, int)>(
@@ -250,8 +266,7 @@ class _LiveScreenState extends State<LiveScreen> {
                               count: live
                                   .where(
                                     (view) =>
-                                        view.fixture.league.shortName ==
-                                        entry.key,
+                                        view.fixture.league.key == entry.key,
                                   )
                                   .length,
                               selected: league == entry.key,
@@ -289,7 +304,7 @@ class _LiveScreenState extends State<LiveScreen> {
     }
 
     setState(() {
-      _leagueShortName = result.$1;
+      _leagueKey = result.$1;
       _minGoals = result.$2;
     });
   }
@@ -306,6 +321,7 @@ class _LiveScreenState extends State<LiveScreen> {
       (total, view) =>
           total + (view.fixture.homeScore ?? 0) + (view.fixture.awayScore ?? 0),
     );
+    final selectedLeagueLabel = _selectedLeagueLabel(state, live);
     final halfTime = live
         .where((view) => view.fixture.status == FixtureStatus.halftime)
         .length;
@@ -332,7 +348,7 @@ class _LiveScreenState extends State<LiveScreen> {
                   '$halfTime at half-time',
               trailing: HeaderIconButton(
                 icon: Icons.tune_rounded,
-                showDot: _leagueShortName != null || _minGoals > 0,
+                showDot: _leagueKey != null || _minGoals > 0,
                 tooltip: 'Filter live matches',
                 onTap: () => _openFilters(state.fixtures),
               ),
@@ -402,7 +418,7 @@ class _LiveScreenState extends State<LiveScreen> {
               ),
             ),
           ),
-          if (_leagueShortName != null || _minGoals > 0)
+          if (_leagueKey != null || _minGoals > 0)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
@@ -422,7 +438,7 @@ class _LiveScreenState extends State<LiveScreen> {
                         children: <Widget>[
                           Text(
                             <String>[
-                              ?_leagueShortName,
+                              ?selectedLeagueLabel,
                               if (_minGoals > 0) '$_minGoals+ goals',
                             ].join(' · '),
                             style: TextStyle(
@@ -436,7 +452,7 @@ class _LiveScreenState extends State<LiveScreen> {
                           const SizedBox(width: 6),
                           GestureDetector(
                             onTap: () => setState(() {
-                              _leagueShortName = null;
+                              _leagueKey = null;
                               _minGoals = 0;
                             }),
                             child: Icon(
@@ -468,21 +484,20 @@ class _LiveScreenState extends State<LiveScreen> {
               hasScrollBody: false,
               child: EmptyState(
                 icon: Icons.sensors_off_rounded,
-                title: _search.text.trim().isEmpty && _leagueShortName == null
+                title: _search.text.trim().isEmpty && _leagueKey == null
                     ? 'No matches in play'
                     : 'No live matches found',
-                message: _search.text.trim().isEmpty && _leagueShortName == null
+                message: _search.text.trim().isEmpty && _leagueKey == null
                     ? 'Nothing is live right now. Upcoming fixtures stay on the '
                           'Predictions tab until they kick off, then they appear '
                           'here with a live clock and score.'
                     : 'Try a different team, league or venue, or clear the search.',
-                actionLabel:
-                    _search.text.trim().isEmpty && _leagueShortName == null
+                actionLabel: _search.text.trim().isEmpty && _leagueKey == null
                     ? null
                     : 'Reset filters',
                 onAction: () {
                   _search.clear();
-                  setState(() => _leagueShortName = null);
+                  setState(() => _leagueKey = null);
                 },
               ),
             )

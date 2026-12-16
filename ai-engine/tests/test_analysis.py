@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any, Callable
 
 import httpx
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,7 +20,9 @@ from app.analysis import (
     states_invented_percentage,
 )
 from app.config import get_settings
+from app.features import FEATURE_NAMES
 from app.main import app
+from app.model_store import prediction_components
 from app.ollama import (
     ChatResult,
     OllamaClient,
@@ -373,6 +377,48 @@ def test_disagreement_is_detected_from_model_components() -> None:
     assert any("Arsenal win" in item for item in items)
     assert any("Chelsea win" in item for item in items)
     assert any("half a goal" in item for item in items)
+
+
+@pytest.mark.anyio
+async def test_analysis_preserves_statistical_and_blended_goal_expectations(monkeypatch: pytest.MonkeyPatch) -> None:
+    request = make_request()
+    statistical = SimpleNamespace(
+        expected_home=1.0, expected_away=0.8,
+        home_probability=0.5, draw_probability=0.3, away_probability=0.2,
+    )
+
+    class StubClassifier:
+        classes_ = np.array([0, 1, 2])
+
+        def predict_proba(self, x: np.ndarray) -> np.ndarray:
+            return np.array([[0.5, 0.3, 0.2]])
+
+    class StubRegressor:
+        def __init__(self, value: float) -> None:
+            self.value = value
+
+        def predict(self, x: np.ndarray) -> np.ndarray:
+            return np.array([self.value])
+
+    bundle = {
+        "feature_names": FEATURE_NAMES,
+        "classifier": StubClassifier(),
+        "home_regressor": StubRegressor(3.4),
+        "away_regressor": StubRegressor(2.4),
+        "outcome_weight": 0.5,
+        "goals_weight": 0.5,
+    }
+    monkeypatch.setattr("app.model_store.build_goal_model", lambda features: statistical)
+    monkeypatch.setattr("app.model_store.load_bundle", lambda: bundle)
+    monkeypatch.setattr("app.analysis.get_ollama_settings", lambda: settings(ollama_enabled=False))
+
+    components = prediction_components(request.features, bundle)
+    result = await analyse(request)
+
+    assert (components.ml_expected_home, components.ml_expected_away) == pytest.approx((3.4, 2.4))
+    assert result.evidence.statistical_expected_goals == {"home": 1.0, "away": 0.8, "total": 1.8}
+    assert result.evidence.expected_goals == {"home": 2.2, "away": 1.6, "total": 3.8}
+    assert any("statistical and ensemble" in item and "half a goal" in item for item in result.evidence.disagreement)
 
 
 @pytest.mark.anyio

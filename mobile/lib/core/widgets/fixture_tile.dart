@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models.dart';
+import '../../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
@@ -36,6 +37,7 @@ class FixtureTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final text = Theme.of(context).textTheme;
+    final offline = AppScope.of(context).connectionLost;
     final fixture = view.fixture;
     final pick = this.pick ?? view.topPick;
     final showScore =
@@ -182,7 +184,7 @@ class FixtureTile extends StatelessWidget {
                 ),
               if (onAdd != null) ...<Widget>[
                 const SizedBox(width: 8),
-                _SlipAddButton(added: inSlip, onTap: onAdd),
+                _SlipAddButton(added: inSlip, locked: offline, onTap: onAdd),
               ],
             ],
           ),
@@ -302,48 +304,66 @@ String _compactPick(Prediction pick, Fixture fixture) {
 }
 
 class _SlipAddButton extends StatelessWidget {
-  const _SlipAddButton({required this.added, this.onTap});
+  const _SlipAddButton({required this.added, this.locked = false, this.onTap});
 
   final bool added;
+  final bool locked;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Material(
-      color: colors.brandSoft,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: added ? null : onTap,
+    final disabled = locked && !added;
+    final foreground = disabled ? colors.faint : colors.brand;
+    return Semantics(
+      button: !disabled,
+      enabled: !disabled,
+      label: disabled
+          ? 'Add is locked while offline'
+          : added
+          ? 'Added to slip'
+          : 'Add to slip',
+      child: Material(
+        color: disabled ? colors.surfaceMuted : colors.brandSoft,
         borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: colors.brand.withValues(alpha: added ? 0.4 : 0.22),
+        child: InkWell(
+          onTap: added || disabled ? null : onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: disabled
+                    ? colors.line
+                    : colors.brand.withValues(alpha: added ? 0.4 : 0.22),
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(
-                added ? Icons.check_rounded : Icons.add_rounded,
-                size: 11,
-                color: colors.brand,
-              ),
-              const SizedBox(width: 3),
-              Text(
-                added ? 'Added' : 'Add',
-                style: TextStyle(
-                  fontFamily: AppTheme.bodyFamily,
-                  fontSize: 9.5,
-                  height: 1.1,
-                  fontWeight: FontWeight.w600,
-                  color: colors.brand,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  added
+                      ? Icons.check_rounded
+                      : (locked
+                            ? Icons.lock_outline_rounded
+                            : Icons.add_rounded),
+                  size: 11,
+                  color: foreground,
                 ),
-              ),
-            ],
+                const SizedBox(width: 3),
+                Text(
+                  added ? 'Added' : 'Add',
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFamily,
+                    fontSize: 9.5,
+                    height: 1.1,
+                    fontWeight: FontWeight.w600,
+                    color: foreground,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

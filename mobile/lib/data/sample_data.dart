@@ -176,6 +176,22 @@ class SampleData {
       status: FixtureStatus.scheduled,
       venue: 'Santiago Bernabéu, Madrid',
       round: 'Matchday 23',
+      previousHome: PreviousMatch(
+        kickoff: _now.subtract(const Duration(days: 5)),
+        homeTeam: 'Real Madrid',
+        awayTeam: 'Sevilla',
+        homeScore: 2,
+        awayScore: 0,
+        result: 'W',
+      ),
+      previousAway: PreviousMatch(
+        kickoff: _now.subtract(const Duration(days: 6)),
+        homeTeam: 'Getafe',
+        awayTeam: 'Valencia',
+        homeScore: 1,
+        awayScore: 1,
+        result: 'D',
+      ),
     ),
     Fixture(
       id: 'fx-104',
@@ -255,7 +271,7 @@ class SampleData {
       id: 'p-101-1',
       fixtureId: 'fx-101',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'Yes',
       probability: 61,
@@ -270,8 +286,8 @@ class SampleData {
     Prediction(
       id: 'p-101-2',
       fixtureId: 'fx-101',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Arsenal win',
       probability: 41.5,
@@ -283,8 +299,8 @@ class SampleData {
     Prediction(
       id: 'p-101-3',
       fixtureId: 'fx-101',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Draw',
       probability: 26,
@@ -296,8 +312,8 @@ class SampleData {
     Prediction(
       id: 'p-101-4',
       fixtureId: 'fx-101',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Liverpool win',
       probability: 32.5,
@@ -309,8 +325,8 @@ class SampleData {
     Prediction(
       id: 'p-101-5',
       fixtureId: 'fx-101',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Over 2.5',
       probability: 58,
@@ -323,8 +339,8 @@ class SampleData {
     Prediction(
       id: 'p-101-6',
       fixtureId: 'fx-101',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Under 2.5',
       probability: 42,
@@ -335,8 +351,8 @@ class SampleData {
     Prediction(
       id: 'p-101-7',
       fixtureId: 'fx-101',
-      marketCode: 'dc',
-      marketName: 'Double chance',
+      marketCode: 'double_chance',
+      marketName: 'Double Chance',
       category: MarketCategory.doubleChance,
       outcomeLabel: 'Arsenal or draw',
       probability: 67.5,
@@ -348,7 +364,7 @@ class SampleData {
       id: 'p-101-8',
       fixtureId: 'fx-101',
       marketCode: 'ht_result',
-      marketName: 'Half-time result',
+      marketName: 'Half-time Result',
       category: MarketCategory.halfTime,
       outcomeLabel: 'Draw at HT',
       probability: 44,
@@ -361,8 +377,8 @@ class SampleData {
     Prediction(
       id: 'p-102-1',
       fixtureId: 'fx-102',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Man City win',
       probability: 64.5,
@@ -376,8 +392,8 @@ class SampleData {
     Prediction(
       id: 'p-102-2',
       fixtureId: 'fx-102',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Over 2.5',
       probability: 62,
@@ -391,7 +407,7 @@ class SampleData {
       id: 'p-102-3',
       fixtureId: 'fx-102',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'Yes',
       probability: 57,
@@ -402,8 +418,8 @@ class SampleData {
     Prediction(
       id: 'p-102-4',
       fixtureId: 'fx-102',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Draw',
       probability: 19.5,
@@ -414,8 +430,8 @@ class SampleData {
     Prediction(
       id: 'p-102-5',
       fixtureId: 'fx-102',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Brighton win',
       probability: 16,
@@ -428,8 +444,8 @@ class SampleData {
     Prediction(
       id: 'p-103-1',
       fixtureId: 'fx-103',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Real Madrid win',
       probability: 71,
@@ -443,8 +459,8 @@ class SampleData {
     Prediction(
       id: 'p-103-2',
       fixtureId: 'fx-103',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Over 2.5',
       probability: 59,
@@ -457,7 +473,7 @@ class SampleData {
       id: 'p-103-3',
       fixtureId: 'fx-103',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'No',
       probability: 55,
@@ -469,8 +485,8 @@ class SampleData {
     Prediction(
       id: 'p-103-4',
       fixtureId: 'fx-103',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Draw',
       probability: 18,
@@ -484,7 +500,7 @@ class SampleData {
       id: 'p-104-1',
       fixtureId: 'fx-104',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'Yes',
       probability: 64,
@@ -498,8 +514,8 @@ class SampleData {
     Prediction(
       id: 'p-104-2',
       fixtureId: 'fx-104',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Over 2.5',
       probability: 66,
@@ -511,8 +527,8 @@ class SampleData {
     Prediction(
       id: 'p-104-3',
       fixtureId: 'fx-104',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Barcelona win',
       probability: 63,
@@ -524,8 +540,8 @@ class SampleData {
     Prediction(
       id: 'p-104-4',
       fixtureId: 'fx-104',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Draw',
       probability: 21,
@@ -539,8 +555,8 @@ class SampleData {
     Prediction(
       id: 'p-105-1',
       fixtureId: 'fx-105',
-      marketCode: 'under_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Under 2.5',
       probability: 57,
@@ -555,7 +571,7 @@ class SampleData {
       id: 'p-105-2',
       fixtureId: 'fx-105',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'No',
       probability: 56,
@@ -566,8 +582,8 @@ class SampleData {
     Prediction(
       id: 'p-105-3',
       fixtureId: 'fx-105',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Inter win',
       probability: 43,
@@ -579,8 +595,8 @@ class SampleData {
     Prediction(
       id: 'p-105-4',
       fixtureId: 'fx-105',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Draw',
       probability: 29,
@@ -591,8 +607,8 @@ class SampleData {
     Prediction(
       id: 'p-105-5',
       fixtureId: 'fx-105',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Roma win',
       probability: 28,
@@ -605,8 +621,8 @@ class SampleData {
     Prediction(
       id: 'p-106-1',
       fixtureId: 'fx-106',
-      marketCode: 'dc',
-      marketName: 'Double chance',
+      marketCode: 'double_chance',
+      marketName: 'Double Chance',
       category: MarketCategory.doubleChance,
       outcomeLabel: 'Milan or draw',
       probability: 62,
@@ -621,7 +637,7 @@ class SampleData {
       id: 'p-106-2',
       fixtureId: 'fx-106',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'Yes',
       probability: 54,
@@ -632,8 +648,8 @@ class SampleData {
     Prediction(
       id: 'p-106-3',
       fixtureId: 'fx-106',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Over 2.5',
       probability: 51,
@@ -644,8 +660,8 @@ class SampleData {
     Prediction(
       id: 'p-106-4',
       fixtureId: 'fx-106',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Milan win',
       probability: 39,
@@ -659,7 +675,7 @@ class SampleData {
       id: 'p-107-1',
       fixtureId: 'fx-107',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'Yes',
       probability: 67,
@@ -673,8 +689,8 @@ class SampleData {
     Prediction(
       id: 'p-107-2',
       fixtureId: 'fx-107',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Over 2.5',
       probability: 69,
@@ -686,8 +702,8 @@ class SampleData {
     Prediction(
       id: 'p-107-3',
       fixtureId: 'fx-107',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Bayern win',
       probability: 58,
@@ -698,8 +714,8 @@ class SampleData {
     Prediction(
       id: 'p-107-4',
       fixtureId: 'fx-107',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Under 2.5',
       probability: 31,
@@ -712,8 +728,8 @@ class SampleData {
     Prediction(
       id: 'p-108-1',
       fixtureId: 'fx-108',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Paris SG win',
       probability: 66,
@@ -727,8 +743,8 @@ class SampleData {
     Prediction(
       id: 'p-108-2',
       fixtureId: 'fx-108',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Over 2.5',
       probability: 61,
@@ -741,7 +757,7 @@ class SampleData {
       id: 'p-108-3',
       fixtureId: 'fx-108',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'Yes',
       probability: 56,
@@ -756,7 +772,7 @@ class SampleData {
       id: 'p-109-1',
       fixtureId: 'fx-109',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'Yes',
       probability: 63,
@@ -770,8 +786,8 @@ class SampleData {
     Prediction(
       id: 'p-109-2',
       fixtureId: 'fx-109',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Over 2.5',
       probability: 64,
@@ -782,8 +798,8 @@ class SampleData {
     Prediction(
       id: 'p-109-3',
       fixtureId: 'fx-109',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'PSV win',
       probability: 44,
@@ -797,7 +813,7 @@ class SampleData {
       id: 'p-110-1',
       fixtureId: 'fx-110',
       marketCode: 'btts',
-      marketName: 'Both teams to score',
+      marketName: 'Both Teams To Score',
       category: MarketCategory.btts,
       outcomeLabel: 'Yes',
       probability: 59,
@@ -811,8 +827,8 @@ class SampleData {
     Prediction(
       id: 'p-110-2',
       fixtureId: 'fx-110',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Chelsea win',
       probability: 49,
@@ -823,8 +839,8 @@ class SampleData {
     Prediction(
       id: 'p-110-3',
       fixtureId: 'fx-110',
-      marketCode: '1x2',
-      marketName: 'Match result',
+      marketCode: 'match_result',
+      marketName: 'Match Result',
       category: MarketCategory.result,
       outcomeLabel: 'Draw',
       probability: 26,
@@ -835,8 +851,8 @@ class SampleData {
     Prediction(
       id: 'p-110-4',
       fixtureId: 'fx-110',
-      marketCode: 'over_2_5',
-      marketName: 'Total goals',
+      marketCode: 'over_under_2_5',
+      marketName: 'Total Goals 2.5',
       category: MarketCategory.goals,
       outcomeLabel: 'Over 2.5',
       probability: 55,
@@ -846,23 +862,29 @@ class SampleData {
     ),
   ];
 
-  static List<FixtureView> get fixtureViews => fixtures
-      .map(
-        (fixture) {
-          final fixturePredictions = predictions
-              .where((prediction) => prediction.fixtureId == fixture.id)
-              .toList();
-          return FixtureView(
-            fixture: fixture,
-            predictions: fixturePredictions,
-            hasAnalysis: fixturePredictions.isNotEmpty,
-            analysis: fixturePredictions.isEmpty
-                ? null
-                : _demoAnalysis(fixture, fixturePredictions),
-          );
-        },
-      )
-      .toList();
+  static List<League> get leagues {
+    final byKey = <String, League>{};
+    for (final fixture in fixtures) {
+      byKey.putIfAbsent(fixture.league.key, () => fixture.league);
+    }
+    return byKey.values.toList();
+  }
+
+  static const List<MarketOption> markets = defaultPredictionMarkets;
+
+  static List<FixtureView> get fixtureViews => fixtures.map((fixture) {
+    final fixturePredictions = predictions
+        .where((prediction) => prediction.fixtureId == fixture.id)
+        .toList();
+    return FixtureView(
+      fixture: fixture,
+      predictions: fixturePredictions,
+      hasAnalysis: fixturePredictions.isNotEmpty,
+      analysis: fixturePredictions.isEmpty
+          ? null
+          : _demoAnalysis(fixture, fixturePredictions),
+    );
+  }).toList();
 
   static AiAnalysis _demoAnalysis(
     Fixture fixture,
@@ -899,9 +921,7 @@ class SampleData {
           'The statistical and machine-learning components are close on the '
           'match result.',
       modelDisagreement: const <String>[],
-      riskItems: const <String>[
-        'Sample data only — not a live fixture.',
-      ],
+      riskItems: const <String>['Sample data only — not a live fixture.'],
       missingInformation: const <String>[
         'Confirmed line-ups are unavailable in the sample dataset.',
       ],

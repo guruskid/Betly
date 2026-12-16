@@ -21,6 +21,8 @@ class AppState extends ChangeNotifier {
        _usesDemoRepository =
            repository == null || repository.runtimeType == DemoAppRepository {
     _fixtures = List<FixtureView>.of(SampleData.fixtureViews);
+    _leagues = List<League>.of(SampleData.leagues);
+    _markets = List<MarketOption>.of(SampleData.markets);
     _history = List<HistoryRecord>.of(SampleData.history);
     _notifications = List<AppNotification>.of(SampleData.notifications);
     if (_usesDemoRepository) {
@@ -45,6 +47,7 @@ class AppState extends ChangeNotifier {
   final AppStorage _storage;
   final bool _usesDemoRepository;
 
+  bool _connectionLost = false;
   bool _isLoading = false;
   bool _hasLoaded = false;
   bool _isRefreshing = false;
@@ -54,6 +57,8 @@ class AppState extends ChangeNotifier {
   StreamSubscription<String>? _pushTokens;
   bool _rememberSignIn = true;
   List<FixtureView> _fixtures = const <FixtureView>[];
+  List<League> _leagues = const <League>[];
+  List<MarketOption> _markets = const <MarketOption>[];
   List<HistoryRecord> _history = const <HistoryRecord>[];
   List<AppNotification> _notifications = const <AppNotification>[];
   List<AppAnnouncement> _announcements = const <AppAnnouncement>[];
@@ -92,18 +97,32 @@ class AppState extends ChangeNotifier {
   bool get plansLoading => _plansLoading;
   bool get hasError => _errorMessage != null;
   String? get errorMessage => _errorMessage;
+
+  /// True after a transport/network failure. The shell locks every control
+  /// until a retry succeeds so the user must restore connectivity first.
+  bool get connectionLost => _connectionLost;
+
+  void markConnectionLost(String message) {
+    if (_disposed || _connectionLost) {
+      return;
+    }
+    _connectionLost = true;
+    _errorMessage = message;
+    _notify();
+  }
+
   String? get sessionNotice => _sessionNotice;
   String get dataMode => _dataMode;
   DateTime? get lastSyncedAt => _lastSyncedAt;
   bool get hasAuthenticatedToken => _token != null;
   List<FixtureView> get fixtures => List<FixtureView>.unmodifiable(_fixtures);
+  List<League> get leagues => List<League>.unmodifiable(_leagues);
+  List<MarketOption> get markets => List<MarketOption>.unmodifiable(_markets);
 
   /// Matches currently in play, used by the header live indicator and the
   /// dedicated scoreboard.
   List<FixtureView> get liveFixtures => List<FixtureView>.unmodifiable(
-    _fixtures.where(
-      (view) => view.fixture.isInPlay && view.topPick != null,
-    ),
+    _fixtures.where((view) => view.fixture.isInPlay && view.topPick != null),
   );
   List<HistoryRecord> get history => List<HistoryRecord>.unmodifiable(_history);
   ModelStats get stats => _stats;
@@ -163,6 +182,7 @@ class AppState extends ChangeNotifier {
       final data = await _repository.fetchBootstrap();
       _applyBootstrap(data);
       _dataMode = 'demo';
+      _connectionLost = false;
       _hasLoaded = true;
       _isLoading = false;
       _isRefreshing = false;
@@ -177,6 +197,7 @@ class AppState extends ChangeNotifier {
       }
       _applyBootstrap(data, replace: true);
       _dataMode = data.dataMode;
+      _connectionLost = false;
       _errorMessage = null;
       _lastSyncedAt = DateTime.now();
       await _persistBootstrap(data);
@@ -188,6 +209,9 @@ class AppState extends ChangeNotifier {
       if (error.sessionRevoked) {
         await _handleRevokedSession(error.message);
       }
+      if (error.isNetworkError && !error.sessionRevoked) {
+        _connectionLost = true;
+      }
       _errorMessage = error.sessionRevoked ? null : error.message;
       if (!error.sessionRevoked && _dataMode != 'cached') {
         _dataMode = 'demo';
@@ -196,6 +220,7 @@ class AppState extends ChangeNotifier {
       if (_disposed) {
         return;
       }
+      _connectionLost = true;
       _errorMessage = 'Betly could not refresh your data. Please try again.';
       _dataMode = 'cached';
     } finally {
@@ -235,8 +260,12 @@ class AppState extends ChangeNotifier {
       ];
       _refreshSelectionFixtures();
       _lastSyncedAt = DateTime.now();
+      _connectionLost = false;
       _notify();
-    } catch (_) {
+    } catch (error) {
+      if (error is AppException && error.isNetworkError) {
+        markConnectionLost(error.message);
+      }
       // Keep the last known scores; the next poll or pull-to-refresh retries.
     }
   }
@@ -248,6 +277,22 @@ class AppState extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// Loads the richer match-detail payload (head-to-head, previous matches)
+  /// that the lightweight bootstrap list omits.
+  Future<FixtureView?> loadFixtureDetail(String fixtureId) async {
+    if (_disposed) {
+      return null;
+    }
+    try {
+      return await _repository.fetchFixture(fixtureId);
+    } catch (error) {
+      if (error is AppException && error.isNetworkError) {
+        markConnectionLost(error.message);
+      }
+      return null;
+    }
   }
 
   /// Loads the AI review for one fixture (stored review, or queues one on the
@@ -356,6 +401,12 @@ class AppState extends ChangeNotifier {
     if (replace || data.fixtures.isNotEmpty) {
       _fixtures = List<FixtureView>.of(data.fixtures);
       _refreshSelectionFixtures();
+    }
+    if (replace || data.leagues.isNotEmpty) {
+      _leagues = List<League>.of(data.leagues);
+    }
+    if (replace || data.markets.isNotEmpty) {
+      _markets = List<MarketOption>.of(data.markets);
     }
     if (replace || data.history.isNotEmpty) {
       _history = List<HistoryRecord>.of(data.history);
@@ -684,15 +735,6 @@ class AppState extends ChangeNotifier {
           )
           .catchError((_) {}),
     );
-  }
-
-  FixtureView? fixtureById(String id) {
-    for (final fixture in _fixtures) {
-      if (fixture.fixture.id == id) {
-        return fixture;
-      }
-    }
-    return null;
   }
 
   bool isSelected(Prediction prediction) =>

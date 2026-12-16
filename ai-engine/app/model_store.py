@@ -456,6 +456,8 @@ class PredictionComponents:
 
     expected_home: float
     expected_away: float
+    statistical_expected_home: float
+    statistical_expected_away: float
     statistical_outcomes: np.ndarray
     ml_outcomes: np.ndarray | None
     ml_expected_home: float | None
@@ -479,6 +481,8 @@ def prediction_components(
         return PredictionComponents(
             expected_home=statistical.expected_home,
             expected_away=statistical.expected_away,
+            statistical_expected_home=statistical.expected_home,
+            statistical_expected_away=statistical.expected_away,
             statistical_outcomes=statistical_outcomes,
             ml_outcomes=None,
             ml_expected_home=None,
@@ -509,6 +513,8 @@ def prediction_components(
         return PredictionComponents(
             expected_home=statistical.expected_home,
             expected_away=statistical.expected_away,
+            statistical_expected_home=statistical.expected_home,
+            statistical_expected_away=statistical.expected_away,
             statistical_outcomes=statistical_outcomes,
             ml_outcomes=None,
             ml_expected_home=None,
@@ -531,6 +537,8 @@ def prediction_components(
     return PredictionComponents(
         expected_home=expected_home,
         expected_away=expected_away,
+        statistical_expected_home=statistical.expected_home,
+        statistical_expected_away=statistical.expected_away,
         statistical_outcomes=statistical_outcomes,
         ml_outcomes=np.asarray(ml_outcomes, dtype=float),
         ml_expected_home=ml_home,

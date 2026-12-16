@@ -18,13 +18,37 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../builder/builder_screen.dart';
 
-class MatchDetailScreen extends StatelessWidget {
+class MatchDetailScreen extends StatefulWidget {
   const MatchDetailScreen({super.key, required this.view});
 
   final FixtureView view;
 
   @override
+  State<MatchDetailScreen> createState() => _MatchDetailScreenState();
+}
+
+class _MatchDetailScreenState extends State<MatchDetailScreen> {
+  late FixtureView _view;
+
+  @override
+  void initState() {
+    super.initState();
+    _view = widget.view;
+    _loadDetail();
+  }
+
+  Future<void> _loadDetail() async {
+    final fresh = await AppScope.read(context)
+        .loadFixtureDetail(widget.view.fixture.id);
+    if (!mounted || fresh == null) {
+      return;
+    }
+    setState(() => _view = fresh);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final view = _view;
     final state = AppScope.of(context);
     final colors = context.colors;
     final pick = view.topPick;
@@ -217,6 +241,9 @@ void _addOrSwap(
   Fixture fixture,
   Prediction pick,
 ) {
+  if (state.connectionLost && !state.isSelected(pick)) {
+    return;
+  }
   if (!fixture.isOpenForPredictions) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -769,7 +796,8 @@ class _MarketBoard extends StatelessWidget {
             _MarketRow(
               pick: picks[index],
               selected: state.isSelected(picks[index]),
-              enabled: view.fixture.isOpenForPredictions,
+              enabled:
+                  view.fixture.isOpenForPredictions && !state.connectionLost,
               onTap: () =>
                   _addOrSwap(context, state, view.fixture, picks[index]),
             ),
@@ -877,7 +905,7 @@ class _MarketAddButton extends StatelessWidget {
       button: enabled,
       enabled: enabled,
       label: !enabled
-          ? 'Kick-off is too close, this market is locked'
+          ? 'Add is locked'
           : selected
           ? 'Remove this market from the slip'
           : 'Add this market to the slip',
@@ -1388,6 +1416,8 @@ class _DetailActionBar extends StatelessWidget {
     final pick = view.topPick;
     final inSlip = pick != null && state.isSelected(pick);
     final open = view.fixture.isOpenForPredictions;
+    final addLockedOffline = state.connectionLost && !inSlip;
+    final canAct = pick != null && open && !addLockedOffline;
 
     return Container(
       decoration: BoxDecoration(
@@ -1401,9 +1431,9 @@ class _DetailActionBar extends StatelessWidget {
           children: <Widget>[
             Expanded(
               child: FilledButton.icon(
-                onPressed: pick == null || !open
-                    ? null
-                    : () => _addOrSwap(context, state, view.fixture, pick),
+                onPressed: canAct
+                    ? () => _addOrSwap(context, state, view.fixture, pick)
+                    : null,
                 style: inSlip
                     ? FilledButton.styleFrom(
                         backgroundColor: colors.brandSoft,
@@ -1411,7 +1441,7 @@ class _DetailActionBar extends StatelessWidget {
                       )
                     : null,
                 icon: Icon(
-                  !open
+                  !open || addLockedOffline
                       ? Icons.lock_outline_rounded
                       : (inSlip ? Icons.check_rounded : Icons.add_rounded),
                   size: 18,
@@ -1419,6 +1449,8 @@ class _DetailActionBar extends StatelessWidget {
                 label: Text(
                   !open
                       ? 'Kick-off too close · picks locked'
+                      : addLockedOffline
+                      ? 'Offline · Add locked'
                       : (inSlip ? 'In your slip · Remove' : 'Add to slip'),
                 ),
               ),

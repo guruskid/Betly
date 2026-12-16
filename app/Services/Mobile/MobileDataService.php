@@ -5,14 +5,17 @@ namespace App\Services\Mobile;
 use App\Enums\PredictionStatus;
 use App\Models\Announcement;
 use App\Models\Fixture;
+use App\Models\League;
 use App\Models\Prediction;
 use App\Models\PredictionAnalysis;
 use App\Models\PredictionHistory;
+use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Football\TeamNameMatcher;
 use App\Services\Prediction\PredictionAnalysisService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class MobileDataService
@@ -92,6 +95,52 @@ class MobileDataService
     }
 
     /**
+     * Every active competition that has upcoming real fixtures, so the mobile
+     * filters do not depend on the limited bootstrap fixture page.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function leagues(): array
+    {
+        return League::query()
+            ->active()
+            ->withCount(['fixtures as matches_count' => function (Builder $query): void {
+                $query->openForPredictions()->real();
+            }])
+            ->get(['id', 'name', 'short_name', 'country', 'logo_url', 'priority'])
+            ->unique(fn (League $league): string => mb_strtolower(trim($league->name)).'|'.mb_strtolower(trim((string) $league->country)))
+            ->values()
+            ->map(fn (League $league): array => [
+                'id' => $league->id,
+                'name' => $league->name,
+                'short_name' => $league->short_name,
+                'country' => $league->country,
+                'logo_url' => $this->assetUrl($league->logo_url),
+                'matches_count' => (int) $league->matches_count,
+            ])
+            ->all();
+    }
+
+    /**
+     * All active prediction markets for the mobile market filter, including
+     * the over/under line markets.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function markets(): array
+    {
+        return PredictionMarket::query()
+            ->active()
+            ->get(['code', 'name', 'category'])
+            ->map(fn (PredictionMarket $market): array => [
+                'code' => $market->code,
+                'name' => $market->name,
+                'category' => $market->category,
+            ])
+            ->all();
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function fixture(Fixture $fixture, ?User $user, bool $withHeadToHead = false): array
@@ -111,6 +160,7 @@ class MobileDataService
         return [
             'id' => $fixture->id,
             'league' => [
+                'id' => $fixture->league->id,
                 'name' => $fixture->league->name,
                 'short_name' => $fixture->league->short_name,
                 'country' => $fixture->league->country,

@@ -22,7 +22,7 @@ void main() {
   });
 
   testWidgets(
-    'the desk offers the same detailed filters as the predictions tab',
+    'the desk header keeps live and notifications without a filter shortcut',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -33,24 +33,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1200));
       await tester.pump(const Duration(milliseconds: 450));
 
-      await tester.tap(find.byIcon(Icons.tune_rounded));
-      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byIcon(Icons.tune_rounded), findsNothing);
+      expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.sensors_rounded), findsOneWidget);
 
-      expect(find.text('Filters'), findsOneWidget);
-      expect(find.text('Market'), findsOneWidget);
+      await tester.tap(find.text('Predictions'));
+      await tester.pump(const Duration(milliseconds: 400));
 
-      await tester.dragUntilVisible(
-        find.text('Minimum model probability'),
-        find.byType(ListView).last,
-        const Offset(0, -140),
-      );
-      expect(find.text('Minimum model probability'), findsOneWidget);
-      expect(find.text('90%+'), findsOneWidget);
-
-      await tester.tap(find.text('90%+'));
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(find.textContaining('Show '), findsOneWidget);
+      expect(find.byIcon(Icons.tune_rounded), findsNothing);
+      expect(find.text('All leagues'), findsOneWidget);
+      expect(find.text('All markets'), findsOneWidget);
+      expect(find.text('Confidence'), findsOneWidget);
+      expect(find.text('Min %'), findsOneWidget);
+      expect(find.textContaining(' matches'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -140,39 +135,59 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the filter sheet narrows fixtures by market and confidence', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+  testWidgets(
+    'predictions filter inline by league market confidence and probability',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 1200));
-    await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pump(const Duration(milliseconds: 450));
 
-    await tester.tap(find.text('Predictions'));
-    await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Predictions'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byIcon(Icons.tune_rounded), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.tune_rounded));
-    await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('All markets'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Market'), findsOneWidget);
+      expect(find.text('Total Goals 2.5'), findsOneWidget);
 
-    expect(find.text('Filters'), findsOneWidget);
-    expect(find.text('Market'), findsOneWidget);
+      await tester.ensureVisible(find.text('Both Teams To Score').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Both Teams To Score').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Both Teams To Score'), findsWidgets);
 
-    await tester.dragUntilVisible(
-      find.text('Both teams to score'),
-      find.byType(ListView).last,
-      const Offset(0, -120),
-    );
-    await tester.tap(find.text('Both teams to score'));
-    await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('All leagues'));
+      await tester.pumpAndSettle();
+      expect(find.text('League'), findsOneWidget);
+      await tester.tap(find.text('All leagues').last);
+      await tester.pumpAndSettle();
 
-    expect(find.textContaining('Show '), findsOneWidget);
-    expect(find.text('Confidence'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.tap(find.text('Confidence'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('High confidence').last);
+      await tester.pumpAndSettle();
+      expect(find.text('High confidence'), findsWidgets);
+
+      await tester.ensureVisible(find.text('Min %'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Min %'));
+      await tester.pumpAndSettle();
+      expect(find.text('Minimum model probability'), findsOneWidget);
+      expect(find.text('90%+'), findsOneWidget);
+
+      await tester.tap(find.text('90%+'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('90%+'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('adds a pick to the slip directly from the desk', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -209,6 +224,14 @@ void main() {
 
     expect(find.text('Bet slip'), findsWidgets);
     expect(find.text('Your slip is empty'), findsOneWidget);
+    expect(find.text('Slip history'), findsOneWidget);
+
+    await tester.tap(find.text('Slip history'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Slip history'), findsWidgets);
+    expect(find.textContaining('No saved slips yet'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -276,7 +299,20 @@ void main() {
     expect(find.textContaining('added ·'), findsOneWidget);
     expect(find.text('View slip'), findsOneWidget);
 
+    await tester.dragUntilVisible(
+      find.text('Add'),
+      find.byType(CustomScrollView).last,
+      const Offset(0, -300),
+    );
     expect(find.text('Add'), findsWidgets);
+
+    await tester.dragUntilVisible(
+      find.text('LAST MATCH PLAYED'),
+      find.byType(CustomScrollView).last,
+      const Offset(0, -300),
+    );
+    expect(find.text('LAST MATCH PLAYED'), findsOneWidget);
+    expect(find.textContaining('Real Madrid vs Sevilla'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -418,6 +454,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('IN PLAY'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('terms of service opens a short in-app summary', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 450));
+
+    await tester.tap(find.text('You'));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await tester.ensureVisible(find.text('Terms of Service'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Terms of Service'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.textContaining('By using Betly'), findsOneWidget);
+    expect(find.text('Close'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

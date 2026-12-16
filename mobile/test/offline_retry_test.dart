@@ -21,6 +21,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(
       find.textContaining('Sample data — unable to connect'),
@@ -28,6 +29,16 @@ void main() {
     );
     expect(find.text('SAMPLE DATA'), findsOneWidget);
     expect(find.text('LIVE DATA'), findsNothing);
+    expect(find.text('No connection'), findsNothing);
+
+    // Browsing stays available offline, but adding to the slip is locked.
+    final lockedAdd = tester.widget<InkWell>(
+      find
+          .ancestor(of: find.text('Add').first, matching: find.byType(InkWell))
+          .first,
+    );
+    expect(lockedAdd.onTap, isNull);
+    expect(find.textContaining('Bet slip · '), findsNothing);
 
     await tester.tap(find.text('Retry'));
     await tester.pump();
@@ -36,6 +47,11 @@ void main() {
     expect(repository.calls, 2);
     expect(find.text('LIVE DATA'), findsOneWidget);
     expect(find.text('Retry'), findsNothing);
+
+    await tester.tap(find.text('Add').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Bet slip · '), findsOneWidget);
   });
 
   testWidgets('a cached snapshot stays visible while offline', (tester) async {
@@ -54,6 +70,8 @@ void main() {
     expect(find.textContaining('Showing saved data'), findsOneWidget);
     expect(find.text('SAVED DATA'), findsOneWidget);
     expect(find.text('SAMPLE DATA'), findsNothing);
+    expect(find.text('No connection'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
   });
 }
 
@@ -64,7 +82,10 @@ class _FlakyRepository extends DemoAppRepository {
   Future<BootstrapData> fetchBootstrap() async {
     calls++;
     if (calls == 1) {
-      throw const AppException('Unable to reach Betly.');
+      throw const AppException(
+        'Unable to reach Betly. Check your connection and try again.',
+        isNetworkError: true,
+      );
     }
 
     return BootstrapData(
@@ -79,7 +100,7 @@ class _FlakyRepository extends DemoAppRepository {
 class _OfflineRepository extends DemoAppRepository {
   @override
   Future<BootstrapData> fetchBootstrap() async {
-    throw const AppException('No network connection.');
+    throw const AppException('No network connection.', isNetworkError: true);
   }
 }
 

@@ -235,32 +235,97 @@ class AppAnnouncement {
 @immutable
 class League {
   const League({
+    this.id = '',
     required this.name,
     required this.shortName,
     required this.country,
   });
 
+  final String id;
   final String name;
   final String shortName;
   final String country;
 
+  /// Stable identity for filtering; provider short codes are often missing.
+  String get key => id.isNotEmpty ? id : '$name|$country';
+
   factory League.fromJson(Map<String, dynamic> json) {
+    final name = _text(json['name'], fallback: 'Unknown league');
+    final shortName = _text(
+      json['short_name'] ?? json['shortName'] ?? json['abbreviation'],
+    );
     return League(
-      name: _text(json['name'], fallback: 'Unknown league'),
-      shortName: _text(
-        json['short_name'] ?? json['shortName'] ?? json['abbreviation'],
-        fallback: 'LEA',
-      ),
+      id: _text(json['id'] ?? json['league_id']),
+      name: name,
+      shortName: shortName.isEmpty ? _leagueAbbreviation(name) : shortName,
       country: _text(json['country'], fallback: 'International'),
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
     'name': name,
     'short_name': shortName,
     'country': country,
   };
 }
+
+String _leagueAbbreviation(String name) {
+  final words = name
+      .split(RegExp(r'[^A-Za-z0-9]+'))
+      .where((word) => word.isNotEmpty)
+      .toList();
+  if (words.isEmpty) {
+    return 'LEA';
+  }
+  if (words.length == 1) {
+    final word = words.first;
+    return word.substring(0, word.length > 3 ? 3 : word.length).toUpperCase();
+  }
+  return words.take(4).map((word) => word[0]).join().toUpperCase();
+}
+
+@immutable
+class MarketOption {
+  const MarketOption({required this.code, required this.name});
+
+  final String code;
+  final String name;
+
+  factory MarketOption.fromJson(Map<String, dynamic> json) {
+    return MarketOption(
+      code: _text(json['code'] ?? json['market_code']),
+      name: _text(
+        json['name'] ?? json['market_name'],
+        fallback: _text(json['code'] ?? json['market_code']),
+      ),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'code': code,
+    'name': name,
+  };
+}
+
+/// Canonical active market catalogue matching the server seeder. Used as a
+/// local fallback when an older API build does not send `markets` yet.
+const List<MarketOption> defaultPredictionMarkets = <MarketOption>[
+  MarketOption(code: 'match_result', name: 'Match Result'),
+  MarketOption(code: 'double_chance', name: 'Double Chance'),
+  MarketOption(code: 'draw_no_bet', name: 'Draw No Bet'),
+  MarketOption(code: 'over_under_0_5', name: 'Total Goals 0.5'),
+  MarketOption(code: 'over_under_1_5', name: 'Total Goals 1.5'),
+  MarketOption(code: 'over_under_2_5', name: 'Total Goals 2.5'),
+  MarketOption(code: 'over_under_3_5', name: 'Total Goals 3.5'),
+  MarketOption(code: 'btts', name: 'Both Teams To Score'),
+  MarketOption(code: 'ht_result', name: 'Half-time Result'),
+  MarketOption(code: 'ht_over_under_1_5', name: 'Half-time Goals 1.5'),
+  MarketOption(code: 'htft', name: 'Half-time / Full-time'),
+  MarketOption(code: 'correct_score', name: 'Correct Score'),
+  MarketOption(code: 'corners_over_under', name: 'Total Corners'),
+  MarketOption(code: 'cards_over_under', name: 'Total Cards'),
+];
 
 @immutable
 class Team {

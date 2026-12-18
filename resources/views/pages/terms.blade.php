@@ -3,6 +3,8 @@
 @section('title', 'Terms of Service — Betly')
 @section('description', 'The plain-language agreement for using Betly: who can use it, what it is, plans simply explained, fair use and how to close your account.')
 
+@include('partials.meta')
+
 @section('content')
     <section class="relative border-b border-white/[0.07]">
         <div class="pointer-events-none absolute inset-0 grid-glow opacity-20"></div>

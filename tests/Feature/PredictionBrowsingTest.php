@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\FixtureStatus;
 use App\Enums\PredictionConfidence;
 use App\Models\Fixture;
 use App\Models\Prediction;
@@ -47,7 +48,23 @@ class PredictionBrowsingTest extends TestCase
             ->assertSee('Arsenal')
             ->assertSee('Chelsea')
             ->assertSee('Market probabilities')
-            ->assertSee('Home Win');
+            ->assertSee('Home Win')
+            ->assertSee('<link rel="canonical" href="'.route('predictions.show', $fixture).'">', false)
+            ->assertSee('<meta name="robots" content="index, follow">', false);
+    }
+
+    public function test_finished_fixture_pages_without_predictions_are_noindexed(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'status' => FixtureStatus::Finished,
+            'kickoff_at' => now()->subYear(),
+        ]);
+
+        $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('<meta name="robots" content="noindex, follow">', false);
     }
 
     public function test_the_market_filter_shows_that_market_and_ranks_by_its_probability(): void

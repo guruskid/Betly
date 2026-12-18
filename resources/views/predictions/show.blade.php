@@ -5,6 +5,7 @@
 
 @include('partials.meta', [
     'canonicalUrl' => route('predictions.show', $fixture),
+    'robots' => $robots ?? 'index, follow',
     'socialImage' => $fixture->homeTeam->logo_url ? (str_starts_with($fixture->homeTeam->logo_url, 'http') ? $fixture->homeTeam->logo_url : asset($fixture->homeTeam->logo_url)) : asset('favicon.svg'),
     'metaType' => 'article',
     'structuredData' => \App\Support\EventStructuredData::forFixture($fixture),

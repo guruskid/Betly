@@ -1,5 +1,7 @@
 @extends('layouts.app')
 
+@include('partials.meta', ['canonicalUrl' => url()->current(), 'robots' => 'noindex, nofollow'])
+
 @section('content')
     <div class="shell py-8 sm:py-10">
         <div class="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">

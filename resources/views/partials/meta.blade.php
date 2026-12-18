@@ -1,5 +1,6 @@
 @php
     $canonicalUrl = $canonicalUrl ?? url()->current();
+    $robots = $robots ?? 'index, follow';
     $metaTitle = $metaTitle ?? trim($__env->yieldContent('title')) ?: config('app.name');
     $metaDescription = $metaDescription ?? trim($__env->yieldContent('description'));
     $socialImage = $socialImage ?? asset('assets/og-betly.png');
@@ -7,6 +8,7 @@
 @endphp
 
 @push('head')
+    <meta name="robots" content="{{ $robots }}">
     <link rel="canonical" href="{{ $canonicalUrl }}">
     <meta property="og:url" content="{{ $canonicalUrl }}">
     <meta property="og:title" content="{{ $metaTitle }}">

@@ -3,6 +3,8 @@
 @section('title', 'Privacy & data protection — Betly')
 @section('description', 'How Betly collects, uses and protects personal data under the Nigeria Data Protection Act 2023 and the guidance of the Nigeria Data Protection Commission.')
 
+@include('partials.meta')
+
 @section('content')
     <section class="relative border-b border-white/[0.07]">
         <div class="pointer-events-none absolute inset-0 grid-glow opacity-20"></div>

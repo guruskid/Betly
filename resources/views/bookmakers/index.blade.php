@@ -3,6 +3,8 @@
 @section('title', 'SportyBet, Bet9ja & BetKing booking codes — Betly')
 @section('description', 'How Betly prepares SportyBet, Bet9ja and BetKing-compatible betting slips, and why codes are only displayed after bookmaker confirmation.')
 
+@include('partials.meta')
+
 @section('content')
     <section class="relative border-b border-white/[0.07]">
         <div class="pointer-events-none absolute inset-0 grid-glow opacity-25"></div>

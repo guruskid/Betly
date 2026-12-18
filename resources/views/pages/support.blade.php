@@ -3,6 +3,8 @@
 @section('title', 'Support & contact — Betly')
 @section('description', 'Get help with your Betly account, bookmaker codes, plans, notifications or data requests. Contact the Betly support team.')
 
+@include('partials.meta')
+
 @section('content')
     <section class="relative border-b border-white/[0.07]">
         <div class="pointer-events-none absolute inset-0 grid-glow opacity-20"></div>

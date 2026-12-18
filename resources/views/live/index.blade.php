@@ -3,6 +3,8 @@
 @section('title', 'Live scores — Betly')
 @section('description', 'Follow every match in play, search live games by team or league, and open the pre-match model analysis.')
 
+@include('partials.meta')
+
 @php
     $liveFixtures = $fixtures->getCollection();
     $grouped = $liveFixtures->groupBy('league_id')->sortByDesc(fn ($group) => $group->count());

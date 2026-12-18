@@ -33,10 +33,10 @@ class HomeController extends Controller
         $user = $request->user();
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
-            'league' => ['nullable', 'integer', 'exists:leagues,id'],
+            'league' => ['nullable', 'integer'],
             'date' => ['nullable', 'in:all,today,tomorrow,weekend'],
             'confidence' => ['nullable', 'in:high,medium,low'],
-            'fixture' => ['nullable', 'integer', 'exists:fixtures,id'],
+            'fixture' => ['nullable', 'integer'],
         ]);
 
         $dataMode = SystemSetting::get('football.data_mode', config('football.active_key') ? 'live' : 'demo');

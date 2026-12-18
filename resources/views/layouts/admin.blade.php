@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="robots" content="noindex, nofollow">
     <meta name="theme-color" content="#f5f7f4">
     <title>@yield('title', 'Admin') · Betly</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">

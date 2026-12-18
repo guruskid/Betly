@@ -2,6 +2,11 @@
 
 @section('title', 'Betting slip #'.$slip->id.' — Betly')
 
+@include('partials.meta', [
+    'canonicalUrl' => route('slips.show', $slip),
+    'robots' => 'noindex, follow',
+])
+
 @php
     $bookmaker = $slip->bookmaker;
     $isConfirmed = $slip->hasConfirmedCode();

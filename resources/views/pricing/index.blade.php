@@ -3,6 +3,8 @@
 @section('title', 'Plans & pricing — Betly')
 @section('description', 'Free and Pro access to Betly prediction markets and analysis.')
 
+@include('partials.meta')
+
 @section('content')
     <div class="shell py-8">
         <div class="rounded-xl bg-[#103d2a] px-5 py-6">

@@ -4,6 +4,8 @@
 @section('title', 'Prediction desk — Betly')
 @section('description', 'Live football predictions, match probabilities and a bet slip in one place.')
 
+@include('partials.meta')
+
 @php
     $selectedFixtureId = $selected?->id;
     $fixtureInSlip = $selectedFixtureId && $slipSelections->contains(fn ($selection) => $selection->fixture_id === $selectedFixtureId);

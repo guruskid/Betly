@@ -3,6 +3,8 @@
 @section('title', 'Predictions — Betly')
 @section('description', 'All upcoming football predictions with model probabilities and confidence.')
 
+@include('partials.meta')
+
 @php $freeMarkets = config('plans.free_markets', []); @endphp
 
 @section('content')

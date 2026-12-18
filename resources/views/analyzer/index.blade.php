@@ -3,6 +3,8 @@
 @section('title', 'Bet-code analyzer — Betly')
 @section('description', 'Enter a booking code and Betly resolves every game, then scores the whole slip automatically.')
 
+@include('partials.meta')
+
 @section('content')
     @php
         $freeMarkets = config('plans.free_markets', []);

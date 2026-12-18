@@ -25,7 +25,7 @@ class ResultController extends Controller
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
-            'league' => ['nullable', 'integer', 'exists:leagues,id'],
+            'league' => ['nullable', 'integer'],
             'market' => ['nullable', 'string', 'max:50'],
             'status' => ['nullable', 'in:pending,won,lost,void'],
             'source' => ['nullable', 'in:live,backtest,all'],

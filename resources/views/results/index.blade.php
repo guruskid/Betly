@@ -3,6 +3,8 @@
 @section('title', 'Prediction history — Betly')
 @section('description', 'Settled results for live predictions and the retrospective model record, with clearly-labelled backtests.')
 
+@include('partials.meta')
+
 @section('content')
     <div class="shell py-5">
         <div class="flex flex-wrap items-center justify-between gap-4 brand-band rounded-xl px-5 py-4">

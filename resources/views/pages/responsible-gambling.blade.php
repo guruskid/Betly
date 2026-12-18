@@ -3,6 +3,8 @@
 @section('title', 'Responsible gambling — Betly')
 @section('description', 'Betly is an analytics platform, not a bookmaker. Read our responsible gambling guidance, probability education and support resources.')
 
+@include('partials.meta')
+
 @section('content')
     <section class="relative border-b border-white/[0.07]">
         <div class="pointer-events-none absolute inset-0 grid-glow opacity-20"></div>

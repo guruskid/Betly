@@ -30,7 +30,7 @@ class PredictionController extends Controller
     ): View {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
-            'league' => ['nullable', 'integer', 'exists:leagues,id'],
+            'league' => ['nullable', 'integer'],
             'date' => ['nullable', 'string', 'max:30'],
             'market' => ['nullable', 'string', 'max:50'],
             'confidence' => ['nullable', 'in:high,medium,low'],
@@ -149,7 +149,7 @@ class PredictionController extends Controller
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
-            'league' => ['nullable', 'integer', 'exists:leagues,id'],
+            'league' => ['nullable', 'integer'],
         ]);
 
         $query = Fixture::query()
@@ -240,6 +240,10 @@ class PredictionController extends Controller
                 ->values(),
         );
 
+        $isIndexable = in_array($fixture->status, [FixtureStatus::Scheduled, FixtureStatus::Live, FixtureStatus::Halftime], true)
+            && $reliablePredictions->isNotEmpty();
+        $robots = $isIndexable ? 'index, follow' : 'noindex, follow';
+
         $predictionsByMarket = $reliablePredictions
             ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active)
             ->groupBy('prediction_market_id')
@@ -272,6 +276,7 @@ class PredictionController extends Controller
 
         return view('predictions.show', [
             'fixture' => $fixture,
+            'robots' => $robots,
             'predictionsByMarket' => $predictionsByMarket,
             'bestPrediction' => $bestPrediction,
             'valuePredictions' => $valuePredictions,

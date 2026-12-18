@@ -3,6 +3,8 @@
 @section('title', 'How the Betly prediction model works')
 @section('description', 'A transparent breakdown of our Dixon–Coles goal model, XGBoost calibration, data inputs, confidence classes and limitations.')
 
+@include('partials.meta')
+
 @section('content')
     <section class="relative border-b border-white/[0.07]">
         <div class="pointer-events-none absolute inset-0 grid-glow opacity-30"></div>

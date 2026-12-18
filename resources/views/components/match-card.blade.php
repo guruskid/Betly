@@ -68,6 +68,16 @@
                 <p class="shrink-0 font-mono text-lg font-semibold tabular tracking-tight text-slate-100">{{ number_format((float) $displayPrediction->probability, 1) }}<span class="text-[10px] text-slate-500">%</span></p>
             </div>
             <x-probability-bar :probability="$displayPrediction->probability" :confidence="$displayPrediction->confidence" class="mt-2.5" :show-label="false" />
+            @if ($displayPrediction->odds !== null)
+                <p class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[9px] text-slate-500">
+                    <span>Best odds <span class="font-mono font-semibold text-slate-300" title="Best bookmaker odds">{{ number_format((float) $displayPrediction->odds, 2) }}</span></span>
+                    @if ($displayPrediction->value_edge !== null)
+                        <span class="{{ (float) $displayPrediction->value_edge > 0 ? 'font-semibold text-[#1d7047]' : 'text-slate-500' }}" title="Model probability minus bookmaker implied probability">
+                            {{ (float) $displayPrediction->value_edge > 0 ? '+' : '' }}{{ number_format((float) $displayPrediction->value_edge, 1) }}% edge
+                        </span>
+                    @endif
+                </p>
+            @endif
         @else
             <div class="flex items-center justify-between gap-3 py-1">
                 <div>

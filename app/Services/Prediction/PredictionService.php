@@ -24,6 +24,7 @@ class PredictionService
         private readonly PredictionAnalyticsService $analytics,
         private readonly PredictionNotificationDispatcher $notifications,
         private readonly PredictionAnalysisService $analysis,
+        private readonly MarketOddsResolver $oddsResolver,
     ) {}
 
     /**
@@ -173,6 +174,12 @@ class PredictionService
             SystemSetting::put('ai.last_run_experimental', ! empty($model['experimental']) ? '1' : '0', 'boolean', 'ai');
         }
 
+        if ($stored > 0 && $errors === []) {
+            // Clear a stale outage message once a full batch succeeds so the
+            // admin AI page stops showing an old failure as the current state.
+            SystemSetting::put('ai.last_error', '', 'string', 'ai');
+        }
+
         $this->analytics->clearCache();
 
         // Qwen review is queued after the mathematical output is committed so a
@@ -216,13 +223,9 @@ class PredictionService
     {
         return DB::transaction(function () use ($fixture, $payload): int {
             $stored = 0;
-            // `betly:sync-market-odds` writes the bookmaker prices to `odds`,
-            // while imported fixtures may carry a consensus set. Prefer the
-            // consensus when present, then fall back to the synced bookmaker
-            // odds so value edges are populated for live data too.
-            $odds = $fixture->external_payload['consensus_odds']
-                ?? $fixture->external_payload['odds']
-                ?? null;
+            $fixturePayload = $fixture->external_payload ?? [];
+            $minimumValueEdge = (float) config('betly.minimum_value_edge', 3.0);
+            $requireOdds = (bool) config('betly.require_odds_for_picks', false);
             $modelVersion = (string) ($payload['model_version'] ?? 'unknown');
             $experimental = (bool) ($payload['experimental'] ?? true);
             // A missing score comes from older engine versions; keep their
@@ -267,7 +270,19 @@ class PredictionService
                     continue;
                 }
 
-                $recommendedCode = $hasReliableData ? $outcomes->first()['code'] : null;
+                $prices = $this->oddsResolver->pricesFor(
+                    $fixturePayload,
+                    $market->code,
+                    $outcomes->pluck('code')->map(fn ($code): string => (string) $code)->all(),
+                );
+
+                $recommendedCode = $this->recommendedOutcomeCode(
+                    $outcomes,
+                    $prices,
+                    $hasReliableData,
+                    $minimumValueEdge,
+                    $requireOdds,
+                );
                 $keepCodes = $outcomes->pluck('code')->all();
 
                 Prediction::query()
@@ -279,7 +294,8 @@ class PredictionService
 
                 foreach ($outcomes as $outcome) {
                     $probability = round((float) $outcome['probability'], 2);
-                    $bookmakerOdds = $this->oddsForOutcome($market->code, (string) $outcome['code'], $odds);
+                    $pricing = $prices[(string) $outcome['code']] ?? null;
+                    $bookmakerOdds = $pricing['odds'] ?? null;
                     $implied = $bookmakerOdds ? round(100 / $bookmakerOdds, 2) : null;
                     $edge = $bookmakerOdds && $implied !== null ? round($probability - $implied, 2) : null;
                     $confidence = PredictionConfidence::tryFrom((string) ($outcome['confidence'] ?? 'low')) ?? PredictionConfidence::Low;
@@ -394,6 +410,9 @@ class PredictionService
                 'probability' => (float) $prediction->probability,
                 'confidence' => $prediction->confidence->value,
                 'model_version' => $prediction->model_version,
+                'odds' => $prediction->odds !== null ? (float) $prediction->odds : null,
+                'implied_probability' => $prediction->implied_probability !== null ? (float) $prediction->implied_probability : null,
+                'value_edge' => $prediction->value_edge !== null ? (float) $prediction->value_edge : null,
                 'score' => null,
                 'half_time' => null,
                 'actual_outcome' => null,
@@ -443,17 +462,59 @@ class PredictionService
     }
 
     /**
-     * @param  array<string, mixed>|null  $odds
+     * Value gate: a priced market only recommends an outcome with enough edge
+     * over the best bookmaker price. Markets without any price fall back to
+     * the model's most likely outcome unless odds are required.
+     *
+     * @param  Collection<int, array<string, mixed>>  $outcomes
+     * @param  array<string, array{odds: float, source: string}>  $prices
      */
-    private function oddsForOutcome(string $marketCode, string $outcomeCode, ?array $odds): ?float
-    {
-        if (! $odds || $marketCode !== 'match_result') {
+    private function recommendedOutcomeCode(
+        Collection $outcomes,
+        array $prices,
+        bool $hasReliableData,
+        float $minimumEdge,
+        bool $requireOdds,
+    ): ?string {
+        if (! $hasReliableData) {
             return null;
         }
 
-        $odd = $odds[$outcomeCode] ?? null;
+        if ($prices === []) {
+            if ($requireOdds) {
+                return null;
+            }
 
-        return is_numeric($odd) && (float) $odd > 0 ? (float) $odd : null;
+            $code = $outcomes->first()['code'] ?? null;
+
+            return $code !== null ? (string) $code : null;
+        }
+
+        $best = null;
+
+        foreach ($outcomes as $outcome) {
+            $price = $prices[(string) $outcome['code']]['odds'] ?? null;
+
+            if ($price === null) {
+                continue;
+            }
+
+            $edge = (float) $outcome['probability'] - (100 / $price);
+
+            if ($edge < $minimumEdge) {
+                continue;
+            }
+
+            if ($best === null || $edge > $best['edge']) {
+                $best = [
+                    'code' => (string) $outcome['code'],
+                    'edge' => $edge,
+                    'probability' => (float) $outcome['probability'],
+                ];
+            }
+        }
+
+        return $best['code'] ?? null;
     }
 
     public function lockStartedPredictions(): int

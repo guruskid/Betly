@@ -276,11 +276,36 @@ class Bet9jaBooker
             $lines['under_'.$side] = is_numeric($under) ? (float) $under : null;
         }
 
+        // Structured market prices let value-edge scoring use every market
+        // Bet9ja actually prices, not just 1X2 and goal lines.
+        $markets = [];
+
+        foreach (self::MARKETS as $marketCode => $outcomes) {
+            if ($marketCode === 'draw_no_bet') {
+                $outcomes = array_intersect_key($outcomes, array_flip(['home_dnb', 'away_dnb']));
+            }
+
+            $prices = [];
+
+            foreach ($outcomes as $outcomeCode => $definition) {
+                $price = $odds[$definition['key']] ?? null;
+
+                if (is_numeric($price) && (float) $price > 1.0) {
+                    $prices[$outcomeCode] = (float) $price;
+                }
+            }
+
+            if ($prices !== []) {
+                $markets[$marketCode] = $prices;
+            }
+        }
+
         return [
             'home' => (float) $home,
             'draw' => (float) $draw,
             'away' => (float) $away,
             ...$lines,
+            ...($markets !== [] ? ['markets' => $markets] : []),
             'source' => 'bet9ja',
         ];
     }

@@ -132,6 +132,16 @@
                                 @if ($pick)
                                     <p class="truncate text-[11px] font-medium text-slate-300">{{ $pick->outcome_label }}</p>
                                     <p class="truncate text-[9px] text-slate-500">{{ $pick->market->name }}</p>
+                                    @if ($pick->odds !== null)
+                                        <p class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[8px] text-slate-500">
+                                            <span>Odds <span class="font-mono font-semibold text-slate-300" title="Best bookmaker odds">{{ number_format((float) $pick->odds, 2) }}</span></span>
+                                            @if ($pick->value_edge !== null)
+                                                <span class="{{ (float) $pick->value_edge > 0 ? 'font-semibold text-[#1d7047]' : 'text-slate-500' }}" title="Model probability minus bookmaker implied probability">
+                                                    {{ (float) $pick->value_edge > 0 ? '+' : '' }}{{ number_format((float) $pick->value_edge, 1) }}% edge
+                                                </span>
+                                            @endif
+                                        </p>
+                                    @endif
                                     @include('partials.prediction-quality', ['quality' => $qualityByFixture[$fixture->id], 'compact' => true])
                                 @elseif ($fixture->has_premium_pick ?? false)
                                     <p class="text-[10px] font-semibold text-[#1d7047]">Premium pick available</p>

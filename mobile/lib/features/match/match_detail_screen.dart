@@ -636,12 +636,29 @@ class _ModelLeanCard extends StatelessWidget {
                 label: 'Probability',
                 value: Fmt.percent(pick.probability),
               ),
-              _LeanDivider(color: colors.line),
-              _LeanMetric(
-                label: 'Confidence',
-                value: pick.confidence.label,
-                accent: colors.brand,
-              ),
+              if (pick.odds != null) ...<Widget>[
+                _LeanDivider(color: colors.line),
+                _LeanMetric(
+                  label: 'Best odds',
+                  value: pick.odds!.toStringAsFixed(2),
+                ),
+                if (pick.valueEdge != null) ...<Widget>[
+                  _LeanDivider(color: colors.line),
+                  _LeanMetric(
+                    label: 'Edge',
+                    value:
+                        '${pick.valueEdge! > 0 ? '+' : ''}${pick.valueEdge!.toStringAsFixed(1)}%',
+                    accent: pick.hasValue ? colors.brand : null,
+                  ),
+                ],
+              ] else ...<Widget>[
+                _LeanDivider(color: colors.line),
+                _LeanMetric(
+                  label: 'Confidence',
+                  value: pick.confidence.label,
+                  accent: colors.brand,
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -829,22 +846,53 @@ class _MarketRow extends StatelessWidget {
       Confidence.medium => colors.amber,
       Confidence.low => colors.faint,
     };
+    String? oddsLabel;
+    if (pick.odds != null) {
+      oddsLabel = 'Odds ${pick.odds!.toStringAsFixed(2)}';
+      if (pick.valueEdge != null) {
+        final sign = pick.valueEdge! > 0 ? '+' : '';
+        oddsLabel =
+            '$oddsLabel · $sign${pick.valueEdge!.toStringAsFixed(1)}%';
+      }
+    }
 
     return Row(
       children: <Widget>[
         SizedBox(
-          width: 96,
-          child: Text(
-            pick.outcomeLabel,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontFamily: AppTheme.bodyFamily,
-              fontSize: 12.5,
-              height: 1.25,
-              fontWeight: pick.recommended ? FontWeight.w700 : FontWeight.w500,
-              color: colors.ink,
-            ),
+          width: 110,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                pick.outcomeLabel,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFamily,
+                  fontSize: 12.5,
+                  height: 1.25,
+                  fontWeight: pick.recommended
+                      ? FontWeight.w700
+                      : FontWeight.w500,
+                  color: colors.ink,
+                ),
+              ),
+              if (oddsLabel != null) ...<Widget>[
+                const SizedBox(height: 2),
+                Text(
+                  oddsLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppTheme.monoFamily,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w600,
+                    color: pick.hasValue ? colors.brand : colors.muted,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         const SizedBox(width: 8),

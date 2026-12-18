@@ -7,6 +7,7 @@ use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
+use App\Models\SystemSetting;
 use App\Services\Prediction\PredictionService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -330,6 +331,162 @@ class PredictionGenerationTest extends TestCase
         $this->assertEqualsWithDelta(2.0, (float) $home->odds, 0.001);
         $this->assertEqualsWithDelta(50.0, (float) $home->implied_probability, 0.001);
         $this->assertEqualsWithDelta(-0.8, (float) $home->value_edge, 0.001);
+    }
+
+    public function test_a_priced_market_with_no_value_edge_is_not_recommended(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds' => ['home' => 1.8, 'draw' => 3.2, 'away' => 4.5],
+            ],
+        ]);
+        $this->fakeEngine($fixture);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame([], $result['errors']);
+
+        $home = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'match_result'))
+            ->where('outcome_code', 'home')
+            ->firstOrFail();
+
+        $this->assertFalse($home->is_recommended);
+        $this->assertSame(1.8, (float) $home->odds);
+        $this->assertEqualsWithDelta(55.56, (float) $home->implied_probability, 0.01);
+        $this->assertEqualsWithDelta(-6.36, (float) $home->value_edge, 0.01);
+        $this->assertSame(0, Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'match_result'))
+            ->where('is_recommended', true)
+            ->count());
+    }
+
+    public function test_value_gate_recommends_the_positive_edge_outcome_not_the_favourite(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds' => ['home' => 1.8, 'draw' => 3.4, 'away' => 5.0],
+            ],
+        ]);
+        $this->fakeEngine($fixture);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $rows = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'match_result'))
+            ->get()
+            ->keyBy('outcome_code');
+
+        $this->assertFalse($rows['home']->is_recommended);
+        $this->assertFalse($rows['draw']->is_recommended);
+        $this->assertTrue($rows['away']->is_recommended);
+        $this->assertSame(5.0, (float) $rows['away']->odds);
+        $this->assertEqualsWithDelta(20.0, (float) $rows['away']->implied_probability, 0.01);
+        $this->assertEqualsWithDelta(3.7, (float) $rows['away']->value_edge, 0.01);
+    }
+
+    public function test_value_gate_uses_structured_odds_for_goal_and_btts_markets(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds' => [
+                    'markets' => [
+                        'match_result' => ['home' => 2.4, 'draw' => 3.8, 'away' => 5.0],
+                        'btts' => ['yes' => 2.1, 'no' => 1.9],
+                    ],
+                ],
+            ],
+        ]);
+        $this->fakeEngine($fixture);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $yes = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'btts'))
+            ->where('outcome_code', 'yes')
+            ->firstOrFail();
+
+        $this->assertTrue($yes->is_recommended);
+        $this->assertSame(2.1, (float) $yes->odds);
+        $this->assertEqualsWithDelta(47.62, (float) $yes->implied_probability, 0.01);
+        $this->assertEqualsWithDelta(6.38, (float) $yes->value_edge, 0.01);
+
+        $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('2.10')
+            ->assertSee('+6.4% edge');
+
+        $this->get(route('home', ['fixture' => $fixture->id]))
+            ->assertOk()
+            ->assertSee('Market probabilities')
+            ->assertSee('2.10')
+            ->assertSee('+6.4% edge');
+
+        $this->get(route('predictions.index'))
+            ->assertOk()
+            ->assertSee('2.40')
+            ->assertSee('+7.5% edge');
+    }
+
+    public function test_value_gate_can_require_odds_for_every_recommendation(): void
+    {
+        $this->seed();
+        config(['betly.require_odds_for_picks' => true]);
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $this->fakeEngine($fixture);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame(0, Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('is_recommended', true)
+            ->count());
+    }
+
+    public function test_a_successful_generation_clears_a_stale_engine_error(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        SystemSetting::put('ai.last_error', 'The prediction engine is unavailable. Start the AI service and retry.', 'string', 'ai');
+
+        $this->fakeEngine($fixture);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame([], $result['errors']);
+        $this->assertSame(5, $result['predictions']);
+        $this->assertSame('', SystemSetting::get('ai.last_error'));
+    }
+
+    public function test_a_failed_generation_records_the_engine_error(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+
+        Http::fake([
+            '*/predict' => Http::response(['detail' => 'Engine down'], 503),
+        ]);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertArrayHasKey($fixture->id, $result['errors']);
+        $this->assertStringContainsString('Engine down', (string) SystemSetting::get('ai.last_error'));
     }
 
     private function fakeEngine(Fixture $fixture): void

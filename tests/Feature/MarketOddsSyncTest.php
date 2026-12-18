@@ -56,6 +56,9 @@ class MarketOddsSyncTest extends TestCase
                         'S_1X2_1' => '1.80',
                         'S_1X2_X' => '3.70',
                         'S_1X2_2' => '4.40',
+                        'S_DC_1X' => '1.25',
+                        'S_DNB_1' => '1.42',
+                        'S_GGNG_Y' => '1.90',
                         'S_OU@2.5_O' => '1.72',
                         'S_OU@2.5_U' => '2.10',
                     ],
@@ -73,5 +76,9 @@ class MarketOddsSyncTest extends TestCase
         $this->assertSame(4.4, $odds['away']);
         $this->assertSame(1.72, $odds['over_2_5']);
         $this->assertSame('bet9ja', $odds['source']);
+        $this->assertSame(1.25, $odds['markets']['double_chance']['home_or_draw']);
+        $this->assertSame(1.42, $odds['markets']['draw_no_bet']['home_dnb']);
+        $this->assertSame(1.9, $odds['markets']['btts']['yes']);
+        $this->assertSame(1.72, $odds['markets']['over_under_2_5']['over_2_5']);
     }
 }

@@ -624,6 +624,8 @@ class Prediction {
     required this.confidence,
     required this.recommended,
     required this.explanation,
+    this.odds,
+    this.impliedProbability,
     this.valueEdge,
     this.isBest = false,
   });
@@ -641,6 +643,12 @@ class Prediction {
   final bool recommended;
   final String explanation;
   final bool isBest;
+
+  /// Best bookmaker decimal odds for this outcome, when a book prices it.
+  final double? odds;
+
+  /// 0–100 implied chance at the best bookmaker price.
+  final double? impliedProbability;
   final double? valueEdge;
 
   factory Prediction.fromJson(Map<String, dynamic> json) {
@@ -680,6 +688,10 @@ class Prediction {
       ),
       recommended: _boolean(json['recommended'] ?? json['is_recommended']),
       explanation: _text(json['explanation'] ?? json['rationale']),
+      odds: json['odds'] == null ? null : _number(json['odds']),
+      impliedProbability: json['implied_probability'] == null
+          ? null
+          : _number(json['implied_probability']),
       valueEdge: json['value_edge'] == null
           ? null
           : _number(json['value_edge']),
@@ -698,6 +710,8 @@ class Prediction {
     'confidence': confidence.name,
     'recommended': recommended,
     'explanation': explanation,
+    'odds': odds,
+    'implied_probability': impliedProbability,
     'value_edge': valueEdge,
     'is_best': isBest,
   };

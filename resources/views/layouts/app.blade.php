@@ -237,13 +237,13 @@
                 x-init="window.setTimeout(() => show = true, {{ auth()->user()->play_reminder_minutes * 60000 }})"
                 x-show="show"
                 x-cloak
-                class="fixed bottom-4 left-4 right-4 z-40 mx-auto max-w-xl rounded-xl border border-amber-300/30 bg-[#2b2418] p-4 shadow-2xl"
+                class="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-xl rounded-xl border border-amber-400/25 bg-[#f6efdf] p-4 shadow-2xl"
                 role="status"
             >
                 <div class="flex items-start gap-3">
                     <i data-lucide="clock-3" class="mt-0.5 h-4 w-4 shrink-0 text-amber-300"></i>
-                    <p class="flex-1 text-xs leading-relaxed text-amber-100">Take a moment to review your time and decisions. Betly predictions are not guarantees, and you should never chase a loss.</p>
-                    <button type="button" @click="show = false" class="text-amber-200" aria-label="Dismiss reminder"><i data-lucide="x" class="h-4 w-4"></i></button>
+                    <p class="min-w-0 flex-1 text-xs leading-relaxed text-amber-900">Take a moment to review your time and decisions. Betly predictions are not guarantees, and you should never chase a loss.</p>
+                    <button type="button" @click="show = false" class="shrink-0 text-amber-300" aria-label="Dismiss reminder"><i data-lucide="x" class="h-4 w-4"></i></button>
                 </div>
             </div>
         @endif

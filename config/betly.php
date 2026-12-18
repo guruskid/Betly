@@ -25,6 +25,14 @@ return [
     */
     'minimum_data_quality' => (float) env('AI_MINIMUM_DATA_QUALITY', 0.25),
 
+    /*
+    | Minimum percentage-point edge over the bookmaker's implied probability
+    | before a priced market can publish a recommendation. Outcomes without a
+    | price can only publish when `require_odds_for_picks` is disabled.
+    */
+    'minimum_value_edge' => (float) env('AI_MINIMUM_VALUE_EDGE', 3.0),
+    'require_odds_for_picks' => (bool) env('AI_REQUIRE_ODDS_FOR_PICKS', false),
+
     'confidence' => [
         'high' => (float) env('AI_CONFIDENCE_HIGH', 70),
         'medium' => (float) env('AI_CONFIDENCE_MEDIUM', 50),

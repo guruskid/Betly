@@ -294,35 +294,55 @@ class BetKingBooker
             $lines['under_'.$key] = null;
         }
 
-        foreach (($event['OddsCollection'] ?? []) as $collection) {
-            if ((int) ($collection['OddsType']['OddsTypeID'] ?? 0) !== 160) {
-                continue;
-            }
+        $markets = [];
 
-            $line = (float) ($collection['SpecialBetValue'] ?? 0);
-            $key = str_replace('.', '_', (string) $line);
+        foreach (self::MARKETS as $marketCode => $market) {
+            $prices = [];
 
-            if (! array_key_exists('over_'.$key, $lines)) {
-                continue;
-            }
-
-            foreach (($collection['MatchOdds'] ?? []) as $odd) {
-                $name = (string) ($odd['OddAttribute']['OddName'] ?? '');
-                $value = $odd['Outcome']['OddOutcome'] ?? $odd['OddValue'] ?? null;
-
-                if (! is_numeric($value)) {
+            foreach (($event['OddsCollection'] ?? []) as $collection) {
+                if ((int) ($collection['OddsType']['OddsTypeID'] ?? 0) !== $market['type']) {
                     continue;
                 }
 
-                if ($name === 'Over') {
-                    $lines['over_'.$key] = (float) $value;
-                } elseif ($name === 'Under') {
-                    $lines['under_'.$key] = (float) $value;
+                if ($market['line'] !== null && abs((float) ($collection['SpecialBetValue'] ?? 0) - $market['line']) > 0.001) {
+                    continue;
                 }
+
+                foreach (($collection['MatchOdds'] ?? []) as $odd) {
+                    $name = (string) ($odd['OddAttribute']['OddName'] ?? '');
+                    $value = $odd['Outcome']['OddOutcome'] ?? $odd['OddValue'] ?? null;
+
+                    if (! is_numeric($value)) {
+                        continue;
+                    }
+
+                    foreach ($market['names'] as $outcomeCode => $expectedName) {
+                        if ($name !== $expectedName) {
+                            continue;
+                        }
+
+                        $prices[$outcomeCode] = (float) $value;
+                        $lineKey = str_replace('.', '_', (string) $market['line']);
+
+                        if ($market['line'] !== null && $name === 'Over' && array_key_exists('over_'.$lineKey, $lines)) {
+                            $lines['over_'.$lineKey] = (float) $value;
+                        } elseif ($market['line'] !== null && $name === 'Under' && array_key_exists('under_'.$lineKey, $lines)) {
+                            $lines['under_'.$lineKey] = (float) $value;
+                        }
+                    }
+                }
+            }
+
+            if ($prices !== []) {
+                $markets[$marketCode] = $prices;
             }
         }
 
-        return ['source' => 'betking', ...$lines];
+        return [
+            'source' => 'betking',
+            ...$lines,
+            ...($markets !== [] ? ['markets' => $markets] : []),
+        ];
     }
 
     /**

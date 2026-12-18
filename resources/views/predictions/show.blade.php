@@ -141,6 +141,16 @@
                         <div class="mt-2 h-[3px] overflow-hidden rounded-full bg-white/15">
                             <div class="h-full rounded-full bg-[#9dbfa6]" style="width: {{ min(100, (float) $bestPrediction->probability) }}%"></div>
                         </div>
+                        @if ($bestPrediction->odds !== null)
+                            <p class="mt-2 flex flex-wrap items-center gap-1.5 text-[9px] text-[#9ebbaa]">
+                                <span>Best odds <span class="font-mono font-semibold text-[#f7f5ee]" title="Best bookmaker odds">{{ number_format((float) $bestPrediction->odds, 2) }}</span></span>
+                                @if ($bestPrediction->value_edge !== null)
+                                    <span class="{{ (float) $bestPrediction->value_edge > 0 ? 'font-semibold text-[#c7e2d0]' : 'text-[#9ebbaa]' }}" title="Model probability minus bookmaker implied probability">
+                                        {{ (float) $bestPrediction->value_edge > 0 ? '+' : '' }}{{ number_format((float) $bestPrediction->value_edge, 1) }}% edge
+                                    </span>
+                                @endif
+                            </p>
+                        @endif
                         <p class="mt-2 line-clamp-2 text-[10px] leading-relaxed text-[#b4ccbc]">{{ $bestPrediction->explanation }}</p>
                     @elseif ($insufficientData)
                         <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#9ebbaa]">Model</p>
@@ -201,6 +211,9 @@
                         <div>
                             <h2 class="font-display text-lg font-bold text-slate-100">Market probabilities</h2>
                             <p class="mt-0.5 text-[10px] text-slate-500">All supported markets from the same goal distribution.</p>
+                            @if (! $predictionsByMarket->contains(fn ($group) => $group->contains(fn ($prediction) => $prediction->odds !== null)))
+                                <p class="mt-0.5 text-[9px] text-slate-500">Bookmaker odds are not listed for this match.</p>
+                            @endif
                         </div>
                         @if ($bestPrediction)
                             <span class="text-[9px] uppercase tracking-[0.05em] text-slate-500">{{ $bestPrediction->model_version }}</span>
@@ -252,7 +265,19 @@
                                     <div class="divide-y divide-[#f1f4ef]">
                                         @foreach ($outcomes as $outcome)
                                             <div class="flex items-center gap-2 px-3 py-1.5">
-                                                <p class="min-w-0 flex-1 truncate text-[10px] {{ $outcome->is_recommended ? 'font-semibold text-slate-200' : 'text-slate-500' }}">{{ $outcome->outcome_label }}</p>
+                                                <div class="min-w-0 flex-1">
+                                                    <p class="truncate text-[10px] {{ $outcome->is_recommended ? 'font-semibold text-slate-200' : 'text-slate-500' }}">{{ $outcome->outcome_label }}</p>
+                                                    @if ($outcome->odds !== null)
+                                                        <p class="mt-0.5 flex items-center gap-1.5 text-[8px] text-slate-500">
+                                                            <span>Odds <span class="font-mono font-semibold text-slate-300" title="Best bookmaker odds">{{ number_format((float) $outcome->odds, 2) }}</span></span>
+                                                            @if ($outcome->value_edge !== null)
+                                                                <span class="{{ (float) $outcome->value_edge > 0 ? 'font-semibold text-[#1d7047]' : 'text-slate-500' }}" title="Model probability minus bookmaker implied probability">
+                                                                    {{ (float) $outcome->value_edge > 0 ? '+' : '' }}{{ number_format((float) $outcome->value_edge, 1) }}% edge
+                                                                </span>
+                                                            @endif
+                                                        </p>
+                                                    @endif
+                                                </div>
                                                 <span class="w-9 text-right text-[10px] font-semibold tabular {{ $outcome->is_recommended ? 'text-[#1d7047]' : 'text-slate-500' }}">{{ number_format((float) $outcome->probability, 1) }}%</span>
                                                 <div class="h-1 w-8 overflow-hidden rounded-full bg-[#edf0eb]">
                                                     <div class="h-full rounded-full {{ $outcome->confidence->barClasses() }}" style="width: {{ min(100, (float) $outcome->probability) }}%"></div>

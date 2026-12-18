@@ -255,6 +255,21 @@ class FixtureTile extends StatelessWidget {
                           letterSpacing: 0,
                         ),
                       ),
+                      if (pick.odds != null) ...<Widget>[
+                        const SizedBox(height: 2),
+                        Text(
+                          _pickOddsLine(pick),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            fontFamily: AppTheme.monoFamily,
+                            fontSize: 8,
+                            fontWeight: FontWeight.w600,
+                            color: pick.hasValue ? colors.brand : colors.muted,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 7),
                       ProbabilityMeter(
                         value: pick.probability,
@@ -275,6 +290,15 @@ class FixtureTile extends StatelessWidget {
       ),
     );
   }
+}
+
+String _pickOddsLine(Prediction pick) {
+  final odds = pick.odds == null ? '' : 'Odds ${pick.odds!.toStringAsFixed(2)}';
+  if (pick.valueEdge == null) {
+    return odds;
+  }
+  final sign = pick.valueEdge! > 0 ? '+' : '';
+  return '$odds · $sign${pick.valueEdge!.toStringAsFixed(1)}%';
 }
 
 String _compactPick(Prediction pick, Fixture fixture) {

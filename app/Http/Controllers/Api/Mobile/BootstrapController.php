@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Mobile;
 use App\Http\Controllers\Controller;
 use App\Services\Mobile\MobileDataService;
 use App\Services\Prediction\KeystoneService;
+use App\Support\SportCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -33,6 +34,7 @@ class BootstrapController extends Controller
             'data' => [
                 'fixtures' => $fixtures,
                 'leagues' => $mobile->leagues(),
+                'sports' => SportCatalog::options(),
                 'markets' => $mobile->markets(),
                 'history' => $mobile->history($request->user()),
                 'keystone' => $keystone->board($user),

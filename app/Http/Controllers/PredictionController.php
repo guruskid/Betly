@@ -15,6 +15,8 @@ use App\Services\Prediction\KeystoneService;
 use App\Services\Prediction\LeagueTableResolver;
 use App\Services\Prediction\PredictionAnalysisService;
 use App\Services\Prediction\PredictionQualityService;
+use App\Support\SportCatalog;
+use App\Support\SportFeed;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -36,72 +38,93 @@ class PredictionController extends Controller
             'market' => ['nullable', 'string', 'max:50'],
             'confidence' => ['nullable', 'in:high,medium,low'],
             'custom_date' => ['nullable', 'date'],
+            'sport' => ['nullable', 'string', 'max:30'],
         ]);
 
-        $query = Fixture::query()
-            ->openForPredictions()
-            ->real()
-            // A fixture without reliable model data has nothing to publish on
-            // the board; keep it reachable only by direct fixture URL.
-            ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData())
-            ->withExists('predictions')
-            ->withExists(['analysis as has_analysis' => fn ($analysis) => $analysis
-                ->where('status', PredictionAnalysis::STATUS_COMPLETED)
-                ->whereNotNull('payload')])
-            ->with([
-                'league',
-                'homeTeam',
-                'awayTeam',
-                'statistics',
-                'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
-            ]);
+        $activeSport = SportCatalog::resolve($filters['sport'] ?? null);
+        $filters['sport'] = $activeSport;
 
-        if (! empty($filters['q'])) {
-            $search = $filters['q'];
-            $query->where(function ($inner) use ($search): void {
-                $inner->whereHas('homeTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('awayTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('league', fn ($league) => $league->where('name', 'like', "%{$search}%"));
-            });
+        $buildQuery = function (bool $demo) use ($filters, $activeSport, $request): Builder {
+            $query = Fixture::query()
+                ->openForPredictions()
+                ->forSport($activeSport)
+                ->when($demo, fn (Builder $query) => $query->demo(), fn (Builder $query) => $query->real())
+                // A fixture without reliable model data has nothing to publish on
+                // the board; keep it reachable only by direct fixture URL.
+                ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData())
+                ->withExists('predictions')
+                ->withExists(['analysis as has_analysis' => fn ($analysis) => $analysis
+                    ->where('status', PredictionAnalysis::STATUS_COMPLETED)
+                    ->whereNotNull('payload')])
+                ->with([
+                    'league',
+                    'homeTeam',
+                    'awayTeam',
+                    'statistics',
+                    'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
+                ]);
+
+            if (! empty($filters['q'])) {
+                $search = $filters['q'];
+                $query->where(function ($inner) use ($search): void {
+                    $inner->whereHas('homeTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
+                        ->orWhereHas('awayTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
+                        ->orWhereHas('league', fn ($league) => $league->where('name', 'like', "%{$search}%"));
+                });
+            }
+
+            if (! empty($filters['league'])) {
+                $query->where('league_id', $filters['league']);
+            }
+
+            $this->applyDateFilter($query, $filters['date'] ?? null, $filters['custom_date'] ?? null);
+
+            if (! empty($filters['market'])) {
+                $marketCode = $filters['market'];
+                $query->whereHas('predictions', function ($prediction) use ($marketCode): void {
+                    $prediction->where('is_recommended', true)
+                        ->whereHas('market', fn ($market) => $market->where('code', $marketCode));
+                });
+
+                // Every fixture carries every market, so filtering alone left the
+                // board looking identical. Rank by the chosen market's probability
+                // so the strongest calls for that market surface first.
+                $query->orderByDesc(
+                    Prediction::query()
+                        ->select('probability')
+                        ->whereColumn('predictions.fixture_id', 'fixtures.id')
+                        ->where('is_recommended', true)
+                        ->whereIn(
+                            'prediction_market_id',
+                            PredictionMarket::query()->select('id')->where('code', $marketCode),
+                        )
+                        ->limit(1),
+                );
+            }
+
+            if (! empty($filters['confidence'])) {
+                $confidence = $filters['confidence'];
+                $query->whereHas('predictions', function ($prediction) use ($confidence): void {
+                    $prediction->where('is_recommended', true)->where('confidence', $confidence);
+                });
+            }
+
+            $this->applyFollowedPriority($query, $request);
+
+            return $query;
+        };
+
+        $query = $buildQuery(false);
+        $sampleFallback = false;
+
+        if (! (clone $query)->exists()) {
+            $demoQuery = $buildQuery(true);
+
+            if ((clone $demoQuery)->exists()) {
+                $query = $demoQuery;
+                $sampleFallback = true;
+            }
         }
-
-        if (! empty($filters['league'])) {
-            $query->where('league_id', $filters['league']);
-        }
-
-        $this->applyDateFilter($query, $filters['date'] ?? null, $filters['custom_date'] ?? null);
-
-        if (! empty($filters['market'])) {
-            $marketCode = $filters['market'];
-            $query->whereHas('predictions', function ($prediction) use ($marketCode): void {
-                $prediction->where('is_recommended', true)
-                    ->whereHas('market', fn ($market) => $market->where('code', $marketCode));
-            });
-
-            // Every fixture carries every market, so filtering alone left the
-            // board looking identical. Rank by the chosen market's probability
-            // so the strongest calls for that market surface first.
-            $query->orderByDesc(
-                Prediction::query()
-                    ->select('probability')
-                    ->whereColumn('predictions.fixture_id', 'fixtures.id')
-                    ->where('is_recommended', true)
-                    ->whereIn(
-                        'prediction_market_id',
-                        PredictionMarket::query()->select('id')->where('code', $marketCode),
-                    )
-                    ->limit(1),
-            );
-        }
-
-        if (! empty($filters['confidence'])) {
-            $confidence = $filters['confidence'];
-            $query->whereHas('predictions', function ($prediction) use ($confidence): void {
-                $prediction->where('is_recommended', true)->where('confidence', $confidence);
-            });
-        }
-
-        $this->applyFollowedPriority($query, $request);
 
         $fixtures = $query->orderBy('kickoff_at')->paginate(20)->withQueryString();
 
@@ -135,9 +158,17 @@ class PredictionController extends Controller
             'fixtures' => $fixtures,
             'robots' => $fixtures->isEmpty() ? 'noindex, follow' : 'index, follow',
             'qualityByFixture' => $qualityService->forFixtures($fixtures->getCollection()),
-            'leagues' => League::filterOptions(fn (Builder $query) => $query->openForPredictions()->real()),
+            'leagues' => League::filterOptions(
+                fn (Builder $query) => $query
+                    ->openForPredictions()
+                    ->forSport($activeSport)
+                    ->when($sampleFallback, fn (Builder $query) => $query->demo(), fn (Builder $query) => $query->real()),
+                $activeSport,
+            ),
             'markets' => $markets,
             'filters' => $filters,
+            'sampleFallback' => $sampleFallback,
+            'activeSport' => $activeSport,
             'marketFilter' => $marketFilter,
             'marketFilterName' => $selectedMarket?->name,
             'keystone' => $keystone->board($user),
@@ -159,16 +190,22 @@ class PredictionController extends Controller
             'league' => ['nullable', 'integer'],
         ]);
 
-        $query = Fixture::query()
+        $feedBase = fn (): Builder => Fixture::query()
             ->liveNow()
-            ->real()
-            ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData())
-            ->with([
+            ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData());
+        $realSports = SportFeed::realSports($feedBase());
+        $demoSports = array_values(array_diff(SportCatalog::keys(), $realSports));
+
+        $query = SportFeed::constrain(
+            $feedBase()->with([
                 'league',
                 'homeTeam',
                 'awayTeam',
                 'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
-            ]);
+            ]),
+            $realSports,
+            $demoSports,
+        );
 
         if (! empty($filters['q'])) {
             $search = $filters['q'];
@@ -204,10 +241,13 @@ class PredictionController extends Controller
         return view('live.index', [
             'fixtures' => $fixtures,
             'summary' => $summary,
-            'leagues' => League::filterOptions(fn (Builder $query) => $query
-                ->liveNow()
-                ->real()
-                ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData())),
+            'leagues' => League::filterOptions(fn (Builder $query) => SportFeed::constrain(
+                $query
+                    ->liveNow()
+                    ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData()),
+                $realSports,
+                $demoSports,
+            )),
             'filters' => $filters,
         ]);
     }

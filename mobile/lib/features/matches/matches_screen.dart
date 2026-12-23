@@ -10,6 +10,7 @@ import '../../core/widgets/prediction_filters.dart';
 import '../../core/widgets/fixture_tile.dart';
 import '../../core/widgets/membership_banner.dart';
 import '../../core/widgets/screen_header.dart';
+import '../../core/widgets/sport_tabs.dart';
 import '../../core/widgets/section_header.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
@@ -37,6 +38,7 @@ class MatchesScreen extends StatefulWidget {
 class _MatchesScreenState extends State<MatchesScreen> {
   final TextEditingController _search = TextEditingController();
   _DateFilter _dateFilter = _DateFilter.all;
+  String _sport = 'football';
   PredictionFilters _filters = const PredictionFilters(
     sort: PredictionSort.kickoff,
   );
@@ -56,6 +58,10 @@ class _MatchesScreenState extends State<MatchesScreen> {
 
     final filtered = source.where((view) {
       final fixture = view.fixture;
+
+      if (fixture.sport != _sport) {
+        return false;
+      }
 
       // Matches without reliable model data are not published on the board.
       if (view.topPick == null) {
@@ -107,10 +113,12 @@ class _MatchesScreenState extends State<MatchesScreen> {
   Map<String, String> _availableLeagues(List<FixtureView> source) {
     final leagues = <String, String>{};
     for (final league in AppScope.read(context).leagues) {
-      leagues[league.key] = _leagueLabel(league);
+      if (league.sport == _sport) {
+        leagues[league.key] = _leagueLabel(league);
+      }
     }
     for (final view in source) {
-      if (!view.fixture.isOpenForPredictions) {
+      if (view.fixture.sport != _sport || !view.fixture.isOpenForPredictions) {
         continue;
       }
       final league = view.fixture.league;
@@ -129,7 +137,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
         market.code: market.name,
     };
     for (final view in source) {
-      if (!view.fixture.isOpenForPredictions) {
+      if (view.fixture.sport != _sport || !view.fixture.isOpenForPredictions) {
         continue;
       }
       for (final pick in view.predictions) {
@@ -207,18 +215,21 @@ class _MatchesScreenState extends State<MatchesScreen> {
   }
 
   Future<void> _pickLeague(List<FixtureView> all) async {
-    final leagues = _availableLeagues(all);
+    final scoped = all.where((view) => view.fixture.sport == _sport).toList();
+    final leagues = _availableLeagues(scoped);
     final entries = <_OptionEntry>[
       _OptionEntry(
         value: '',
         label: 'All leagues',
-        count: all.where(_filters.copyWith(league: null).matches).length,
+        count: scoped.where(_filters.copyWith(league: null).matches).length,
       ),
       for (final entry in leagues.entries)
         _OptionEntry(
           value: entry.key,
           label: entry.value,
-          count: all.where(_filters.copyWith(league: entry.key).matches).length,
+          count: scoped
+              .where(_filters.copyWith(league: entry.key).matches)
+              .length,
         ),
     ];
 
@@ -238,18 +249,19 @@ class _MatchesScreenState extends State<MatchesScreen> {
   }
 
   Future<void> _pickMarket(List<FixtureView> all) async {
-    final markets = _availableMarkets(all);
+    final scoped = all.where((view) => view.fixture.sport == _sport).toList();
+    final markets = _availableMarkets(scoped);
     final entries = <_OptionEntry>[
       _OptionEntry(
         value: '',
         label: 'All markets',
-        count: all.where(_filters.copyWith(marketCode: null).matches).length,
+        count: scoped.where(_filters.copyWith(marketCode: null).matches).length,
       ),
       for (final entry in markets.entries)
         _OptionEntry(
           value: entry.key,
           label: entry.value,
-          count: all
+          count: scoped
               .where(_filters.copyWith(marketCode: entry.key).matches)
               .length,
         ),
@@ -271,11 +283,12 @@ class _MatchesScreenState extends State<MatchesScreen> {
   }
 
   Future<void> _pickConfidence(List<FixtureView> all) async {
+    final scoped = all.where((view) => view.fixture.sport == _sport).toList();
     final entries = <_OptionEntry>[
       _OptionEntry(
         value: '',
         label: 'Any confidence',
-        count: all.where(_filters.copyWith(confidence: null).matches).length,
+        count: scoped.where(_filters.copyWith(confidence: null).matches).length,
       ),
       for (final confidence in Confidence.values)
         _OptionEntry(
@@ -285,7 +298,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
             Confidence.medium => 'Medium confidence',
             Confidence.low => 'Low confidence',
           },
-          count: all
+          count: scoped
               .where(_filters.copyWith(confidence: confidence).matches)
               .length,
         ),
@@ -311,13 +324,14 @@ class _MatchesScreenState extends State<MatchesScreen> {
   }
 
   Future<void> _pickMinProbability(List<FixtureView> all) async {
+    final scoped = all.where((view) => view.fixture.sport == _sport).toList();
     const floors = <int>[0, 75, 85, 90];
     final entries = <_OptionEntry>[
       for (final floor in floors)
         _OptionEntry(
           value: '$floor',
           label: floor == 0 ? 'Any probability' : '$floor%+',
-          count: all
+          count: scoped
               .where(_filters.copyWith(minProbability: floor).matches)
               .length,
         ),
@@ -450,6 +464,10 @@ class _MatchesScreenState extends State<MatchesScreen> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final colors = context.colors;
+    if (state.sports.isNotEmpty &&
+        !state.sports.any((sport) => sport.key == _sport)) {
+      _sport = state.sports.first.key;
+    }
     final filtered = _filtered(state.fixtures);
     final leagueLabel = _filters.league == null
         ? 'All leagues'
@@ -508,6 +526,17 @@ class _MatchesScreenState extends State<MatchesScreen> {
                         ),
                 ),
               ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: BetlySportTabs(
+              sports: state.sports,
+              active: _sport,
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+              onSelect: (sport) => setState(() {
+                _sport = sport;
+                _filters = _filters.copyWith(league: null);
+              }),
             ),
           ),
           SliverToBoxAdapter(

@@ -99,4 +99,42 @@ return [
     */
     'support_email' => env('SUPPORT_EMAIL', 'support@betly.ng'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Sports catalogue
+    |--------------------------------------------------------------------------
+    |
+    | A sport appears in the public sport tabs only while it is enabled here.
+    | Football is the only sport wired to a live provider/model today; the
+    | other enabled sports use the bundled demo dataset for previewing the
+    | multi-sport UI until their real feeds and models are connected.
+    |
+    */
+    'sports' => [
+        'football' => [
+            'label' => 'Football',
+            'enabled' => true,
+        ],
+        'basketball' => [
+            'label' => 'Basketball',
+            'enabled' => true,
+        ],
+        'tennis' => [
+            'label' => 'Tennis',
+            'enabled' => true,
+        ],
+        'rugby' => [
+            'label' => 'Rugby',
+            'enabled' => true,
+        ],
+        'ice_hockey' => [
+            'label' => 'Ice Hockey',
+            'enabled' => true,
+        ],
+        'cricket' => [
+            'label' => 'Cricket',
+            'enabled' => true,
+        ],
+    ],
+
 ];

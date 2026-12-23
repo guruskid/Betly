@@ -131,6 +131,7 @@ class ReconciliationService
         $history->fill([
             'fixture_id' => $fixture->id,
             'league_id' => $fixture->league_id,
+            'sport' => $fixture->sport ?: ($fixture->league->sport ?? 'football'),
             'fixture_label' => $fixture->fixtureLabel(),
             'league_name' => $fixture->league->name,
             'market_name' => $prediction->market->name,

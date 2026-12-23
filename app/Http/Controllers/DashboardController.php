@@ -10,6 +10,9 @@ use App\Models\SavedPrediction;
 use App\Services\Billing\PlanAccessService;
 use App\Services\NotificationAccessService;
 use App\Services\Prediction\PredictionAnalyticsService;
+use App\Support\SportCatalog;
+use App\Support\SportFeed;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Session;
 use Illuminate\View\View;
@@ -62,19 +65,29 @@ class DashboardController extends Controller
         // The dashboard "add" buttons only work for fixtures that are still
         // open. The upcoming scope also contains live matches, which would
         // render an add button that always fails with "no longer open".
-        $recommendationsQuery = Fixture::query()
+        //
+        // Pull a small batch for each enabled sport and interleave them so the
+        // four-card panel still shows one pick from every configured sport.
+        $feedBase = fn (): Builder => Fixture::query()
             ->where('status', FixtureStatus::Scheduled->value)
             ->where('kickoff_at', '>', Fixture::predictionCutoff())
-            ->real()
+            ->whereHas('predictions', fn (Builder $prediction) => $prediction
+                ->where('is_recommended', true)
+                ->where('confidence', 'high')
+                ->reliableData())
             ->with([
                 'league',
                 'homeTeam',
                 'awayTeam',
+                'predictions.market',
                 'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
-            ])
-            ->whereHas('predictions', fn ($prediction) => $prediction->where('is_recommended', true)->where('confidence', 'high'));
+            ]);
 
-        if ($followedTeamIds->isNotEmpty() || $followedLeagueIds->isNotEmpty()) {
+        $prioritiseFollowed = function (Builder $query) use ($followedTeamIds, $followedLeagueIds): void {
+            if ($followedTeamIds->isEmpty() && $followedLeagueIds->isEmpty()) {
+                return;
+            }
+
             $conditions = [];
             $bindings = [];
 
@@ -90,16 +103,32 @@ class DashboardController extends Controller
                 $bindings = [...$bindings, ...$followedLeagueIds->all()];
             }
 
-            $recommendationsQuery->orderByRaw('CASE WHEN '.implode(' OR ', $conditions).' THEN 0 ELSE 1 END', $bindings);
+            $query->orderByRaw('CASE WHEN '.implode(' OR ', $conditions).' THEN 0 ELSE 1 END', $bindings);
+        };
+
+        $sportBatches = [];
+
+        foreach (SportCatalog::keys() as $sport) {
+            $query = SportFeed::forSport($feedBase(), $sport);
+            $prioritiseFollowed($query);
+            $sportBatches[$sport] = $query->orderBy('kickoff_at')->limit(6)->get();
         }
 
-        $recommendations = $recommendationsQuery
-            ->orderBy('kickoff_at')
-            ->limit(40)
-            ->get()
+        $fixtures = collect();
+        $rounds = collect($sportBatches)->map->count()->max() ?? 0;
+
+        for ($round = 0; $round < $rounds; $round++) {
+            foreach ($sportBatches as $batch) {
+                if (isset($batch[$round])) {
+                    $fixtures->push($batch[$round]);
+                }
+            }
+        }
+
+        $recommendations = $fixtures
             ->map(fn (Fixture $fixture) => $access->bestAccessiblePrediction($fixture, $user))
             ->filter(fn ($prediction) => $prediction !== null && $prediction->confidence === PredictionConfidence::High)
-            ->take(4)
+            ->take(max(4, count(SportCatalog::keys())))
             ->values();
 
         return view('dashboard.index', [

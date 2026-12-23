@@ -14,6 +14,7 @@ use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\KeystoneService;
 use App\Services\Prediction\PredictionAnalysisService;
 use App\Services\Prediction\PredictionAnalyticsService;
+use App\Support\SportCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -37,8 +38,11 @@ class HomeController extends Controller
             'date' => ['nullable', 'in:all,today,tomorrow,weekend'],
             'confidence' => ['nullable', 'in:high,medium,low'],
             'fixture' => ['nullable', 'integer'],
+            'sport' => ['nullable', 'string', 'max:30'],
         ]);
 
+        $activeSport = SportCatalog::resolve($filters['sport'] ?? null);
+        $filters['sport'] = $activeSport;
         $dataMode = SystemSetting::get('football.data_mode', config('football.active_key') ? 'live' : 'demo');
 
         // The desk is a today-first view. When the request does not choose a
@@ -48,6 +52,7 @@ class HomeController extends Controller
         if (($filters['date'] ?? null) === null) {
             $hasPublishableToday = Fixture::query()
                 ->openForPredictions()
+                ->forSport($activeSport)
                 ->when($dataMode === 'demo', fn (Builder $query) => $query->demo(), fn (Builder $query) => $query->real())
                 ->whereDate('kickoff_at', Carbon::today())
                 ->when($dataMode !== 'demo', fn (Builder $query) => $query->whereHas(
@@ -59,9 +64,10 @@ class HomeController extends Controller
             $filters['date'] = $hasPublishableToday ? 'today' : 'all';
         }
 
-        $buildQuery = function (bool $demo) use ($filters) {
+        $buildQuery = function (bool $demo) use ($filters, $activeSport) {
             $query = Fixture::query()
                 ->openForPredictions()
+                ->forSport($activeSport)
                 ->when($demo, fn ($query) => $query->demo(), fn ($query) => $query->real())
                 ->when(! $demo, fn ($query) => $query->whereHas(
                     'predictions',
@@ -202,6 +208,7 @@ class HomeController extends Controller
 
         if ($selected === null && $requestedId > 0) {
             $selected = Fixture::query()
+                ->forSport($activeSport)
                 ->with([
                     'league',
                     'homeTeam',
@@ -238,11 +245,15 @@ class HomeController extends Controller
             'selectedMarkets' => $this->selectedMarkets($selected, $user, $access),
             'selectedPrediction' => $selected ? $access->bestAccessiblePrediction($selected, $user) : null,
             'slipSelections' => $slipSelections,
-            'leagues' => League::filterOptions(fn (Builder $query) => $query->openForPredictions()->when(
-                $useDemo,
-                fn (Builder $inner) => $inner->demo(),
-                fn (Builder $inner) => $inner->real(),
-            )),
+            'leagues' => League::filterOptions(fn (Builder $query) => $query
+                ->openForPredictions()
+                ->forSport($activeSport)
+                ->when(
+                    $useDemo,
+                    fn (Builder $inner) => $inner->demo(),
+                    fn (Builder $inner) => $inner->real(),
+                ), $activeSport),
+            'activeSport' => $activeSport,
             'bookmakers' => BookmakerIntegration::where('is_enabled', true)->orderBy('name')->get(),
             'markets' => $markets,
             'stats' => $analytics->platformStats(),

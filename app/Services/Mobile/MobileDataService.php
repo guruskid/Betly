@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Football\TeamNameMatcher;
 use App\Services\Prediction\PredictionAnalysisService;
+use App\Support\SportCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -33,34 +34,45 @@ class MobileDataService
      */
     public function fixtures(?User $user, ?int $limit = null): array
     {
-        $limit = $limit ?? (int) config('mobile.fixture_limit', 50);
+        $limit = max(1, min($limit ?? (int) config('mobile.fixture_limit', 50), 100));
+        $fixtures = collect();
 
-        return Fixture::query()
-            ->real()
-            ->whereHas('predictions', fn ($query) => $query->recommended()->reliableData())
-            ->withExists(['analysis as has_analysis' => fn ($analysis) => $analysis
-                ->where('status', PredictionAnalysis::STATUS_COMPLETED)
-                ->whereNotNull('payload')])
-            ->with([
-                'league',
-                'homeTeam',
-                'awayTeam',
-                'homeTeam.form' => fn ($query) => $query->latest('played_at'),
-                'awayTeam.form' => fn ($query) => $query->latest('played_at'),
-                'predictions.market',
-                'predictions.result',
-                // `bestPrediction()` reads this relation; without it every
-                // fixture in the feed fired its own predictions query.
-                'recommendedPredictions.market',
-            ])
+        foreach (SportCatalog::keys() as $sport) {
             // The prediction feed only carries matches that have not kicked
             // off. Started or stale scheduled rows used to fill the limit and
             // leave the app with nothing it could add to a slip. Live matches
             // are delivered separately by liveFixtures().
-            ->openForPredictions()
-            ->orderBy('kickoff_at')
-            ->limit(max(1, min($limit, 100)))
-            ->get()
+            $rows = $this->feedQuery($sport)
+                ->with([
+                    'homeTeam.form' => fn ($query) => $query->latest('played_at'),
+                    'awayTeam.form' => fn ($query) => $query->latest('played_at'),
+                ])
+                ->openForPredictions()
+                ->real()
+                ->orderBy('kickoff_at')
+                ->limit($limit)
+                ->get();
+
+            if ($rows->isEmpty()) {
+                $rows = $this->feedQuery($sport)
+                    ->with([
+                        'homeTeam.form' => fn ($query) => $query->latest('played_at'),
+                        'awayTeam.form' => fn ($query) => $query->latest('played_at'),
+                    ])
+                    ->openForPredictions()
+                    ->demo()
+                    ->orderBy('kickoff_at')
+                    ->limit($limit)
+                    ->get();
+            }
+
+            $fixtures = $fixtures->merge($rows);
+        }
+
+        return $fixtures
+            ->sortBy('kickoff_at')
+            ->take($limit)
+            ->values()
             ->map(fn (Fixture $fixture): array => $this->fixture($fixture, $user))
             ->all();
     }
@@ -72,11 +84,41 @@ class MobileDataService
      */
     public function liveFixtures(?User $user, ?int $limit = null): array
     {
-        $limit = $limit ?? (int) config('mobile.live_fixture_limit', 120);
+        $limit = max(1, min($limit ?? (int) config('mobile.live_fixture_limit', 120), 200));
+        $fixtures = collect();
 
+        foreach (SportCatalog::keys() as $sport) {
+            $rows = $this->feedQuery($sport)
+                ->liveNow()
+                ->real()
+                ->orderBy('kickoff_at')
+                ->limit($limit)
+                ->get();
+
+            if ($rows->isEmpty()) {
+                $rows = $this->feedQuery($sport)
+                    ->liveNow()
+                    ->demo()
+                    ->orderBy('kickoff_at')
+                    ->limit($limit)
+                    ->get();
+            }
+
+            $fixtures = $fixtures->merge($rows);
+        }
+
+        return $fixtures
+            ->sortBy('kickoff_at')
+            ->take($limit)
+            ->values()
+            ->map(fn (Fixture $fixture): array => $this->fixture($fixture, $user))
+            ->all();
+    }
+
+    private function feedQuery(string $sport): Builder
+    {
         return Fixture::query()
-            ->liveNow()
-            ->real()
+            ->where('sport', $sport)
             ->whereHas('predictions', fn ($query) => $query->recommended()->reliableData())
             ->withExists(['analysis as has_analysis' => fn ($analysis) => $analysis
                 ->where('status', PredictionAnalysis::STATUS_COMPLETED)
@@ -87,13 +129,10 @@ class MobileDataService
                 'awayTeam',
                 'predictions.market',
                 'predictions.result',
+                // `bestPrediction()` reads this relation; without it every
+                // fixture in the feed fired its own predictions query.
                 'recommendedPredictions.market',
-            ])
-            ->orderBy('kickoff_at')
-            ->limit(max(1, min($limit, 200)))
-            ->get()
-            ->map(fn (Fixture $fixture): array => $this->fixture($fixture, $user))
-            ->all();
+            ]);
     }
 
     /**
@@ -106,10 +145,11 @@ class MobileDataService
     {
         return League::query()
             ->active()
+            ->whereIn('sport', SportCatalog::keys())
             ->withCount(['fixtures as matches_count' => function (Builder $query): void {
-                $query->openForPredictions()->real();
+                $query->openForPredictions();
             }])
-            ->get(['id', 'name', 'short_name', 'country', 'logo_url', 'priority'])
+            ->get(['id', 'name', 'short_name', 'country', 'sport', 'logo_url', 'priority'])
             ->unique(fn (League $league): string => mb_strtolower(trim($league->name)).'|'.mb_strtolower(trim((string) $league->country)))
             ->values()
             ->map(fn (League $league): array => [
@@ -117,6 +157,7 @@ class MobileDataService
                 'name' => $league->name,
                 'short_name' => $league->short_name,
                 'country' => $league->country,
+                'sport' => $league->sport ?: 'football',
                 'logo_url' => $this->assetUrl($league->logo_url),
                 'matches_count' => (int) $league->matches_count,
             ])
@@ -184,11 +225,13 @@ class MobileDataService
 
         return [
             'id' => $fixture->id,
+            'sport' => $fixture->sport ?: ($fixture->league->sport ?? 'football'),
             'league' => [
                 'id' => $fixture->league->id,
                 'name' => $fixture->league->name,
                 'short_name' => $fixture->league->short_name,
                 'country' => $fixture->league->country,
+                'sport' => $fixture->league->sport ?: 'football',
                 'logo_url' => $this->assetUrl($fixture->league->logo_url),
             ],
             'home_team' => [
@@ -403,6 +446,7 @@ class MobileDataService
 
         $query = PredictionHistory::query()
             ->with('prediction.market')
+            ->whereIn('sport', SportCatalog::keys())
             ->where('is_backtest', false)
             ->where('is_primary', true)
             ->whereIn('status', ['won', 'lost', 'void'])
@@ -440,6 +484,7 @@ class MobileDataService
         return [
             'id' => $history->id,
             'fixture_id' => $history->fixture_id,
+            'sport' => $history->sport ?: 'football',
             'fixture_label' => $history->fixture_label,
             'league_name' => $history->league_name,
             'market_name' => $history->market_name,

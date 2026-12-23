@@ -22,8 +22,12 @@
 @endphp
 
 <article {{ $attributes->merge(['class' => 'surface surface-hover flex h-full flex-col']) }}>
-    <header class="flex items-center justify-between gap-3 border-b border-[#e8ece7] bg-[#fafcf9] px-4 py-2.5">
-        <div class="flex min-w-0 items-center gap-2">
+    <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[#e8ece7] bg-[#fafcf9] px-4 py-2.5">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <x-sport-badge :sport="$fixture->sport" />
+            @if ($fixture->is_demo)
+                <span class="inline-flex items-center rounded-full border border-[#e8dcc1] bg-[#fbf6e8] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.08em] text-[#8a6b2a]" data-demo-badge>Demo</span>
+            @endif
             @if ($fixture->league->logo_url)
                 <img src="{{ $fixture->league->logo_url }}" alt="" class="h-4 w-4 shrink-0 rounded-[2px] object-contain opacity-80" loading="lazy">
             @endif

@@ -12,6 +12,8 @@ use App\Services\Billing\PlanAccessService;
 use App\Services\Bookmakers\BettingSlipService;
 use App\Services\Bookmakers\BookmakerManager;
 use App\Services\Bookmakers\MarketAvailability;
+use App\Support\SportCatalog;
+use App\Support\SportFeed;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -51,26 +53,35 @@ class BuilderController extends Controller
         // scope also keeps live and recently started matches so the prediction
         // desk stays populated, but those predictions are locked and every add
         // button on the builder produced "That prediction is no longer open."
-        $fixtures = Fixture::query()
+        //
+        // Pull a small batch for each enabled sport and interleave them, so a
+        // busy football card cannot crowd out the demo sports before the
+        // available-list limit is applied.
+        $feedBase = fn (): Builder => Fixture::query()
             ->where('status', FixtureStatus::Scheduled->value)
             ->where('kickoff_at', '>', Fixture::predictionCutoff())
-            ->real()
-            ->with([
-                'league',
-                'homeTeam',
-                'awayTeam',
-                'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
-            ])
-            ->when($filters['league'] ?? null, fn ($query, $league) => $query->where('league_id', $league))
-            ->when($filters['market'] ?? null, function ($query, $market): void {
-                $query->whereHas('predictions', fn ($prediction) => $prediction->where('is_recommended', true)->whereHas('market', fn ($marketQuery) => $marketQuery->where('code', $market)));
-            })
-            ->when($filters['confidence'] ?? null, function ($query, $confidence): void {
-                $query->whereHas('predictions', fn ($prediction) => $prediction->where('is_recommended', true)->where('confidence', $confidence));
-            })
-            ->orderBy('kickoff_at')
-            ->limit(80)
-            ->get();
+            ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData());
+        $realSports = SportFeed::realSports($feedBase());
+        $demoSports = array_values(array_diff(SportCatalog::keys(), $realSports));
+        $sportBatches = [];
+
+        foreach (SportCatalog::keys() as $sport) {
+            $sportBatches[$sport] = $this->recommendedQuery($sport, $filters)
+                ->orderBy('kickoff_at')
+                ->limit(8)
+                ->get();
+        }
+
+        $fixtures = collect();
+        $rounds = collect($sportBatches)->map->count()->max() ?? 0;
+
+        for ($round = 0; $round < $rounds; $round++) {
+            foreach ($sportBatches as $batch) {
+                if (isset($batch[$round])) {
+                    $fixtures->push($batch[$round]);
+                }
+            }
+        }
 
         $available = $fixtures
             ->map(function (Fixture $fixture) use ($filters, $user): ?Prediction {
@@ -144,7 +155,14 @@ class BuilderController extends Controller
             'bookmakerSupport' => $bookmakerSupport,
             'available' => $available,
             'bookmakers' => BookmakerIntegration::where('is_enabled', true)->get(),
-            'leagues' => League::filterOptions(fn (Builder $query) => $query->openForPredictions()->real()),
+            'leagues' => League::filterOptions(fn (Builder $query) => SportFeed::constrain(
+                $query
+                    ->where('status', FixtureStatus::Scheduled->value)
+                    ->where('kickoff_at', '>', Fixture::predictionCutoff())
+                    ->whereHas('predictions', fn ($prediction) => $prediction->recommended()->reliableData()),
+                $realSports,
+                $demoSports,
+            )),
             'markets' => PredictionMarket::active()
                 ->when(! $this->access->hasPremium($user), fn ($query) => $query->whereIn('code', config('plans.free_markets', [])))
                 ->get(),
@@ -273,6 +291,37 @@ class BuilderController extends Controller
 
         return redirect()->route('slips.show', $slip->share_token)
             ->with('success', 'Betting slip created. Review your selections and generate a bookmaker code.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function recommendedQuery(string $sport, array $filters): Builder
+    {
+        $base = fn (): Builder => Fixture::query()
+            ->where('status', FixtureStatus::Scheduled->value)
+            ->where('kickoff_at', '>', Fixture::predictionCutoff())
+            ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData())
+            ->with([
+                'league',
+                'homeTeam',
+                'awayTeam',
+                'predictions.market',
+                'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
+            ]);
+
+        return SportFeed::forSport($base(), $sport)
+            ->when($filters['league'] ?? null, fn (Builder $query, $league) => $query->where('league_id', $league))
+            ->when($filters['market'] ?? null, function (Builder $query, string $market): void {
+                $query->whereHas('predictions', fn (Builder $prediction) => $prediction
+                    ->recommended()
+                    ->whereHas('market', fn (Builder $marketQuery) => $marketQuery->where('code', $market)));
+            })
+            ->when($filters['confidence'] ?? null, function (Builder $query, string $confidence): void {
+                $query->whereHas('predictions', fn (Builder $prediction) => $prediction
+                    ->recommended()
+                    ->where('confidence', $confidence));
+            });
     }
 
     /**

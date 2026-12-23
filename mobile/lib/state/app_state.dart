@@ -22,6 +22,7 @@ class AppState extends ChangeNotifier {
            repository == null || repository.runtimeType == DemoAppRepository {
     _fixtures = List<FixtureView>.of(SampleData.fixtureViews);
     _leagues = List<League>.of(SampleData.leagues);
+    _sports = List<SportOption>.of(SampleData.sports);
     _markets = List<MarketOption>.of(SampleData.markets);
     _history = List<HistoryRecord>.of(SampleData.history);
     _notifications = List<AppNotification>.of(SampleData.notifications);
@@ -58,6 +59,7 @@ class AppState extends ChangeNotifier {
   bool _rememberSignIn = true;
   List<FixtureView> _fixtures = const <FixtureView>[];
   List<League> _leagues = const <League>[];
+  List<SportOption> _sports = const <SportOption>[];
   List<MarketOption> _markets = const <MarketOption>[];
   List<HistoryRecord> _history = const <HistoryRecord>[];
   List<AppNotification> _notifications = const <AppNotification>[];
@@ -117,6 +119,8 @@ class AppState extends ChangeNotifier {
   bool get hasAuthenticatedToken => _token != null;
   List<FixtureView> get fixtures => List<FixtureView>.unmodifiable(_fixtures);
   List<League> get leagues => List<League>.unmodifiable(_leagues);
+  List<SportOption> get sports => List<SportOption>.unmodifiable(_sports);
+  String get defaultSport => _sports.isEmpty ? 'football' : _sports.first.key;
   List<MarketOption> get markets => List<MarketOption>.unmodifiable(_markets);
 
   /// Matches currently in play, used by the header live indicator and the
@@ -404,6 +408,9 @@ class AppState extends ChangeNotifier {
     }
     if (replace || data.leagues.isNotEmpty) {
       _leagues = List<League>.of(data.leagues);
+    }
+    if (replace || data.sports.isNotEmpty) {
+      _sports = List<SportOption>.of(data.sports);
     }
     if (replace || data.markets.isNotEmpty) {
       _markets = List<MarketOption>.of(data.markets);

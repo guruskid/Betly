@@ -118,7 +118,7 @@ class LiveMatchesTest extends TestCase
             ->assertSee('Pre-match pick')
             ->assertSee('Home Win')
             ->assertSee('61.2')
-            ->assertSee('grouped by league')
+            ->assertSee('across all sports')->assertDontSee('grouped by league')
             ->assertDontSee('Not Started FC')
             ->assertDontSee('Finished Athletic');
 

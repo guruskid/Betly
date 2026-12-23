@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\League;
 use App\Services\AuditService;
+use App\Support\SportCatalog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -21,7 +22,10 @@ class LeagueController extends Controller
 
     public function create(): View
     {
-        return view('admin.leagues.form', ['league' => new League]);
+        return view('admin.leagues.form', [
+            'league' => new League,
+            'sports' => SportCatalog::enabled(),
+        ]);
     }
 
     public function store(Request $request, AuditService $audit): RedirectResponse
@@ -34,7 +38,10 @@ class LeagueController extends Controller
 
     public function edit(League $league): View
     {
-        return view('admin.leagues.form', ['league' => $league]);
+        return view('admin.leagues.form', [
+            'league' => $league,
+            'sports' => SportCatalog::enabled(),
+        ]);
     }
 
     public function update(Request $request, League $league, AuditService $audit): RedirectResponse
@@ -68,6 +75,7 @@ class LeagueController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'short_name' => ['nullable', 'string', 'max:80'],
             'country' => ['nullable', 'string', 'max:100'],
+            'sport' => ['nullable', 'string', 'max:30', Rule::in(SportCatalog::keys())],
             'logo_url' => ['nullable', 'string', 'max:255'],
             'season' => ['nullable', 'integer', 'min:1900', 'max:2200'],
             'priority' => ['required', 'integer', 'min:1', 'max:99'],

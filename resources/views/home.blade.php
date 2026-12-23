@@ -37,7 +37,7 @@
                         <span class="h-3 w-px bg-white/15"></span>
                         <span class="{{ $dataMode === 'demo' ? 'text-[#e4c98f]' : 'text-[#c7e2d0]' }}">{{ $dataMode === 'demo' ? 'Sample data' : 'Live data' }}</span>
                     </div>
-                    <h1 class="mt-1 font-display text-[26px] font-bold tracking-[-0.03em] text-[#f7f5ee]">Football predictions today</h1>
+                    <h1 class="mt-1 font-display text-[26px] font-bold tracking-[-0.03em] text-[#f7f5ee]">{{ \App\Support\SportCatalog::label($activeSport ?? null) }} predictions today</h1>
                     @if ($sampleFallback ?? false)
                         <p class="mt-1 text-[9px] font-semibold text-[#e4c98f]">No live fixtures in this view — showing the labelled sample dataset instead.</p>
                     @endif
@@ -56,10 +56,13 @@
             </div>
         </div>
 
+        <x-sport-tabs :active="$activeSport ?? null" route="home" class="mb-3" />
+
         <div class="prediction-desk-columns grid min-h-0 flex-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)_300px]">
             {{-- Match list --}}
             <aside class="surface flex min-h-0 flex-col">
                 <form method="GET" action="{{ route('home') }}" data-ajax="true" class="space-y-2 border-b border-[#e8ece7] p-3">
+                    <input type="hidden" name="sport" value="{{ $activeSport ?? \App\Support\SportCatalog::default() }}">
                     <div class="relative">
                         <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500"></i>
                         <input type="search" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="Search team or league" class="input h-9 pl-9 pr-9 text-xs" aria-label="Search teams or leagues">
@@ -442,7 +445,7 @@
                         <p class="text-[9px] text-slate-500">{{ $slipSelections->count() }} of {{ $planLimit }} selections</p>
                     </div>
                     @if ($slipSelections->isNotEmpty())
-                        <form method="POST" action="{{ route('builder.clear') }}">
+                        <form method="POST" action="{{ route('builder.clear') }}" data-ajax="true">
                             @csrf
                             <button type="submit" class="text-[9px] font-semibold uppercase tracking-[0.06em] text-slate-500 hover:text-rose-300">Clear</button>
                         </form>
@@ -457,7 +460,7 @@
                                     <p class="truncate text-[11px] font-semibold text-slate-200">{{ $selection->fixture->homeTeam->short_name ?: $selection->fixture->homeTeam->name }} vs {{ $selection->fixture->awayTeam->short_name ?: $selection->fixture->awayTeam->name }}</p>
                                     <p class="mt-0.5 truncate text-[9px] text-slate-500">{{ $selection->market->name }} · {{ $selection->outcome_label }}</p>
                                 </div>
-                                <form method="POST" action="{{ route('builder.remove', $selection) }}">
+                                <form method="POST" action="{{ route('builder.remove', $selection) }}" data-ajax="true">
                                     @csrf
                                     <button type="submit" class="text-slate-500 hover:text-rose-300" title="Remove selection" aria-label="Remove {{ $selection->outcome_label }}"><i data-lucide="x" class="h-3 w-3"></i></button>
                                 </form>

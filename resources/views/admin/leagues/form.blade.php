@@ -33,6 +33,14 @@
                     <input id="country" name="country" value="{{ old('country', $league->country) }}" class="input">
                 </div>
                 <div>
+                    <label class="label" for="sport">Sport</label>
+                    <select id="sport" name="sport" class="select">
+                        @foreach (($sports ?? ['football' => 'Football']) as $key => $label)
+                            <option value="{{ $key }}" @selected(old('sport', $league->sport ?? 'football') === $key)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
                     <label class="label" for="season">Season</label>
                     <input id="season" name="season" type="number" value="{{ old('season', $league->season ?? config('football.season')) }}" class="input">
                 </div>

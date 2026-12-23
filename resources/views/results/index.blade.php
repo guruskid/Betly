@@ -21,7 +21,10 @@
             </a>
         </div>
 
+        <x-sport-tabs :active="$activeSport ?? null" route="results.index" class="mt-3" />
+
         <form method="GET" action="{{ route('results.index') }}" data-ajax="true" class="surface mt-3 flex flex-wrap items-end gap-2 p-3">
+            <input type="hidden" name="sport" value="{{ $activeSport ?? \App\Support\SportCatalog::default() }}">
             <div class="min-w-[180px] flex-1">
                 <label class="label" for="q">Match</label>
                 <input id="q" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="Search fixture" class="input h-9 text-xs">

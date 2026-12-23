@@ -6,6 +6,9 @@ class BootstrapData {
     required this.history,
     required this.stats,
     this.leagues = const <League>[],
+    this.sports = const <SportOption>[
+      SportOption(key: 'football', label: 'Football'),
+    ],
     this.markets = const <MarketOption>[],
     this.notifications = const <AppNotification>[],
     this.announcements = const <AppAnnouncement>[],
@@ -17,6 +20,7 @@ class BootstrapData {
   factory BootstrapData.fromJson(Map<String, dynamic> json) {
     final rawFixtures = _asList(json['fixtures']);
     final rawLeagues = _asList(json['leagues']);
+    final rawSports = _asList(json['sports']);
     final rawMarkets = _asList(json['markets']);
     final rawHistory = _asList(json['history']);
     final rawNotifications = _asList(json['notifications']);
@@ -40,6 +44,12 @@ class BootstrapData {
           .whereType<Object>()
           .map((value) => League.fromJson(_asMap(value)))
           .toList(),
+      sports: rawSports.isEmpty
+          ? const <SportOption>[SportOption(key: 'football', label: 'Football')]
+          : rawSports
+                .whereType<Object>()
+                .map((value) => SportOption.fromJson(_asMap(value)))
+                .toList(),
       markets: rawMarkets
           .whereType<Object>()
           .map((value) => MarketOption.fromJson(_asMap(value)))
@@ -74,6 +84,7 @@ class BootstrapData {
 
   final List<FixtureView> fixtures;
   final List<League> leagues;
+  final List<SportOption> sports;
   final List<MarketOption> markets;
   final List<HistoryRecord> history;
   final ModelStats stats;
@@ -86,6 +97,7 @@ class BootstrapData {
   Map<String, dynamic> toJson() => <String, dynamic>{
     'fixtures': fixtures.map((item) => item.toJson()).toList(),
     'leagues': leagues.map((item) => item.toJson()).toList(),
+    'sports': sports.map((item) => item.toJson()).toList(),
     'markets': markets.map((item) => item.toJson()).toList(),
     'history': history.map((item) => item.toJson()).toList(),
     'stats': stats.toJson(),

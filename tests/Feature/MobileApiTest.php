@@ -136,6 +136,26 @@ class MobileApiTest extends TestCase
             ->assertJsonMissing(['outcome_label' => '2-1']);
     }
 
+    public function test_mobile_bootstrap_exposes_enabled_sports_and_fixture_sport(): void
+    {
+        $this->seed();
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_label' => 'Home Win',
+        ]);
+
+        $this->getJson('/api/v1/mobile/bootstrap')
+            ->assertOk()
+            ->assertJsonPath('data.sports.0.key', 'football')
+            ->assertJsonPath('data.sports.0.label', 'Football')
+            ->assertJsonPath('data.fixtures.0.sport', 'football')
+            ->assertJsonPath('data.fixtures.0.league.sport', 'football');
+    }
+
     public function test_mobile_history_returns_settled_records_only(): void
     {
         $this->seed();

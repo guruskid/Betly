@@ -30,6 +30,9 @@
                     <span>{{ number_format($fixtures->total()) }} matches</span>
                 </div>
                 <h1 class="mt-1 font-display text-[26px] font-bold tracking-[-0.03em] text-[#f7f5ee]">Predictions</h1>
+                @if ($sampleFallback ?? false)
+                    <p class="mt-1 text-[9px] font-semibold text-[#e4c98f]">No live fixtures for this sport yet — showing labelled sample data.</p>
+                @endif
             </div>
             <div class="flex items-center gap-2">
                 <a href="{{ route('live.index') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/30 px-3 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/10">
@@ -41,10 +44,13 @@
             </div>
         </div>
 
+        <x-sport-tabs :active="$activeSport ?? null" route="predictions.index" class="mt-3" />
+
         {{-- Filters --}}
         @include('partials.keystone-board')
 
         <form method="GET" action="{{ route('predictions.index') }}" data-ajax="true" class="surface mt-3 grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-12">
+            <input type="hidden" name="sport" value="{{ $activeSport ?? \App\Support\SportCatalog::default() }}">
             <div class="lg:col-span-4">
                 <label class="label" for="q">Search</label>
                 <div class="relative">

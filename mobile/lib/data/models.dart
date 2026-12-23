@@ -239,12 +239,14 @@ class League {
     required this.name,
     required this.shortName,
     required this.country,
+    this.sport = 'football',
   });
 
   final String id;
   final String name;
   final String shortName;
   final String country;
+  final String sport;
 
   /// Stable identity for filtering; provider short codes are often missing.
   String get key => id.isNotEmpty ? id : '$name|$country';
@@ -259,6 +261,10 @@ class League {
       name: name,
       shortName: shortName.isEmpty ? _leagueAbbreviation(name) : shortName,
       country: _text(json['country'], fallback: 'International'),
+      sport: _text(
+        json['sport'] ?? json['sport_key'],
+        fallback: 'football',
+      ).toLowerCase(),
     );
   }
 
@@ -267,6 +273,7 @@ class League {
     'name': name,
     'short_name': shortName,
     'country': country,
+    'sport': sport,
   };
 }
 
@@ -305,6 +312,30 @@ class MarketOption {
   Map<String, dynamic> toJson() => <String, dynamic>{
     'code': code,
     'name': name,
+  };
+}
+
+@immutable
+class SportOption {
+  const SportOption({required this.key, required this.label});
+
+  final String key;
+  final String label;
+
+  factory SportOption.fromJson(Map<String, dynamic> json) {
+    final key = _text(
+      json['key'] ?? json['sport'],
+      fallback: 'football',
+    ).toLowerCase();
+    return SportOption(
+      key: key,
+      label: _text(json['label'] ?? json['name'], fallback: 'Football'),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'key': key,
+    'label': label,
   };
 }
 
@@ -556,6 +587,8 @@ class Fixture {
     },
   };
 
+  String get sport => league.sport;
+
   bool get hasScore => homeScore != null && awayScore != null;
 
   int? get remainingMinutes =>
@@ -623,8 +656,7 @@ class Fixture {
     return 'Draw';
   }
 
-  String? get halfTimeScoreline =>
-      htHomeScore != null && htAwayScore != null
+  String? get halfTimeScoreline => htHomeScore != null && htAwayScore != null
       ? '$htHomeScore–$htAwayScore'
       : null;
 }
@@ -1079,6 +1111,7 @@ class HistoryRecord {
     required this.status,
     required this.kickoff,
     required this.settledAt,
+    this.sport = 'football',
     this.fixtureId,
     this.actualOutcome,
     this.homeScore,
@@ -1089,6 +1122,7 @@ class HistoryRecord {
 
   final String id;
   final String? fixtureId;
+  final String sport;
   final String fixtureLabel;
   final String leagueName;
   final String marketName;
@@ -1114,15 +1148,15 @@ class HistoryRecord {
     return HistoryRecord(
       id: _text(json['id'], fallback: 'history'),
       fixtureId: _optionalText(json['fixture_id'] ?? fixture['id']),
+      sport: _text(
+        json['sport'] ?? _jsonMap(fixture['league'])['sport'],
+        fallback: 'football',
+      ).toLowerCase(),
       actualOutcome: _optionalText(json['actual_outcome']),
       homeScore: _integer(json['home_score'] ?? score['home']),
       awayScore: _integer(json['away_score'] ?? score['away']),
-      htHomeScore: _integer(
-        json['ht_home_score'] ?? score['halftime_home'],
-      ),
-      htAwayScore: _integer(
-        json['ht_away_score'] ?? score['halftime_away'],
-      ),
+      htHomeScore: _integer(json['ht_home_score'] ?? score['halftime_home']),
+      htAwayScore: _integer(json['ht_away_score'] ?? score['halftime_away']),
       fixtureLabel: _text(
         json['fixture_label'] ?? json['match'],
         fallback: fixture.isEmpty
@@ -1165,6 +1199,7 @@ class HistoryRecord {
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
     'fixture_id': fixtureId,
+    'sport': sport,
     'fixture_label': fixtureLabel,
     'league_name': leagueName,
     'market_name': marketName,
@@ -1211,9 +1246,7 @@ List<Prediction> _normalizePredictions(List<Prediction> predictions) {
     if (pick.isBest && recommended) {
       bestIndex = index;
     }
-    normalized.add(
-      pick.copyWith(recommended: recommended, isBest: false),
-    );
+    normalized.add(pick.copyWith(recommended: recommended, isBest: false));
   }
 
   if (bestIndex == -1) {

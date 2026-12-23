@@ -263,9 +263,11 @@ class SampleData {
       venue: 'Stamford Bridge, London',
       round: 'Matchday 24',
     ),
+    ..._otherSportFixtures(),
   ];
 
-  static final List<Prediction> predictions = <Prediction>    Prediction(
+  static final List<Prediction> predictions = <Prediction>[
+    Prediction(
       id: 'p-101-1',
       fixtureId: 'fx-101',
       marketCode: 'btts',
@@ -858,7 +860,270 @@ class SampleData {
       recommended: true,
       explanation: 'Goal expectancy of 2.74 sits just above the line.',
     ),
+    ..._otherSportPredictions(),
   ];
+
+  static List<Fixture> _otherSportFixtures() {
+    const specs = <Map<String, Object>>[
+      <String, Object>{
+        'sport': 'basketball',
+        'league': 'NBA',
+        'shortName': 'NBA',
+        'country': 'USA',
+        'teams': <String>[
+          'Los Angeles Lakers',
+          'Boston Celtics',
+          'Golden State Warriors',
+          'Milwaukee Bucks',
+          'Denver Nuggets',
+          'Miami Heat',
+          'Phoenix Suns',
+          'New York Knicks',
+        ],
+      },
+      <String, Object>{
+        'sport': 'tennis',
+        'league': 'ATP Tour',
+        'shortName': 'ATP',
+        'country': 'International',
+        'teams': <String>[
+          'Jannik Sinner',
+          'Carlos Alcaraz',
+          'Novak Djokovic',
+          'Daniil Medvedev',
+          'Alexander Zverev',
+          'Holger Rune',
+          'Casper Ruud',
+          'Taylor Fritz',
+        ],
+      },
+      <String, Object>{
+        'sport': 'rugby',
+        'league': 'United Rugby Championship',
+        'shortName': 'URC',
+        'country': 'Europe',
+        'teams': <String>[
+          'Leinster',
+          'Munster',
+          'Glasgow Warriors',
+          'Edinburgh',
+          'Ulster',
+          'Connacht',
+          'Scarlets',
+          'Ospreys',
+        ],
+      },
+      <String, Object>{
+        'sport': 'ice_hockey',
+        'league': 'NHL',
+        'shortName': 'NHL',
+        'country': 'USA',
+        'teams': <String>[
+          'Boston Bruins',
+          'Colorado Avalanche',
+          'Edmonton Oilers',
+          'New York Rangers',
+          'Toronto Maple Leafs',
+          'Vegas Golden Knights',
+          'Tampa Bay Lightning',
+          'Dallas Stars',
+        ],
+      },
+      <String, Object>{
+        'sport': 'cricket',
+        'league': 'IPL',
+        'shortName': 'IPL',
+        'country': 'India',
+        'teams': <String>[
+          'Mumbai Indians',
+          'Chennai Super Kings',
+          'Royal Challengers Bengaluru',
+          'Kolkata Knight Riders',
+          'Rajasthan Royals',
+          'Sunrisers Hyderabad',
+          'Delhi Capitals',
+          'Punjab Kings',
+        ],
+      },
+    ];
+
+    final fixtures = <Fixture>[];
+    for (var index = 0; index < specs.length; index++) {
+      final spec = specs[index];
+      final sport = spec['sport']! as String;
+      final league = League(
+        name: spec['league']! as String,
+        shortName: spec['shortName']! as String,
+        country: spec['country']! as String,
+        sport: sport,
+      );
+      final teams = (spec['teams']! as List<String>)
+          .map(
+            (name) => Team(
+              name: name,
+              shortName: _sportTeamShort(name),
+              form: 'W W L W D',
+            ),
+          )
+          .toList();
+
+      fixtures.add(
+        Fixture(
+          id: 'fx-$sport-1',
+          league: league,
+          homeTeam: teams[0],
+          awayTeam: teams[1],
+          kickoff: _todayAt(18 + (index % 3), 0),
+          status: FixtureStatus.scheduled,
+          venue: '${teams[0].name} Arena',
+          round: 'Demo round 1',
+        ),
+      );
+      fixtures.add(
+        Fixture(
+          id: 'fx-$sport-2',
+          league: league,
+          homeTeam: teams[2],
+          awayTeam: teams[3],
+          kickoff: _tomorrowAt(16 + (index % 4), 30),
+          status: FixtureStatus.scheduled,
+          venue: '${teams[2].name} Arena',
+          round: 'Demo round 2',
+        ),
+      );
+    }
+
+    return fixtures;
+  }
+
+  static List<Prediction> _otherSportPredictions() {
+    final predictions = <Prediction>[];
+    for (final fixture in _otherSportFixtures()) {
+      final homeProbability = fixture.id.endsWith('-1') ? 58.0 : 46.5;
+      final awayProbability = 100 - homeProbability;
+      predictions.add(
+        Prediction(
+          id: 'p-${fixture.id}-home',
+          fixtureId: fixture.id,
+          marketCode: 'match_result',
+          marketName: 'Match Result',
+          category: MarketCategory.result,
+          outcomeLabel: '${fixture.homeTeam.shortName} win',
+          probability: homeProbability,
+          confidence: homeProbability >= 50
+              ? Confidence.high
+              : Confidence.medium,
+          recommended: homeProbability >= awayProbability,
+          explanation:
+              'Sample ${fixture.sport} preview call generated from the demo dataset.',
+          odds: 1.72,
+          valueEdge: 3.4,
+        ),
+      );
+      predictions.add(
+        Prediction(
+          id: 'p-${fixture.id}-away',
+          fixtureId: fixture.id,
+          marketCode: 'match_result',
+          marketName: 'Match Result',
+          category: MarketCategory.result,
+          outcomeLabel: '${fixture.awayTeam.shortName} win',
+          probability: awayProbability,
+          confidence: Confidence.medium,
+          recommended: awayProbability > homeProbability,
+          explanation:
+              'Sample ${fixture.sport} preview call generated from the demo dataset.',
+          odds: 2.1,
+        ),
+      );
+    }
+    return predictions;
+  }
+
+  static List<HistoryRecord> _otherSportHistory() {
+    const rows = <Map<String, Object>>[
+      <String, Object>{
+        'sport': 'basketball',
+        'fixture': 'Los Angeles Lakers vs Boston Celtics',
+        'league': 'NBA',
+        'pick': 'LAL win',
+        'probability': 58.0,
+        'home': 112,
+        'away': 104,
+      },
+      <String, Object>{
+        'sport': 'tennis',
+        'fixture': 'Jannik Sinner vs Carlos Alcaraz',
+        'league': 'ATP Tour',
+        'pick': 'Sinner win',
+        'probability': 56.0,
+        'home': 2,
+        'away': 1,
+      },
+      <String, Object>{
+        'sport': 'rugby',
+        'fixture': 'Leinster vs Munster',
+        'league': 'United Rugby Championship',
+        'pick': 'LEI win',
+        'probability': 61.0,
+        'home': 27,
+        'away': 19,
+      },
+      <String, Object>{
+        'sport': 'ice_hockey',
+        'fixture': 'Boston Bruins vs Colorado Avalanche',
+        'league': 'NHL',
+        'pick': 'BOS win',
+        'probability': 55.0,
+        'home': 4,
+        'away': 2,
+      },
+      <String, Object>{
+        'sport': 'cricket',
+        'fixture': 'Mumbai Indians vs Chennai Super Kings',
+        'league': 'IPL',
+        'pick': 'MI win',
+        'probability': 54.0,
+        'home': 186,
+        'away': 172,
+      },
+    ];
+
+    final history = <HistoryRecord>[];
+    for (var index = 0; index < rows.length; index++) {
+      final row = rows[index];
+      final sport = row['sport']! as String;
+      final kickoff = _todayAt(18, 0).subtract(Duration(days: 2 + index));
+      history.add(
+        HistoryRecord(
+          id: 'h-$sport-1',
+          sport: sport,
+          fixtureLabel: row['fixture']! as String,
+          leagueName: row['league']! as String,
+          marketName: 'Match result',
+          outcomeLabel: row['pick']! as String,
+          probability: row['probability']! as double,
+          confidence: Confidence.high,
+          status: HistoryStatus.won,
+          actualOutcome: row['pick']! as String,
+          homeScore: row['home']! as int,
+          awayScore: row['away']! as int,
+          kickoff: kickoff,
+          settledAt: kickoff.add(const Duration(hours: 2)),
+        ),
+      );
+    }
+    return history;
+  }
+
+  static String _sportTeamShort(String name) {
+    final words = name.split(' ').where((word) => word.isNotEmpty).toList();
+    if (words.isEmpty) {
+      return 'TBD';
+    }
+    final word = words.last;
+    return word.length <= 8 ? word : word.substring(0, 3).toUpperCase();
+  }
 
   static List<League> get leagues {
     final byKey = <String, League>{};
@@ -869,6 +1134,15 @@ class SampleData {
   }
 
   static const List<MarketOption> markets = defaultPredictionMarkets;
+
+  static const List<SportOption> sports = <SportOption>[
+    SportOption(key: 'football', label: 'Football'),
+    SportOption(key: 'basketball', label: 'Basketball'),
+    SportOption(key: 'tennis', label: 'Tennis'),
+    SportOption(key: 'rugby', label: 'Rugby'),
+    SportOption(key: 'ice_hockey', label: 'Ice Hockey'),
+    SportOption(key: 'cricket', label: 'Cricket'),
+  ];
 
   static List<FixtureView> get fixtureViews => fixtures.map((fixture) {
     final fixturePredictions = predictions
@@ -1086,6 +1360,7 @@ class SampleData {
       kickoff: _todayAt(20, 0),
       settledAt: null,
     ),
+    ..._otherSportHistory(),
   ];
 
   static const ModelStats stats = ModelStats(

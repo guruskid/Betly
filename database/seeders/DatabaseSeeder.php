@@ -20,6 +20,7 @@ class DatabaseSeeder extends Seeder
         if (config('football.demo_seed')) {
             $this->call(DemoFootballSeeder::class);
             $this->call(DemoEngagementSeeder::class);
+            $this->call(DemoSportsSeeder::class);
         }
     }
 }

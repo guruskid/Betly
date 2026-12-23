@@ -11,12 +11,19 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'provider_id', 'name', 'short_name', 'country', 'logo_url', 'season',
+    'provider_id', 'name', 'short_name', 'country', 'sport', 'logo_url', 'season',
     'is_active', 'priority', 'external_payload',
 ])]
 class League extends Model
 {
     use HasFactory;
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'sport' => 'football',
+    ];
 
     /**
      * @return array<string, string>
@@ -59,10 +66,11 @@ class League extends Model
      * @param  (Closure(Builder): mixed)|null  $fixtureScope
      * @return Collection<int, static>
      */
-    public static function filterOptions(?Closure $fixtureScope = null): Collection
+    public static function filterOptions(?Closure $fixtureScope = null, ?string $sport = null): Collection
     {
         return static::query()
             ->active()
+            ->when($sport !== null && $sport !== '', fn (Builder $query) => $query->where('sport', $sport))
             ->withCount(['fixtures as matches_count' => function (Builder $query) use ($fixtureScope): void {
                 if ($fixtureScope !== null) {
                     $fixtureScope($query);

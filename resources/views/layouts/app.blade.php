@@ -8,12 +8,12 @@
     <title>@yield('title', 'Betly — Sport intelligence, not guesswork')</title>
     <meta name="description" content="@yield('description', 'AI-powered football predictions backed by match statistics, historical performance and transparent model probabilities.')">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <link rel="preload" as="style" href="{{ asset('assets/app.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/mobile.css') }}">
     @php
         $assetVersion = fn (string $path): string => asset($path).'?v='.(@filemtime(public_path($path)) ?: '1');
     @endphp
+    <link rel="preload" as="style" href="{{ $assetVersion('assets/app.css') }}">
+    <link rel="stylesheet" href="{{ $assetVersion('assets/app.css') }}">
+    <link rel="stylesheet" href="{{ $assetVersion('assets/mobile.css') }}">
     <script type="module" src="{{ $assetVersion('assets/app.js') }}"></script>
     <script type="module" src="{{ $assetVersion('assets/ajax-nav.js') }}"></script>
     <script type="module" src="{{ $assetVersion('assets/builder-add.js') }}"></script>

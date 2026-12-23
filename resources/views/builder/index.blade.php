@@ -79,41 +79,46 @@
                         $fixture = $prediction->fixture;
                         $alreadySelected = in_array($fixture->id, $selectedFixtureIds, true);
                     @endphp
-                    <div class="surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-                        <div class="flex min-w-0 flex-1 items-center gap-3">
-                            <div class="flex -space-x-2">
-                                <x-team-crest :team="$fixture->homeTeam" size="sm" />
-                                <x-team-crest :team="$fixture->awayTeam" size="sm" />
-                            </div>
-                            <div class="min-w-0">
-                                <p class="truncate text-sm font-semibold text-white">{{ $fixture->homeTeam->short_name ?: $fixture->homeTeam->name }} <span class="text-slate-500">vs</span> {{ $fixture->awayTeam->short_name ?: $fixture->awayTeam->name }}</p>
-                                <p class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
-                                    <span>{{ $fixture->league->short_name }}</span><span>·</span>
-                                    <span>{{ $fixture->kickoff_at->format('D j M, H:i') }}</span>
-                                    <span>·</span>
-                                    <span class="text-slate-400">{{ $prediction->market->name }}</span>
-                                </p>
-                            </div>
+                    <div class="surface p-4">
+                        <div class="mb-2.5 flex items-center justify-between gap-2">
+                            <x-sport-badge :sport="$fixture->sport" />
+                            <span class="font-mono text-[9px] uppercase tracking-[0.08em] text-slate-500">{{ $fixture->league->short_name }}</span>
                         </div>
-
-                        <div class="flex items-center justify-between gap-3 sm:justify-end">
-                            <div class="min-w-0 sm:text-right">
-                                <p class="truncate text-xs font-semibold text-white">{{ $prediction->outcome_label }}</p>
-                                <div class="mt-1 flex items-center gap-2 sm:justify-end">
-                                    <span class="font-mono text-sm font-bold text-electric-300">{{ number_format((float) $prediction->probability, 1) }}%</span>
-                                    <x-confidence-badge :confidence="$prediction->confidence" class="!px-2 !py-0.5 !text-[8px]" />
+                        <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                            <div class="flex min-w-0 flex-1 items-center gap-3">
+                                <div class="flex -space-x-2">
+                                    <x-team-crest :team="$fixture->homeTeam" size="sm" />
+                                    <x-team-crest :team="$fixture->awayTeam" size="sm" />
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="truncate text-sm font-semibold text-white">{{ $fixture->homeTeam->short_name ?: $fixture->homeTeam->name }} <span class="text-slate-500">vs</span> {{ $fixture->awayTeam->short_name ?: $fixture->awayTeam->name }}</p>
+                                    <p class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                                        <span>{{ $fixture->kickoff_at->format('D j M, H:i') }}</span>
+                                        <span>·</span>
+                                        <span class="text-slate-400">{{ $prediction->market->name }}</span>
+                                    </p>
                                 </div>
                             </div>
-                            @if ($alreadySelected)
-                                <span class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-electric-400/20 bg-electric-400/10 px-3 text-[10px] font-semibold text-electric-300"><i data-lucide="check" class="h-3.5 w-3.5"></i> Selected</span>
-                            @elseif (! $accountHasPremium && ! in_array($prediction->market->code, $freeMarkets, true))
-                                <a href="{{ route('pricing') }}" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#d9ded7] bg-[#f7f7f2] px-3 text-[10px] font-semibold text-[#1d7047]"><i data-lucide="lock" class="h-3.5 w-3.5"></i> Pro</a>
-                            @else
-                                <form method="POST" action="{{ route('builder.add', $prediction) }}" data-ajax="true">
-                                    @csrf
-                                    <button type="submit" class="btn-primary btn-sm h-9"><i data-lucide="plus" class="h-3.5 w-3.5"></i> Add</button>
-                                </form>
-                            @endif
+
+                            <div class="flex items-center justify-between gap-3 sm:justify-end">
+                                <div class="min-w-0 sm:text-right">
+                                    <p class="truncate text-xs font-semibold text-white">{{ $prediction->outcome_label }}</p>
+                                    <div class="mt-1 flex items-center gap-2 sm:justify-end">
+                                        <span class="font-mono text-sm font-bold text-electric-300">{{ number_format((float) $prediction->probability, 1) }}%</span>
+                                        <x-confidence-badge :confidence="$prediction->confidence" class="!px-2 !py-0.5 !text-[8px]" />
+                                    </div>
+                                </div>
+                                @if ($alreadySelected)
+                                    <span class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-electric-400/20 bg-electric-400/10 px-3 text-[10px] font-semibold text-electric-300"><i data-lucide="check" class="h-3.5 w-3.5"></i> Selected</span>
+                                @elseif (! $accountHasPremium && ! in_array($prediction->market->code, $freeMarkets, true))
+                                    <a href="{{ route('pricing') }}" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#d9ded7] bg-[#f7f7f2] px-3 text-[10px] font-semibold text-[#1d7047]"><i data-lucide="lock" class="h-3.5 w-3.5"></i> Pro</a>
+                                @else
+                                    <form method="POST" action="{{ route('builder.add', $prediction) }}" data-ajax="true">
+                                        @csrf
+                                        <button type="submit" class="btn-primary btn-sm h-9"><i data-lucide="plus" class="h-3.5 w-3.5"></i> Add</button>
+                                    </form>
+                                @endif
+                            </div>
                         </div>
                     </div>
                 @empty

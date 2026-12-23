@@ -11,6 +11,7 @@ use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Services\Billing\PlanAccessService;
 use App\Support\MarketUi;
+use App\Support\SportCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -36,8 +37,11 @@ class ResultController extends Controller
             'source' => ['nullable', 'in:live,backtest,all'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'sport' => ['nullable', 'string', 'max:30'],
         ]);
 
+        $activeSport = SportCatalog::resolve($filters['sport'] ?? null);
+        $filters['sport'] = $activeSport;
         $status = $filters['status'] ?? null;
         $user = $request->user();
         $marketCodes = $access->hasPremium($user) ? null : config('plans.free_markets', []);
@@ -58,6 +62,7 @@ class ResultController extends Controller
                 $source = 'live';
             } else {
                 $hasSettledLive = PredictionHistory::query()
+                    ->where('sport', $activeSport)
                     ->where('is_backtest', false)
                     ->whereIn('status', ['won', 'lost', 'void'])
                     ->exists();
@@ -72,6 +77,7 @@ class ResultController extends Controller
         $filters['source'] = $source;
 
         $history = PredictionHistory::query()
+            ->where('sport', $activeSport)
             ->when($marketCodes !== null, fn ($query) => $query->where(function ($query) use ($marketCodes, $marketNames): void {
                 $query->whereIn('snapshot->market_code', $marketCodes)
                     ->orWhereIn('market_name', $marketNames)
@@ -103,7 +109,11 @@ class ResultController extends Controller
 
         return view('results.index', [
             'history' => $history,
-            'leagues' => League::filterOptions(fn (Builder $query) => $query->finished()->real()),
+            'leagues' => League::filterOptions(
+                fn (Builder $query) => $query->finished()->real()->forSport($activeSport),
+                $activeSport,
+            ),
+            'activeSport' => $activeSport,
             'markets' => PredictionMarket::query()
                 ->where('is_active', true)
                 ->when($marketCodes !== null, fn ($query) => $query->whereIn('code', $marketCodes))
@@ -113,6 +123,7 @@ class ResultController extends Controller
             'filters' => $filters,
             'backtestFallback' => $backtestFallback,
             'backtestCount' => PredictionHistory::query()
+                ->where('sport', $activeSport)
                 ->where('is_backtest', true)
                 ->whereIn('status', ['won', 'lost', 'void'])
                 ->when($marketCodes !== null, fn ($query) => $query->where(function ($query) use ($marketCodes, $marketNames): void {

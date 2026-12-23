@@ -11,6 +11,7 @@ class DemoAppRepository implements AppRepository {
   Future<BootstrapData> fetchBootstrap() async => BootstrapData(
     fixtures: SampleData.fixtureViews,
     leagues: SampleData.leagues,
+    sports: SampleData.sports,
     markets: SampleData.markets,
     history: SampleData.history,
     stats: SampleData.stats,

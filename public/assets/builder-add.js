@@ -32,6 +32,15 @@ function setBuilderCount(count) {
   });
 }
 
+function refreshIcons() {
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  } else if (typeof window.betlyRefreshIcons === 'function') {
+    // The bundled icon set is only exposed through betlyRefreshIcons.
+    window.betlyRefreshIcons();
+  }
+}
+
 function markAdded(form) {
   const button = form.querySelector('button[type="submit"]');
 
@@ -39,15 +48,80 @@ function markAdded(form) {
     return;
   }
 
+  const iconOnly = button.textContent.trim() === '';
+  const existingIcon = button.querySelector('[data-lucide], svg');
+  const iconClass = existingIcon?.getAttribute('class') || 'h-3 w-3';
+
   button.disabled = true;
   button.classList.add('cursor-default', 'opacity-60');
-  button.innerHTML = '<i data-lucide="check" class="h-2.5 w-2.5"></i> Added';
 
-  if (window.lucide && typeof window.lucide.createIcons === 'function') {
-    window.lucide.createIcons();
-  } else if (typeof window.betlyRefreshIcons === 'function') {
-    // The bundled icon set is only exposed through betlyRefreshIcons.
-    window.betlyRefreshIcons();
+  if (iconOnly) {
+    // Icon-only actions (for example the + buttons in the match list) must
+    // keep their square footprint; writing the word "Added" into them burst
+    // out of the card and off the sidebar.
+    button.innerHTML = `<i data-lucide="check" class="${iconClass}"></i>`;
+    button.setAttribute('title', 'Added to your slip');
+    button.setAttribute('aria-label', 'Added to your slip');
+  } else {
+    button.innerHTML = `<i data-lucide="check" class="${iconClass}"></i> Added`;
+  }
+
+  refreshIcons();
+}
+
+/**
+ * Pull the freshly rendered desk so the visible slip, selected-match panel and
+ * any "In bet slip" states update immediately after a pick is added, without
+ * reloading or losing scroll position.
+ */
+async function refreshBuilderPanel() {
+  if (!document.querySelector('#bet-slip')) {
+    return;
+  }
+
+  try {
+    const response = await fetch(window.location.href, {
+      credentials: 'same-origin',
+      headers: { Accept: 'text/html,application/xhtml+xml' },
+    });
+
+    if (!response.ok) {
+      return;
+    }
+
+    const doc = new DOMParser().parseFromString(
+      await response.text(),
+      'text/html',
+    );
+    const current = document.querySelector('.prediction-desk');
+    const fresh = doc.querySelector('.prediction-desk');
+
+    if (current && fresh) {
+      current.replaceWith(document.importNode(fresh, true));
+    } else {
+      const currentSlip = document.getElementById('bet-slip');
+      const freshSlip = doc.getElementById('bet-slip');
+
+      if (currentSlip && freshSlip) {
+        currentSlip.replaceWith(document.importNode(freshSlip, true));
+      }
+    }
+
+    refreshIcons();
+
+    if (typeof window.initCharts === 'function') {
+      window.initCharts();
+    }
+
+    if (window.Alpine && typeof window.Alpine.initTree === 'function') {
+      try {
+        window.Alpine.initTree(document.querySelector('.prediction-desk') || document.body);
+      } catch (error) {
+        console.warn('Alpine could not reinitialise the refreshed slip', error);
+      }
+    }
+  } catch (_) {
+    // The pick was added on the server; the next navigation will show it.
   }
 }
 
@@ -97,6 +171,7 @@ document.addEventListener('submit', async (event) => {
 
       markAdded(form);
       toast(data.message || 'Added to your slip.', data.already ? 'info' : 'success');
+      await refreshBuilderPanel();
 
       return;
     }

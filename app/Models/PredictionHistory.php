@@ -8,13 +8,20 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'prediction_id', 'fixture_id', 'league_id', 'fixture_label', 'league_name',
+    'prediction_id', 'fixture_id', 'league_id', 'sport', 'fixture_label', 'league_name',
     'market_name', 'market_category', 'outcome_label', 'probability', 'confidence',
     'status', 'is_backtest', 'is_primary', 'kickoff_at', 'settled_at', 'snapshot',
 ])]
 class PredictionHistory extends Model
 {
     protected $table = 'prediction_history';
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'sport' => 'football',
+    ];
 
     /**
      * @return array<string, string>

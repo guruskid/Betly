@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/data_status_banner.dart';
+import '../../core/widgets/sport_tabs.dart';
 import '../../core/widgets/pills.dart';
 import '../../core/widgets/screen_header.dart';
 import '../../core/widgets/section_header.dart';
@@ -22,12 +23,14 @@ class ResultsScreen extends StatefulWidget {
 
 class _ResultsScreenState extends State<ResultsScreen> {
   HistoryStatus? _status;
+  String _sport = 'football';
 
   Future<void> _openRecord(HistoryRecord record) async {
     if (!record.hasFixtureLink) {
       return;
     }
-    final view = await AppScope.read(context).loadFixtureDetail(record.fixtureId!);
+    final view = await AppScope.read(context)
+        .loadFixtureDetail(record.fixtureId!);
     if (!mounted) {
       return;
     }
@@ -42,9 +45,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
       return;
     }
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MatchDetailScreen(view: view),
-      ),
+      MaterialPageRoute<void>(builder: (_) => MatchDetailScreen(view: view)),
     );
   }
 
@@ -52,11 +53,18 @@ class _ResultsScreenState extends State<ResultsScreen> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final colors = context.colors;
+    if (state.sports.isNotEmpty &&
+        !state.sports.any((sport) => sport.key == _sport)) {
+      _sport = state.sports.first.key;
+    }
     final stats = state.stats;
-    final records = state.history
+    final sportHistory = state.history
+        .where((record) => record.sport == _sport)
+        .toList();
+    final records = sportHistory
         .where((record) => _status == null || record.status == _status)
         .toList();
-    final decided = state.history
+    final decided = sportHistory
         .where(
           (record) =>
               record.status == HistoryStatus.won ||
@@ -67,7 +75,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
         .where((record) => record.status == HistoryStatus.won)
         .length;
     final accuracy = decided.isEmpty ? 0.0 : (wins / decided.length) * 100;
-    final streakSource = List<HistoryRecord>.of(state.history)
+    final streakSource = List<HistoryRecord>.of(sportHistory)
       ..sort(
         (a, b) =>
             (b.settledAt ?? b.kickoff).compareTo(a.settledAt ?? a.kickoff),
@@ -93,6 +101,17 @@ class _ResultsScreenState extends State<ResultsScreen> {
               eyebrow: 'Track record',
               title: 'Results',
               subtitle: 'Every published pick is locked at kick-off and settled publicly.',
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: BetlySportTabs(
+              sports: state.sports,
+              active: _sport,
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              onSelect: (sport) => setState(() {
+                _sport = sport;
+                _status = null;
+              }),
             ),
           ),
           SliverToBoxAdapter(
@@ -240,7 +259,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
               child: _StatusFilter(
                 selected: _status,
-                history: state.history,
+                history: sportHistory,
                 onSelect: (status) => setState(() => _status = status),
               ),
             ),

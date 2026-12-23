@@ -12,6 +12,7 @@ import '../../core/widgets/live_now_button.dart';
 import '../../core/widgets/pills.dart';
 import '../../core/widgets/probability.dart';
 import '../../core/widgets/screen_header.dart';
+import '../../core/widgets/sport_tabs.dart';
 import '../../core/widgets/section_header.dart';
 import '../../core/widgets/team_badge.dart';
 import '../../data/models.dart';
@@ -102,28 +103,6 @@ class _LiveScreenState extends State<LiveScreen> {
 
       return matchesQuery && matchesLeague && totalGoals >= _minGoals;
     }).toList();
-  }
-
-  List<_LeagueGroup> _grouped(List<FixtureView> views) {
-    final buckets = <String, List<FixtureView>>{};
-    for (final view in views) {
-      buckets
-          .putIfAbsent(view.fixture.league.key, () => <FixtureView>[])
-          .add(view);
-    }
-
-    final groups =
-        buckets.values
-            .map(
-              (group) => _LeagueGroup(
-                league: group.first.fixture.league,
-                views: group,
-              ),
-            )
-            .toList()
-          ..sort((a, b) => b.views.length.compareTo(a.views.length));
-
-    return groups;
   }
 
   String? _selectedLeagueLabel(AppState state, List<FixtureView> live) {
@@ -315,7 +294,10 @@ class _LiveScreenState extends State<LiveScreen> {
     final colors = context.colors;
     final live = _liveOnly(state.fixtures);
     final filtered = _filtered(state.fixtures);
-    final groups = _grouped(filtered);
+    final leagueCount = live
+        .map((view) => view.fixture.league.key)
+        .toSet()
+        .length;
     final goals = live.fold<int>(
       0,
       (total, view) =>
@@ -384,7 +366,7 @@ class _LiveScreenState extends State<LiveScreen> {
                     ),
                     const _StatDivider(),
                     _LiveStat(
-                      value: '${groups.length}',
+                      value: '$leagueCount',
                       label: 'Leagues',
                       color: colors.sky,
                     ),
@@ -466,7 +448,7 @@ class _LiveScreenState extends State<LiveScreen> {
                     ),
                     const Spacer(),
                     Text(
-                      'GROUPED BY LEAGUE',
+                      'LIVE FEED',
                       style: TextStyle(
                         fontFamily: AppTheme.monoFamily,
                         fontSize: 8.5,
@@ -504,23 +486,15 @@ class _LiveScreenState extends State<LiveScreen> {
           else
             SliverList(
               delegate: SliverChildListDelegate(<Widget>[
-                for (final group in groups) ...<Widget>[
+                const SizedBox(height: 16),
+                for (final view in filtered)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 9),
-                    child: _LeagueHeader(
-                      league: group.league,
-                      count: group.views.length,
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 9),
+                    child: _LiveMatchCard(
+                      view: view,
+                      onTap: () => _openFixture(view),
                     ),
                   ),
-                  for (final view in group.views)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 9),
-                      child: _LiveMatchCard(
-                        view: view,
-                        onTap: () => _openFixture(view),
-                      ),
-                    ),
-                ],
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 6, 20, 104),
                   child: Row(
@@ -554,13 +528,6 @@ class _LiveScreenState extends State<LiveScreen> {
       ),
     );
   }
-}
-
-class _LeagueGroup {
-  const _LeagueGroup({required this.league, required this.views});
-
-  final League league;
-  final List<FixtureView> views;
 }
 
 class _LiveStat extends StatelessWidget {
@@ -638,102 +605,6 @@ class _StatDivider extends StatelessWidget {
   }
 }
 
-class _LeagueHeader extends StatelessWidget {
-  const _LeagueHeader({required this.league, required this.count});
-
-  final League league;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Row(
-      children: <Widget>[
-        Container(
-          height: 30,
-          width: 30,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: colors.brandSoft,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: colors.brand.withValues(alpha: 0.16)),
-          ),
-          child: Text(
-            league.shortName.length > 3
-                ? league.shortName.substring(0, 3)
-                : league.shortName,
-            style: TextStyle(
-              fontFamily: AppTheme.monoFamily,
-              fontSize: 8.5,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.3,
-              color: colors.brand,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                league.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: AppTheme.displayFamily,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                  color: colors.ink,
-                ),
-              ),
-              const SizedBox(height: 1),
-              Text(
-                league.country.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: AppTheme.monoFamily,
-                  fontSize: 8,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.7,
-                  color: colors.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Container(
-              height: 5,
-              width: 5,
-              decoration: BoxDecoration(
-                color: colors.rose,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 5),
-            Text(
-              '$count LIVE',
-              style: TextStyle(
-                fontFamily: AppTheme.monoFamily,
-                fontSize: 8.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.5,
-                color: colors.rose,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
 class _LiveMatchCard extends StatelessWidget {
   const _LiveMatchCard({required this.view, this.onTap});
 
@@ -765,70 +636,114 @@ class _LiveMatchCard extends StatelessWidget {
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                LivePill(label: fixture.liveClockLabel ?? 'Live'),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Text(
-                    isHalfTime
-                        ? 'Half-time break'
-                        : fixture.remainingMinutes != null
-                        ? "${fixture.remainingMinutes}' left"
-                        : 'In play',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: AppTheme.monoFamily,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w600,
-                      color: colors.rose,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                if (view.hasAnalysis) ...<Widget>[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.brandSoft,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          Icons.auto_awesome_outlined,
-                          size: 9,
-                          color: colors.brand,
+                Row(
+                  children: <Widget>[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.brandSoft,
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(
+                          color: colors.brand.withValues(alpha: 0.22),
                         ),
-                        const SizedBox(width: 3),
-                        Text(
-                          'AI',
-                          style: TextStyle(
-                            fontFamily: AppTheme.monoFamily,
-                            fontSize: 7.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            sportIconData(fixture.sport),
+                            size: 11,
                             color: colors.brand,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 4),
+                          Text(
+                            sportLabelForKey(fixture.sport),
+                            style: TextStyle(
+                              fontFamily: AppTheme.monoFamily,
+                              fontSize: 8,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.5,
+                              color: colors.brand,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  'Started ${Fmt.clock(fixture.kickoff)}',
-                  style: TextStyle(
-                    fontFamily: AppTheme.monoFamily,
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w500,
-                    color: colors.faint,
-                  ),
+                    const Spacer(),
+                    if (view.hasAnalysis) ...<Widget>[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.brandSoft,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(
+                              Icons.auto_awesome_outlined,
+                              size: 9,
+                              color: colors.brand,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              'AI',
+                              style: TextStyle(
+                                fontFamily: AppTheme.monoFamily,
+                                fontSize: 7.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.4,
+                                color: colors.brand,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Text(
+                      'Started ${Fmt.clock(fixture.kickoff)}',
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFamily,
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w500,
+                        color: colors.faint,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: <Widget>[
+                    LivePill(label: fixture.liveClockLabel ?? 'Live'),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        isHalfTime
+                            ? 'Half-time break'
+                            : fixture.remainingMinutes != null
+                            ? "${fixture.remainingMinutes}' left"
+                            : 'In play',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFamily,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w600,
+                          color: colors.rose,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -18,11 +18,18 @@ use Illuminate\Support\Collection;
 #[Fillable([
     'provider_id', 'league_id', 'home_team_id', 'away_team_id', 'kickoff_at',
     'status', 'minute', 'home_score', 'away_score', 'ht_home_score', 'ht_away_score',
-    'venue', 'round', 'season', 'is_featured', 'is_demo', 'last_synced_at', 'external_payload',
+    'venue', 'round', 'season', 'sport', 'is_featured', 'is_demo', 'last_synced_at', 'external_payload',
 ])]
 class Fixture extends Model
 {
     use HasFactory;
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'sport' => 'football',
+    ];
 
     /**
      * Team ids that share the same identity, keyed by the requested team.
@@ -160,6 +167,11 @@ class Fixture extends Model
     public function scopeReal(Builder $query): Builder
     {
         return $query->where('is_demo', false);
+    }
+
+    public function scopeForSport(Builder $query, ?string $sport): Builder
+    {
+        return $query->when($sport !== null && $sport !== '', fn (Builder $inner) => $inner->where('sport', $sport));
     }
 
     public function scopeDemo(Builder $query): Builder

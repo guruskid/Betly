@@ -29,31 +29,37 @@
 
                 <div class="mt-4 space-y-2.5">
                     @forelse ($recommendations as $prediction)
-                        <div class="flex flex-col gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5 sm:flex-row sm:items-center">
-                            <div class="flex min-w-0 flex-1 items-center gap-3">
-                                <div class="flex -space-x-2">
-                                    <x-team-crest :team="$prediction->fixture->homeTeam" size="sm" />
-                                    <x-team-crest :team="$prediction->fixture->awayTeam" size="sm" />
-                                </div>
-                                <div class="min-w-0">
-                                    <a href="{{ route('predictions.show', $prediction->fixture) }}" class="truncate text-xs font-semibold text-white hover:text-electric-200">{{ $prediction->fixture->homeTeam->short_name ?: $prediction->fixture->homeTeam->name }} vs {{ $prediction->fixture->awayTeam->short_name ?: $prediction->fixture->awayTeam->name }}</a>
-                                    <p class="mt-0.5 truncate text-[10px] text-slate-500">{{ $prediction->market->name }} · {{ $prediction->outcome_label }}</p>
-                                </div>
+                        <div class="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5">
+                            <div class="mb-2.5 flex items-center justify-between gap-2">
+                                <x-sport-badge :sport="$prediction->fixture->sport" />
+                                <span class="font-mono text-[9px] uppercase tracking-[0.08em] text-slate-500">{{ $prediction->fixture->league->short_name }}</span>
                             </div>
-                            <div class="flex items-center justify-between gap-3 pl-0 sm:justify-end">
-                                <span class="font-mono text-sm font-bold text-electric-300">{{ number_format((float) $prediction->probability, 1) }}%</span>
-                                @if (in_array($prediction->id, $slipIds ?? [], true))
-                                    <span class="inline-flex h-8 items-center gap-1 rounded-lg border border-[#cfe0d4] bg-[#edf4ee] px-2.5 text-[10px] font-semibold text-[#1d7047]" title="{{ $prediction->outcome_label }} is in your slip">
-                                        <i data-lucide="check" class="h-3 w-3"></i> Added
-                                    </span>
-                                @elseif ($prediction->fixture->isPredictionOpen() && ! $prediction->isLocked())
-                                    <form method="POST" action="{{ route('builder.add', $prediction) }}" data-builder-add>
-                                        @csrf
-                                        <button type="submit" class="inline-flex h-8 items-center gap-1 rounded-lg border border-[#d9ded7] bg-[#f7f7f2] px-2.5 text-[10px] font-semibold text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $prediction->outcome_label }} to builder">
-                                            <i data-lucide="plus" class="h-3 w-3"></i> Add
-                                        </button>
-                                    </form>
-                                @endif
+                            <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                                <div class="flex min-w-0 flex-1 items-center gap-3">
+                                    <div class="flex -space-x-2">
+                                        <x-team-crest :team="$prediction->fixture->homeTeam" size="sm" />
+                                        <x-team-crest :team="$prediction->fixture->awayTeam" size="sm" />
+                                    </div>
+                                    <div class="min-w-0">
+                                        <a href="{{ route('predictions.show', $prediction->fixture) }}" class="truncate text-xs font-semibold text-white hover:text-electric-200">{{ $prediction->fixture->homeTeam->short_name ?: $prediction->fixture->homeTeam->name }} vs {{ $prediction->fixture->awayTeam->short_name ?: $prediction->fixture->awayTeam->name }}</a>
+                                        <p class="mt-0.5 truncate text-[10px] text-slate-500">{{ $prediction->market->name }} · {{ $prediction->outcome_label }}</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center justify-between gap-3 pl-0 sm:justify-end">
+                                    <span class="font-mono text-sm font-bold text-electric-300">{{ number_format((float) $prediction->probability, 1) }}%</span>
+                                    @if (in_array($prediction->id, $slipIds ?? [], true))
+                                        <span class="inline-flex h-8 items-center gap-1 rounded-lg border border-[#cfe0d4] bg-[#edf4ee] px-2.5 text-[10px] font-semibold text-[#1d7047]" title="{{ $prediction->outcome_label }} is in your slip">
+                                            <i data-lucide="check" class="h-3 w-3"></i> Added
+                                        </span>
+                                    @elseif ($prediction->fixture->isPredictionOpen() && ! $prediction->isLocked())
+                                        <form method="POST" action="{{ route('builder.add', $prediction) }}" data-builder-add>
+                                            @csrf
+                                            <button type="submit" class="inline-flex h-8 items-center gap-1 rounded-lg border border-[#d9ded7] bg-[#f7f7f2] px-2.5 text-[10px] font-semibold text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $prediction->outcome_label }} to builder">
+                                                <i data-lucide="plus" class="h-3 w-3"></i> Add
+                                            </button>
+                                        </form>
+                                    @endif
+                                </div>
                             </div>
                         </div>
                     @empty

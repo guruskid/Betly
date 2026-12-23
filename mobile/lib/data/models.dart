@@ -609,6 +609,24 @@ class Fixture {
   bool get isInPlay => status.isLive;
 
   String get label => '${homeTeam.name} vs ${awayTeam.name}';
+
+  String? get resultLabel {
+    if (!hasScore) {
+      return null;
+    }
+    if (homeScore! > awayScore!) {
+      return 'Home win';
+    }
+    if (awayScore! > homeScore!) {
+      return 'Away win';
+    }
+    return 'Draw';
+  }
+
+  String? get halfTimeScoreline =>
+      htHomeScore != null && htAwayScore != null
+      ? '$htHomeScore–$htAwayScore'
+      : null;
 }
 
 @immutable
@@ -628,6 +646,8 @@ class Prediction {
     this.impliedProbability,
     this.valueEdge,
     this.isBest = false,
+    this.resultStatus,
+    this.actualOutcome,
   });
 
   final String id;
@@ -651,9 +671,40 @@ class Prediction {
   final double? impliedProbability;
   final double? valueEdge;
 
+  /// Settlement state of this call once the match has finished.
+  final HistoryStatus? resultStatus;
+  final String? actualOutcome;
+
+  Prediction copyWith({
+    bool? recommended,
+    bool? isBest,
+    HistoryStatus? resultStatus,
+    String? actualOutcome,
+  }) {
+    return Prediction(
+      id: id,
+      fixtureId: fixtureId,
+      marketCode: marketCode,
+      marketName: marketName,
+      category: category,
+      outcomeLabel: outcomeLabel,
+      probability: probability,
+      confidence: confidence,
+      recommended: recommended ?? this.recommended,
+      explanation: explanation,
+      odds: odds,
+      impliedProbability: impliedProbability,
+      valueEdge: valueEdge,
+      isBest: isBest ?? this.isBest,
+      resultStatus: resultStatus ?? this.resultStatus,
+      actualOutcome: actualOutcome ?? this.actualOutcome,
+    );
+  }
+
   factory Prediction.fromJson(Map<String, dynamic> json) {
     final market = _jsonMap(json['market']);
     final probability = _number(json['probability']);
+    final resultRaw = _optionalText(json['result_status'] ?? json['result']);
     return Prediction(
       id: _text(
         json['id'],
@@ -696,6 +747,10 @@ class Prediction {
           ? null
           : _number(json['value_edge']),
       isBest: _boolean(json['is_best']),
+      resultStatus: resultRaw == null
+          ? null
+          : _safeEnum(resultRaw, HistoryStatus.values, HistoryStatus.pending),
+      actualOutcome: _optionalText(json['actual_outcome']),
     );
   }
 
@@ -714,6 +769,8 @@ class Prediction {
     'implied_probability': impliedProbability,
     'value_edge': valueEdge,
     'is_best': isBest,
+    'result_status': resultStatus?.name,
+    'actual_outcome': actualOutcome,
   };
 
   bool get hasValue => valueEdge != null && valueEdge! > 0;
@@ -929,7 +986,7 @@ class FixtureView {
     final fixture = Fixture.fromJson(
       _jsonMap(json['fixture']).isEmpty ? json : _jsonMap(json['fixture']),
     );
-    final predictions =
+    final rawPredictions =
         (json['predictions'] is List
                 ? json['predictions'] as List
                 : const <Object?>[])
@@ -945,6 +1002,7 @@ class FixtureView {
               );
             })
             .toList();
+    final predictions = _normalizePredictions(rawPredictions);
     final rawAnalysis = _jsonMap(json['analysis']);
     final analysis = rawAnalysis.isEmpty
         ? null
@@ -1021,9 +1079,16 @@ class HistoryRecord {
     required this.status,
     required this.kickoff,
     required this.settledAt,
+    this.fixtureId,
+    this.actualOutcome,
+    this.homeScore,
+    this.awayScore,
+    this.htHomeScore,
+    this.htAwayScore,
   });
 
   final String id;
+  final String? fixtureId;
   final String fixtureLabel;
   final String leagueName;
   final String marketName;
@@ -1033,12 +1098,31 @@ class HistoryRecord {
   final HistoryStatus status;
   final DateTime kickoff;
   final DateTime? settledAt;
+  final String? actualOutcome;
+  final int? homeScore;
+  final int? awayScore;
+  final int? htHomeScore;
+  final int? htAwayScore;
+
+  bool get hasFixtureLink => fixtureId != null && fixtureId!.isNotEmpty;
+  bool get hasScore => homeScore != null && awayScore != null;
 
   factory HistoryRecord.fromJson(Map<String, dynamic> json) {
     final fixture = _jsonMap(json['fixture']);
     final prediction = _jsonMap(json['prediction']);
+    final score = _jsonMap(json['score'] ?? json['scores']);
     return HistoryRecord(
       id: _text(json['id'], fallback: 'history'),
+      fixtureId: _optionalText(json['fixture_id'] ?? fixture['id']),
+      actualOutcome: _optionalText(json['actual_outcome']),
+      homeScore: _integer(json['home_score'] ?? score['home']),
+      awayScore: _integer(json['away_score'] ?? score['away']),
+      htHomeScore: _integer(
+        json['ht_home_score'] ?? score['halftime_home'],
+      ),
+      htAwayScore: _integer(
+        json['ht_away_score'] ?? score['halftime_away'],
+      ),
       fixtureLabel: _text(
         json['fixture_label'] ?? json['match'],
         fallback: fixture.isEmpty
@@ -1080,6 +1164,7 @@ class HistoryRecord {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
+    'fixture_id': fixtureId,
     'fixture_label': fixtureLabel,
     'league_name': leagueName,
     'market_name': marketName,
@@ -1087,9 +1172,67 @@ class HistoryRecord {
     'probability': probability,
     'confidence': confidence.name,
     'status': status.name,
+    'actual_outcome': actualOutcome,
+    'score': <String, dynamic>{
+      'home': homeScore,
+      'away': awayScore,
+      'halftime_home': htHomeScore,
+      'halftime_away': htAwayScore,
+    },
     'kickoff': kickoff.toUtc().toIso8601String(),
     'settled_at': settledAt?.toUtc().toIso8601String(),
   };
+}
+
+/// Re-derive the recommended pick per market from the model probabilities.
+///
+/// This protects cached snapshots and older API payloads: a value-edge longshot
+/// must never stay highlighted over the model's favourite.
+List<Prediction> _normalizePredictions(List<Prediction> predictions) {
+  if (predictions.isEmpty) {
+    return predictions;
+  }
+
+  final topIndexByMarket = <String, int>{};
+  for (var index = 0; index < predictions.length; index++) {
+    final pick = predictions[index];
+    final current = topIndexByMarket[pick.marketCode];
+    if (current == null ||
+        pick.probability > predictions[current].probability) {
+      topIndexByMarket[pick.marketCode] = index;
+    }
+  }
+
+  final normalized = <Prediction>[];
+  var bestIndex = -1;
+  for (var index = 0; index < predictions.length; index++) {
+    final pick = predictions[index];
+    final recommended = topIndexByMarket[pick.marketCode] == index;
+    if (pick.isBest && recommended) {
+      bestIndex = index;
+    }
+    normalized.add(
+      pick.copyWith(recommended: recommended, isBest: false),
+    );
+  }
+
+  if (bestIndex == -1) {
+    for (var index = 0; index < normalized.length; index++) {
+      if (!normalized[index].recommended) {
+        continue;
+      }
+      if (bestIndex == -1 ||
+          normalized[index].probability > normalized[bestIndex].probability) {
+        bestIndex = index;
+      }
+    }
+  }
+
+  if (bestIndex != -1) {
+    normalized[bestIndex] = normalized[bestIndex].copyWith(isBest: true);
+  }
+
+  return normalized;
 }
 
 @immutable

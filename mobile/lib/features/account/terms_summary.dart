@@ -1,6 +1,6 @@
 /// Short summary of the Terms of Service shown inside the app.
 const String kTermsSummary =
-    'By using Betly you agree to use it for personal, lawful football '
+    'By using Betly you agree to use it for personal, lawful sport '
     'analysis. Betly provides model probabilities and analytics, not betting '
     'advice or a bookmaker service, and never accepts stakes. You must be 18 '
     'or over and keep your sign-in details secure. Picks are estimates and no '

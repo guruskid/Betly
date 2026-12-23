@@ -1,6 +1,6 @@
 # Betly Mobile
 
-A native Flutter app for Android and iOS that brings the Betly football
+A native Flutter app for Android and iOS that brings the Betly sport
 intelligence product to the phone: onboarding, guest browsing, account auth,
 the prediction desk, club-by-club market analysis, the bet slip, plans,
 the public settlement record, a bet-code analyzer and an in-app inbox.

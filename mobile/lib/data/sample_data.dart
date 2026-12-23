@@ -265,9 +265,7 @@ class SampleData {
     ),
   ];
 
-  static final List<Prediction> predictions = <Prediction>[
-    // Arsenal vs Liverpool
-    Prediction(
+  static final List<Prediction> predictions = <Prediction>    Prediction(
       id: 'p-101-1',
       fixtureId: 'fx-101',
       marketCode: 'btts',
@@ -292,7 +290,7 @@ class SampleData {
       outcomeLabel: 'Arsenal win',
       probability: 41.5,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation:
           'Home advantage lifts Arsenal, but the edge is within noise.',
     ),
@@ -357,7 +355,7 @@ class SampleData {
       outcomeLabel: 'Arsenal or draw',
       probability: 67.5,
       confidence: Confidence.high,
-      recommended: false,
+      recommended: true,
       explanation: 'Combined probability of the home win and the draw.',
     ),
     Prediction(
@@ -369,7 +367,7 @@ class SampleData {
       outcomeLabel: 'Draw at HT',
       probability: 44,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation: 'Both sides average under one first-half goal against top-six rivals.',
     ),
 
@@ -412,7 +410,7 @@ class SampleData {
       outcomeLabel: 'Yes',
       probability: 57,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation: 'Brighton create enough to score, but the clean-sheet share is material.',
     ),
     Prediction(
@@ -465,7 +463,7 @@ class SampleData {
       outcomeLabel: 'Over 2.5',
       probability: 59,
       confidence: Confidence.high,
-      recommended: false,
+      recommended: true,
       explanation:
           'Goal expectancy of 3.02, driven by Madrid’s chance creation.',
     ),
@@ -478,7 +476,7 @@ class SampleData {
       outcomeLabel: 'No',
       probability: 55,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation:
           'Valencia have failed to score in six of eleven away fixtures.',
     ),
@@ -533,7 +531,7 @@ class SampleData {
       outcomeLabel: 'Barcelona win',
       probability: 63,
       confidence: Confidence.high,
-      recommended: false,
+      recommended: true,
       explanation:
           'Home win priced below the market after chance-quality adjustment.',
     ),
@@ -576,7 +574,7 @@ class SampleData {
       outcomeLabel: 'No',
       probability: 56,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation: 'Roma have kept four clean sheets in their last seven.',
     ),
     Prediction(
@@ -588,7 +586,7 @@ class SampleData {
       outcomeLabel: 'Inter win',
       probability: 43,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation:
           'Inter hold the larger share, but the market is efficient here.',
     ),
@@ -642,7 +640,7 @@ class SampleData {
       outcomeLabel: 'Yes',
       probability: 54,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation: 'Goal expectancy of 2.61 keeps BTTS close to a coin flip.',
     ),
     Prediction(
@@ -654,7 +652,7 @@ class SampleData {
       outcomeLabel: 'Over 2.5',
       probability: 51,
       confidence: Confidence.low,
-      recommended: false,
+      recommended: true,
       explanation: 'No actionable edge on the goals line.',
     ),
     Prediction(
@@ -666,7 +664,7 @@ class SampleData {
       outcomeLabel: 'Milan win',
       probability: 39,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation: 'Home price implies a modest edge before margin.',
     ),
 
@@ -708,7 +706,7 @@ class SampleData {
       outcomeLabel: 'Bayern win',
       probability: 58,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation: 'Bayern’s home baseline holds, but Dortmund carry a live counter threat.',
     ),
     Prediction(
@@ -749,7 +747,7 @@ class SampleData {
       outcomeLabel: 'Over 2.5',
       probability: 61,
       confidence: Confidence.high,
-      recommended: false,
+      recommended: true,
       explanation:
           'Projection of 3.06 goals with a 58% share of home expected goals.',
     ),
@@ -762,7 +760,7 @@ class SampleData {
       outcomeLabel: 'Yes',
       probability: 56,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation:
           'Marseille have scored in each of their last six away trips.',
     ),
@@ -792,7 +790,7 @@ class SampleData {
       outcomeLabel: 'Over 2.5',
       probability: 64,
       confidence: Confidence.high,
-      recommended: false,
+      recommended: true,
       explanation: 'Projected goal expectancy of 3.18.',
     ),
     Prediction(
@@ -804,7 +802,7 @@ class SampleData {
       outcomeLabel: 'PSV win',
       probability: 44,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation: 'PSV hold a narrow edge on away form, but the result market is tight.',
     ),
 
@@ -833,7 +831,7 @@ class SampleData {
       outcomeLabel: 'Chelsea win',
       probability: 49,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation: 'Chelsea shaded, with the draw holding a meaningful share.',
     ),
     Prediction(
@@ -857,7 +855,7 @@ class SampleData {
       outcomeLabel: 'Over 2.5',
       probability: 55,
       confidence: Confidence.medium,
-      recommended: false,
+      recommended: true,
       explanation: 'Goal expectancy of 2.74 sits just above the line.',
     ),
   ];

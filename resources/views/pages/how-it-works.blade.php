@@ -1,9 +1,40 @@
 @extends('layouts.app')
 
-@section('title', 'How the Betly prediction model works')
-@section('description', 'A transparent breakdown of our Dixon–Coles goal model, XGBoost calibration, data inputs, confidence classes and limitations.')
+@section('title', 'How Our Football Prediction Model Works — Betly')
+@section('description', 'How Betly produces football predictions: a Dixon–Coles goal model, XGBoost calibration, transparent inputs, confidence classes and known limitations.')
 
-@include('partials.meta')
+@php
+    $faqs = [
+        [
+            'question' => 'Is Betly a bookmaker?',
+            'answer' => 'No. Betly is a sport analytics service. We do not accept stakes, hold funds or pay winnings. Bets are placed at licensed bookmakers under their own rules.',
+        ],
+        [
+            'question' => 'Are Betly predictions guaranteed to win?',
+            'answer' => 'No. Every probability is an estimate based on historical data. A 70% call still loses roughly three times in ten over a large sample, so never chase a loss.',
+        ],
+        [
+            'question' => 'How does Betly calculate football predictions?',
+            'answer' => 'Betly uses a Dixon–Coles goal model blended with XGBoost calibration when validation shows it improves error. Each market is derived from the same adjusted scoreline matrix so probabilities stay consistent.',
+        ],
+        [
+            'question' => 'Which football markets does Betly cover?',
+            'answer' => 'Up to 14 markets including match result (1X2), double chance, draw no bet, over/under goals, both teams to score, half-time result, HT/FT and correct score. Corners and cards are published only when both teams have reliable recent statistics.',
+        ],
+        [
+            'question' => 'Which bookmakers can I create a betting slip for?',
+            'answer' => 'Betly prepares selection slips for SportyBet, Bet9ja and BetKing. A booking code is shown only after the bookmaker confirms it; otherwise you receive a copy-ready manual transfer list.',
+        ],
+        [
+            'question' => 'How does Betly track prediction accuracy?',
+            'answer' => 'Settled picks are archived as immutable snapshots and published on the prediction history page. Retrospective backtests are labelled separately from live published results.',
+        ],
+    ];
+@endphp
+
+@include('partials.meta', [
+    'structuredData' => \App\Support\SeoStructuredData::faq($faqs),
+])
 
 @section('content')
     <section class="relative border-b border-white/[0.07]">
@@ -155,6 +186,21 @@
                     <a href="{{ route('responsible-gambling') }}" class="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-rose-300 hover:text-rose-200">Get support <i data-lucide="arrow-right" class="h-3 w-3"></i></a>
                 </div>
             </aside>
+        </div>
+    </section>
+
+    <section class="shell py-12">
+        <div class="surface p-6 sm:p-8">
+            <p class="kicker"><i data-lucide="info" class="h-3.5 w-3.5"></i> FAQ</p>
+            <h2 class="mt-2 font-display text-[25px] font-bold text-white">Football prediction questions, answered</h2>
+            <div class="mt-6 grid gap-5 md:grid-cols-2">
+                @foreach ($faqs as $faq)
+                    <div class="rounded-xl border border-white/[0.06] bg-white/[0.025] p-4">
+                        <h3 class="text-xs font-semibold text-white">{{ $faq['question'] }}</h3>
+                        <p class="mt-2 text-[11px] leading-relaxed text-slate-400">{{ $faq['answer'] }}</p>
+                    </div>
+                @endforeach
+            </div>
         </div>
     </section>
 @endsection

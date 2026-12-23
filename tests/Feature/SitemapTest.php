@@ -34,7 +34,11 @@ class SitemapTest extends TestCase
             ->assertSee(route('predictions.show', $fixture))
             ->assertSee(route('privacy'))
             ->assertSee(route('support'))
+            ->assertSee(route('pricing'))
+            ->assertSee(route('analyzer.index'))
+            ->assertSee('<lastmod>', false)
             ->assertDontSee(route('dashboard'))
+            ->assertDontSee(route('builder.index'))
             ->assertDontSee(route('admin.dashboard'));
     }
 }

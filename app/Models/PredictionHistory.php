@@ -72,6 +72,21 @@ class PredictionHistory extends Model
         }
     }
 
+    /**
+     * Remove pending archive rows whose prediction is no longer the model's
+     * recommended outcome for that market. Without this a refresh that moves
+     * the favourite leaves an orphaned pending pick that can never settle.
+     */
+    public static function pruneStalePendingForFixture(Fixture $fixture): int
+    {
+        return static::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('status', PredictionStatus::Pending->value)
+            ->whereNotNull('prediction_id')
+            ->whereHas('prediction', fn ($query) => $query->where('is_recommended', false))
+            ->delete();
+    }
+
     public function prediction(): BelongsTo
     {
         return $this->belongsTo(Prediction::class);

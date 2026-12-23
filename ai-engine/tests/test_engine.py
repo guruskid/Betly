@@ -407,6 +407,52 @@ def test_training_persists_a_versioned_model(tmp_path: Path, monkeypatch: pytest
         reload_settings()
 
 
+def test_training_reports_promotion_decision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_MODEL_DIR", str(tmp_path))
+    reload_settings()
+
+    try:
+        with TestClient(app) as client:
+            first = client.post("/train", json={"matches": build_training_matches(), "notes": "pytest dataset"})
+            monkeypatch.setattr(
+                "app.model_store.should_promote_candidate",
+                lambda candidate, active: (False, "Candidate not promoted in test."),
+            )
+            before = (tmp_path / "model.joblib").read_bytes()
+            second = client.post("/train", json={"matches": build_training_matches(), "notes": "pytest dataset"})
+            after = (tmp_path / "model.joblib").read_bytes()
+
+        assert first.status_code == 200
+        assert first.json()["promoted"] is True
+        assert second.status_code == 200
+        assert second.json()["promoted"] is False
+        assert "not promoted" in second.json()["message"]
+        assert before == after
+    finally:
+        monkeypatch.delenv("AI_MODEL_DIR", raising=False)
+        reload_settings()
+
+
+def test_promotion_gate_requires_improvement_without_material_regression() -> None:
+    from app.model_store import should_promote_candidate
+
+    candidate = {"outcome_log_loss": 1.00, "goals_mae": 0.90}
+    active = {"outcome_log_loss": 1.02, "goals_mae": 0.92}
+
+    assert should_promote_candidate(candidate, None)[0] is True
+    assert should_promote_candidate(candidate, active)[0] is True
+    assert should_promote_candidate(active, candidate)[0] is False
+
+    # A tiny gain in one metric cannot excuse a material regression in the other.
+    skewed = {"outcome_log_loss": 0.95, "goals_mae": 0.97}
+    assert should_promote_candidate(skewed, active)[0] is False
+
+    # A near-tie with one small improvement and no material regression can
+    # replace a stale artifact within tolerance.
+    near_tie = {"outcome_log_loss": 1.0199, "goals_mae": 0.9209}
+    assert should_promote_candidate(near_tie, active)[0] is True
+
+
 def test_training_accepts_the_minimum_dataset_size(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AI_MODEL_DIR", str(tmp_path))
     reload_settings()

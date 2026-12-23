@@ -282,8 +282,10 @@ def train_model(request: TrainRequest) -> dict[str, object]:
     baseline_log_loss = float(log_loss(y_out_valid, baseline_probabilities, labels=[0, 1, 2]))
     ml_accuracy = float(accuracy_score(y_out_valid, ml_probabilities.argmax(axis=1)))
 
+    ml_home_predictions = np.asarray(home_regressor.predict(x_valid), dtype=float)
+    ml_away_predictions = np.asarray(away_regressor.predict(x_valid), dtype=float)
     ml_mae = float(
-        (mean_absolute_error(y_home_valid, home_regressor.predict(x_valid)) + mean_absolute_error(y_away_valid, away_regressor.predict(x_valid))) / 2
+        (mean_absolute_error(y_home_valid, ml_home_predictions) + mean_absolute_error(y_away_valid, ml_away_predictions)) / 2
     )
     baseline_goal_predictions = np.asarray(
         [[model.expected_home, model.expected_away] for model in (build_goal_model(match.features) for match in matches[split:])]
@@ -320,6 +322,26 @@ def train_model(request: TrainRequest) -> dict[str, object]:
             "walk_forward_poisson_goals_mae": float(aggregate["poisson_goals_mae"]),
         }
 
+    candidate_served_metrics = _served_validation_metrics(
+        ((1 - outcome_weight) * baseline_probabilities) + (outcome_weight * ml_probabilities),
+        ((1 - goals_weight) * baseline_goal_predictions[:, 0]) + (goals_weight * ml_home_predictions),
+        ((1 - goals_weight) * baseline_goal_predictions[:, 1]) + (goals_weight * ml_away_predictions),
+        y_out_valid,
+        y_home_valid,
+        y_away_valid,
+    )
+
+    active_bundle = load_bundle(force=True)
+    active_validation_metrics = _active_bundle_validation_metrics(active_bundle)
+    candidate_validation_metrics = {
+        "outcome_log_loss": round(ml_log_loss, 4),
+        "goals_mae": round(ml_mae, 4),
+    }
+    promoted, promotion_reason = should_promote_candidate(
+        candidate_validation_metrics,
+        active_validation_metrics,
+    )
+
     # Refit on the complete available history for production inference.
     classifier.fit(x, y_outcome)
     home_regressor.fit(x, y_home)
@@ -337,9 +359,14 @@ def train_model(request: TrainRequest) -> dict[str, object]:
         "outcome_blend_weight": round(outcome_weight, 4),
         "goals_blend_weight": round(goals_weight, 4),
         "ml_active": 1 if outcome_weight > 0 or goals_weight > 0 else 0,
+        "served_outcome_log_loss": round(candidate_served_metrics["outcome_log_loss"], 4),
+        "served_goals_mae": round(candidate_served_metrics["goals_mae"], 4),
         **{key: round(value, 4) for key, value in walk_forward_metrics.items()},
     }
 
+    active_version = (
+        str(active_bundle.get("version", _version(settings))) if active_bundle is not None else None
+    )
     bundle: dict[str, object] = {
         "version": _version(settings),
         "trained_at": datetime.now(UTC).isoformat(),
@@ -355,7 +382,17 @@ def train_model(request: TrainRequest) -> dict[str, object]:
         "metrics": metrics,
         "demo_data": bool(request.notes and "demo" in request.notes.lower()),
         "notes": request.notes,
+        "promoted": promoted,
+        "active_version": str(_version(settings)) if promoted else active_version,
+        "promotion_reason": promotion_reason,
+        "comparison_metrics": {
+            "candidate": candidate_validation_metrics,
+            "active": active_validation_metrics,
+        },
     }
+
+    if not promoted:
+        return bundle
 
     path = settings.model_path
     backup = path.with_suffix(".backup")
@@ -428,6 +465,104 @@ def _blend_weight(baseline_error: float, model_error: float) -> float:
 
     improvement = (baseline_error - model_error) / baseline_error
     return float(np.clip(improvement * 2.0, 0.0, 0.65))
+
+
+def _served_validation_metrics(
+    outcomes: np.ndarray,
+    home_goals: np.ndarray,
+    away_goals: np.ndarray,
+    y_outcome: np.ndarray,
+    y_home: np.ndarray,
+    y_away: np.ndarray,
+) -> dict[str, float]:
+    """Score a bundled model the way production serves it: blended output."""
+    totals = outcomes.sum(axis=1, keepdims=True)
+    normalised = np.clip(outcomes / np.where(totals > 0, totals, 1), 1e-6, 1)
+    normalised = normalised / normalised.sum(axis=1, keepdims=True)
+
+    return {
+        "outcome_log_loss": float(log_loss(y_outcome, normalised, labels=[0, 1, 2])),
+        "goals_mae": float(
+            (mean_absolute_error(y_home, home_goals) + mean_absolute_error(y_away, away_goals)) / 2
+        ),
+    }
+
+
+def _active_bundle_validation_metrics(bundle: dict[str, object] | None) -> dict[str, float] | None:
+    """Use the active artifact's own out-of-sample validation scores.
+
+    Re-running the active model on the candidate's validation slice would leak
+    labels: the active artifact was trained on data that includes most of that
+    slice. Both stored and candidate metrics are computed out-of-sample at
+    their respective training time on the latest chronological slice.
+    """
+    if bundle is None or bundle.get("feature_names") != FEATURE_NAMES:
+        return None
+
+    metrics = bundle.get("metrics")
+    if not isinstance(metrics, dict):
+        return None
+
+    try:
+        return {
+            "outcome_log_loss": float(metrics["outcome_log_loss"]),
+            "goals_mae": float(metrics["goals_mae"]),
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+# A candidate within this margin of the active model is treated as equivalent;
+# the fresh artifact can then replace the old one to keep training and serving
+# feature definitions aligned, provided at least one metric improved.
+PROMOTION_TIE_TOLERANCE = 0.002
+
+
+def should_promote_candidate(
+    candidate: dict[str, float],
+    active: dict[str, float] | None,
+) -> tuple[bool, str]:
+    """Promotion gate: keep the active artifact unless the candidate is better.
+
+    The candidate must not materially regress either outcome log loss or goal
+    MAE. It is promoted when its combined served score improves, or when it is
+    within a small noise margin while improving at least one metric (which
+    allows a fresh artifact with corrected features to replace a stale one).
+    """
+    if active is None:
+        return True, "No active model artifact was present; candidate promoted."
+
+    candidate_score = candidate["outcome_log_loss"] + candidate["goals_mae"]
+    active_score = active["outcome_log_loss"] + active["goals_mae"]
+    outcome_delta = candidate["outcome_log_loss"] - active["outcome_log_loss"]
+    goals_delta = candidate["goals_mae"] - active["goals_mae"]
+    no_material_regression = (
+        outcome_delta <= PROMOTION_TIE_TOLERANCE and goals_delta <= PROMOTION_TIE_TOLERANCE
+    )
+
+    if candidate_score < active_score - 1e-6 and no_material_regression:
+        return (
+            True,
+            f"Candidate promoted: validation score {candidate_score:.4f} vs active {active_score:.4f}.",
+        )
+
+    improved_one = outcome_delta < -1e-5 or goals_delta < -1e-5
+    if (
+        no_material_regression
+        and improved_one
+        and candidate_score <= active_score + PROMOTION_TIE_TOLERANCE
+    ):
+        return (
+            True,
+            f"Candidate promoted within tolerance: validation score {candidate_score:.4f} vs active "
+            f"{active_score:.4f} (outcome delta {outcome_delta:+.4f}, goals delta {goals_delta:+.4f}).",
+        )
+
+    return (
+        False,
+        f"Candidate not promoted: validation score {candidate_score:.4f} vs active {active_score:.4f} "
+        f"(outcome delta {outcome_delta:+.4f}, goals delta {goals_delta:+.4f}).",
+    )
 
 
 def predict_with_bundle(

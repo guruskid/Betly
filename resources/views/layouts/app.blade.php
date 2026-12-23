@@ -5,12 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="theme-color" content="#f5f7f4">
-    <title>@yield('title', 'Betly — Football intelligence, not guesswork')</title>
+    <title>@yield('title', 'Betly — Sport intelligence, not guesswork')</title>
     <meta name="description" content="@yield('description', 'AI-powered football predictions backed by match statistics, historical performance and transparent model probabilities.')">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <meta property="og:title" content="@yield('title', 'Betly — Football intelligence')">
-    <meta property="og:description" content="@yield('description', 'Premium football analytics and transparent probability markets.')">
-    <meta property="og:type" content="website">
     <link rel="preload" as="style" href="{{ asset('assets/app.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/mobile.css') }}">
@@ -28,7 +25,7 @@
             <x-brand-mark class="h-9 w-auto" />
             <span class="font-display text-[24px] font-bold tracking-[-0.04em] text-[#1c1e19]">Betly</span>
         </div>
-        <p class="mt-3 text-[9px] font-bold uppercase tracking-[0.18em] text-[#6f7367]">Football intelligence</p>
+        <p class="mt-3 text-[9px] font-bold uppercase tracking-[0.18em] text-[#6f7367]">Sport intelligence</p>
         <div class="mt-5 h-[2px] w-32 overflow-hidden rounded-full bg-[#e2e6e0]">
             <div class="betly-preload-bar h-full w-1/2 rounded-full bg-[#1f7a4d]"></div>
         </div>
@@ -73,7 +70,7 @@
     <div class="border-b border-white/[0.06]">
         <div class="shell flex items-center justify-between gap-4 py-2 font-mono text-[9px] uppercase tracking-[0.14em] text-slate-500">
             <p class="hidden items-center gap-3 sm:flex">
-                <span class="text-slate-300">Independent football analytics</span>
+                <span class="text-slate-300">Independent sport analytics</span>
                 <span class="h-3 w-px bg-white/10"></span>
                 <span>Probabilities, not guarantees</span>
             </p>
@@ -260,7 +257,7 @@
                 <div>
                     <x-brand />
                     <p class="mt-4 max-w-xs text-[13px] leading-relaxed text-slate-500">
-                        Football intelligence built on transparent statistical models. We show the probability, the reasoning and the historical record — never a guaranteed win.
+                        Sport intelligence built on transparent statistical models. We show the probability, the reasoning and the historical record — never a guaranteed win.
                     </p>
                     <div class="mt-4">
                         @if (\App\Models\SystemSetting::get('football.data_mode', config('football.active_key') ? 'live' : 'demo') === 'demo')

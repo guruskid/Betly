@@ -12,6 +12,7 @@ use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Prediction\KeystoneService;
+use App\Services\Prediction\LeagueTableResolver;
 use App\Services\Prediction\PredictionAnalysisService;
 use App\Services\Prediction\PredictionQualityService;
 use Illuminate\Database\Eloquent\Builder;
@@ -103,6 +104,11 @@ class PredictionController extends Controller
         $this->applyFollowedPriority($query, $request);
 
         $fixtures = $query->orderBy('kickoff_at')->paginate(20)->withQueryString();
+
+        if ($fixtures->currentPage() > 1 && $fixtures->isEmpty()) {
+            abort(404);
+        }
+
         $user = $request->user();
         $marketFilter = $filters['market'] ?? null;
         $selectedMarket = $marketFilter ? PredictionMarket::where('code', $marketFilter)->first() : null;
@@ -127,6 +133,7 @@ class PredictionController extends Controller
 
         return view('predictions.index', [
             'fixtures' => $fixtures,
+            'robots' => $fixtures->isEmpty() ? 'noindex, follow' : 'index, follow',
             'qualityByFixture' => $qualityService->forFixtures($fixtures->getCollection()),
             'leagues' => League::filterOptions(fn (Builder $query) => $query->openForPredictions()->real()),
             'markets' => $markets,
@@ -210,6 +217,7 @@ class PredictionController extends Controller
         PredictionQualityService $qualityService,
         PlanAccessService $access,
         PredictionAnalysisService $analysisService,
+        LeagueTableResolver $leagueTable,
     ): View {
         $fixture->load([
             'league',
@@ -271,6 +279,10 @@ class PredictionController extends Controller
             ->whereIn('team_id', [$fixture->home_team_id, $fixture->away_team_id])
             ->get()
             ->keyBy('team_id');
+
+        if ($standings->isEmpty()) {
+            $standings = $leagueTable->positions($fixture->league, $fixture->kickoff_at, $fixture->season);
+        }
 
         $analysis = $analysisService->forFixture($fixture);
 

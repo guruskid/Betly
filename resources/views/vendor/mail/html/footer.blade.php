@@ -14,7 +14,7 @@ You are receiving this email because this address is registered to a Betly accou
 <a href="{{ route('home') }}" style="color: #567061; text-decoration: underline;">Open Betly</a>
 </p>
 <p class="legal" style="color: #8d998f; font-size: 11px; line-height: 1.7; margin: 0 0 10px; text-align: center;">
-Betly is a football analytics service, not a bookmaker. Model probabilities are estimates, not guarantees.
+Betly is a sport analytics service, not a bookmaker. Model probabilities are estimates, not guarantees.
 Never stake money you cannot afford to lose. 18+ only. If gambling is affecting your life, stop and seek support.
 </p>
 <div class="legal" style="color: #8d998f; font-size: 11px; line-height: 1.7; margin: 0 0 18px; text-align: center;">

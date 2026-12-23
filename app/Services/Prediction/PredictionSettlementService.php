@@ -91,6 +91,8 @@ class PredictionSettlementService
                 $settledPredictions->push($prediction->fresh(['fixture.league', 'fixture.homeTeam', 'fixture.awayTeam', 'market', 'result']));
                 $settled++;
             }
+
+            PredictionHistory::pruneStalePendingForFixture($fixture);
         });
 
         if ($notify) {

@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
-@section('title', 'Prediction history — Betly')
-@section('description', 'Settled results for live predictions and the retrospective model record, with clearly-labelled backtests.')
+@section('title', 'Football Prediction Results & Model Accuracy Record | Betly')
+@section('description', 'Settled results for Betly football predictions and the retrospective model record, with clearly labelled backtests and transparent accuracy history.')
 
 @include('partials.meta')
 
@@ -110,13 +110,29 @@
 
                 <div class="divide-y divide-[#edf0eb]">
                     @foreach ($history as $row)
-                        <div class="grid gap-2 px-4 py-3 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_140px_80px_120px_80px] md:items-center md:gap-3">
+                        @php
+                            $score = $row->snapshot['score'] ?? null;
+                            $matchUrl = $row->fixture_id ? route('results.show', $row->fixture_id) : null;
+                        @endphp
+                        <div class="grid gap-2 px-4 py-3 transition hover:bg-[#fbfcfa] md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_140px_80px_120px_80px] md:items-center md:gap-3">
                             <div class="min-w-0">
-                                <p class="truncate text-[12px] font-semibold text-slate-200">{{ $row->fixture_label }}</p>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    @if ($matchUrl)
+                                        <a href="{{ $matchUrl }}" class="truncate text-[12px] font-semibold text-slate-200 hover:text-[#1d7047] hover:underline">{{ $row->fixture_label }}</a>
+                                    @else
+                                        <p class="truncate text-[12px] font-semibold text-slate-200">{{ $row->fixture_label }}</p>
+                                    @endif
+                                    @if ($score && isset($score['home'], $score['away']))
+                                        <span class="shrink-0 rounded bg-[#f5f7f4] px-1.5 py-0.5 font-mono text-[9px] font-bold tabular text-slate-300">{{ $score['home'] }}–{{ $score['away'] }}</span>
+                                    @endif
+                                </div>
                                 <p class="text-[9px] text-slate-500">
                                     {{ $row->league_name }}
                                     @if ($row->is_backtest)
                                         <span class="ml-1 rounded-full border border-[#e4d9bd] bg-[#fbf6e8] px-1.5 py-0.5 text-[7px] font-bold uppercase tracking-[0.06em] text-[#8a6b2a]" title="Scored retrospectively by the current model after the match finished. These matches were part of the model's training data, so the hit rate is optimistic.">backtest</span>
+                                    @endif
+                                    @if ($matchUrl)
+                                        <a href="{{ $matchUrl }}" class="ml-1.5 inline-flex items-center gap-0.5 font-semibold text-[#1d7047] hover:underline">View match <i data-lucide="arrow-up-right" class="h-2.5 w-2.5"></i></a>
                                     @endif
                                 </p>
                             </div>

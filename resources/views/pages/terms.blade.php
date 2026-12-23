@@ -27,7 +27,7 @@
                     <h2 class="font-display text-[25px] font-bold text-white">The short version</h2>
                     <div class="mt-4 space-y-3">
                         @foreach ([
-                            ['You must be 18 or older', 'Betly is a football analytics service for adults. Use it only where that is legal for you.'],
+                            ['You must be 18 or older', 'Betly is a sport analytics service for adults. Use it only where that is legal for you.'],
                             ['We are not a bookmaker', 'We do not take stakes, hold your money or pay winnings. Bets happen at your bookmaker, under their rules.'],
                             ['Probabilities are estimates', 'Our numbers are the model\'s best guess, not a promise. A likely pick can still lose.'],
                             ['A code is not a bet', 'A booking code only moves your selections to the bookmaker. Nothing is staked until you place it.'],

@@ -168,6 +168,9 @@ class TrainResponse(BaseModel):
     version: str
     metrics: dict[str, float | int | str | None]
     message: str
+    promoted: bool = True
+    active_version: str | None = None
+    promotion_reason: str | None = None
 
 
 class BacktestRequest(BaseModel):

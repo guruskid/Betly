@@ -22,7 +22,7 @@ class EmailTemplateTest extends TestCase
         $this->assertSame('Verify your Betly email address', $mail->subject);
         $this->assertStringContainsString('Confirm this email address', $html);
         $this->assertStringContainsString('Verify email address', $html);
-        $this->assertStringContainsString('Football intelligence, not guesswork', $html);
+        $this->assertStringContainsString('Sport intelligence, not guesswork', $html);
         $this->assertStringContainsString('The Betly team', $html);
     }
 

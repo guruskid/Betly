@@ -34,15 +34,17 @@ class TrainingDatasetBuilder
                 ->orderBy('id')
                 ->get();
 
-            $table = [];
+            $tables = [];
 
             foreach ($fixtures as $fixture) {
                 if (! $includeDemo && (($fixture->external_payload['demo'] ?? false) === true)) {
                     continue;
                 }
 
-                $homePosition = $this->positionFor($table, $fixture->home_team_id);
-                $awayPosition = $this->positionFor($table, $fixture->away_team_id);
+                $season = (int) ($fixture->season ?? 0);
+                $tables[$season] ??= [];
+                $homePosition = $this->positionFor($tables[$season], $fixture->home_team_id);
+                $awayPosition = $this->positionFor($tables[$season], $fixture->away_team_id);
 
                 try {
                     $featurePayload = $this->features->build($fixture, $homePosition, $awayPosition, false);
@@ -66,7 +68,7 @@ class TrainingDatasetBuilder
                     'ht_away_goals' => $fixture->ht_away_score !== null ? (int) $fixture->ht_away_score : null,
                 ];
 
-                $this->updateTable($table, $fixture);
+                $this->updateTable($tables[$season], $fixture);
             }
         });
 

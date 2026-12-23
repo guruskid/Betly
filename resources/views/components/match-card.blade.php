@@ -21,7 +21,7 @@
             @if ($fixture->league->logo_url)
                 <img src="{{ $fixture->league->logo_url }}" alt="" class="h-4 w-4 rounded-[2px] object-contain opacity-80" loading="lazy">
             @endif
-            <p class="truncate text-[11px] font-medium text-slate-300">{{ $fixture->league->name }}</p>
+            <p class="truncate text-[11px] font-medium text-slate-300"><a href="{{ route('leagues.show', $fixture->league) }}" class="hover:text-slate-100 hover:underline">{{ $fixture->league->name }}</a></p>
             <span class="text-slate-700">/</span>
             <p class="shrink-0 font-mono text-[9px] uppercase tracking-[0.08em] text-slate-500">{{ $dateLabel }}</p>
         </div>
@@ -36,7 +36,7 @@
         <div class="flex items-center justify-between gap-3 py-1.5">
             <div class="flex min-w-0 items-center gap-2.5">
                 <x-team-crest :team="$fixture->homeTeam" size="sm" />
-                <span class="truncate text-[13px] font-medium text-slate-100">{{ $fixture->homeTeam->name }}</span>
+                <a href="{{ route('teams.show', $fixture->homeTeam) }}" class="truncate text-[13px] font-medium text-slate-100 hover:text-white hover:underline">{{ $fixture->homeTeam->name }}</a>
             </div>
             @if ($fixture->scoreline())
                 <span class="font-mono text-sm font-semibold tabular text-slate-100">{{ $fixture->home_score }}</span>
@@ -46,7 +46,7 @@
         <div class="flex items-center justify-between gap-3 py-1.5">
             <div class="flex min-w-0 items-center gap-2.5">
                 <x-team-crest :team="$fixture->awayTeam" size="sm" />
-                <span class="truncate text-[13px] font-medium text-slate-100">{{ $fixture->awayTeam->name }}</span>
+                <a href="{{ route('teams.show', $fixture->awayTeam) }}" class="truncate text-[13px] font-medium text-slate-100 hover:text-white hover:underline">{{ $fixture->awayTeam->name }}</a>
             </div>
             @if ($fixture->scoreline())
                 <span class="font-mono text-sm font-semibold tabular text-slate-100">{{ $fixture->away_score }}</span>

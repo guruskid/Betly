@@ -23,7 +23,7 @@
             <div>
                 <x-brand />
                 <div class="mt-24 max-w-md">
-                    <p class="font-mono text-[9px] uppercase tracking-[0.18em] text-slate-500">Football intelligence</p>
+                    <p class="font-mono text-[9px] uppercase tracking-[0.18em] text-slate-500">Sport intelligence</p>
                     <h1 class="mt-5 font-display text-[44px] font-bold leading-[1.04] tracking-[-0.02em] text-slate-100">
                         Read the game<br><span class="text-electric-300">before it happens.</span>
                     </h1>

@@ -14,7 +14,7 @@
                 <p class="kicker mt-5"><span class="h-px w-6 bg-electric-400/60"></span> Privacy & data protection</p>
                 <h1 class="mt-3 font-display text-[40px] font-bold leading-tight tracking-tight text-white sm:text-5xl">Your data, <span class="text-electric-300">handled with care.</span></h1>
                 <p class="mt-5 text-base leading-relaxed text-slate-400">
-                    Betly is a football analytics service. This notice explains what personal data we collect, why we process it, and the rights you have under the Nigeria Data Protection Act 2023.
+                    Betly is a sport analytics service. This notice explains what personal data we collect, why we process it, and the rights you have under the Nigeria Data Protection Act 2023.
                 </p>
             </div>
         </div>

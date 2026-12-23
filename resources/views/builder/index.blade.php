@@ -3,7 +3,7 @@
 @section('title', 'Prediction builder — Betly')
 @section('description', 'Select model predictions across markets and prepare a SportyBet, Bet9ja or BetKing-compatible slip. Real booking codes only.')
 
-@include('partials.meta')
+@include('partials.meta', ['robots' => 'noindex, follow'])
 
 @php
     $selectedProbability = $selections->reduce(fn ($carry, $prediction) => $carry * ((float) $prediction->probability / 100), 1.0) * 100;

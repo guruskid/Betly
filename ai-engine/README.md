@@ -1,6 +1,6 @@
 # Betly AI Engine
 
-A small, versioned FastAPI service that turns leakage-safe football features into a consistent probability distribution across fourteen markets.
+A small, versioned FastAPI service that turns leakage-safe sport features into a consistent probability distribution across fourteen markets.
 
 ## Model
 

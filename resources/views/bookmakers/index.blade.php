@@ -1,9 +1,32 @@
 @extends('layouts.app')
 
-@section('title', 'SportyBet, Bet9ja & BetKing booking codes — Betly')
-@section('description', 'How Betly prepares SportyBet, Bet9ja and BetKing-compatible betting slips, and why codes are only displayed after bookmaker confirmation.')
+@section('title', 'SportyBet, Bet9ja & BetKing Booking Codes — Betly')
+@section('description', 'How Betly creates SportyBet, Bet9ja and BetKing betting slips and booking codes — verified by each bookmaker, or a copy-ready manual list if unavailable.')
 
-@include('partials.meta')
+@php
+    $faqs = [
+        [
+            'question' => 'Does Betly generate real SportyBet, Bet9ja and BetKing booking codes?',
+            'answer' => 'When the bookmaker confirms the selections through its own booking flow, Betly displays the confirmed code. If the bookmaker is not listing a selection, Betly gives you a copy-ready manual transfer list instead.',
+        ],
+        [
+            'question' => 'What happens if a bookmaker cannot create a code?',
+            'answer' => 'You receive a clear list of selections to copy into the bookmaker app, labelled as a manual transfer. Betly never invents or imitates a booking code.',
+        ],
+        [
+            'question' => 'Is a booking code the same as placing a bet?',
+            'answer' => 'No. A booking code only loads the selections into the bookmaker slip. You still choose your stake and confirm the bet inside the bookmaker app or website.',
+        ],
+        [
+            'question' => 'Which bookmakers does Betly support?',
+            'answer' => 'Betly prepares slips for SportyBet, Bet9ja and BetKing. Availability of a specific market can vary by bookmaker and match, so the builder flags unsupported selections before you create a slip.',
+        ],
+    ];
+@endphp
+
+@include('partials.meta', [
+    'structuredData' => \App\Support\SeoStructuredData::faq($faqs),
+])
 
 @section('content')
     <section class="relative border-b border-white/[0.07]">
@@ -102,6 +125,19 @@
                     @endforeach
                 </div>
                 <a href="{{ route('responsible-gambling') }}" class="btn-secondary btn-sm mt-5 w-full">Responsible gambling resources</a>
+            </div>
+        </div>
+
+        <div class="surface mt-10 p-6 sm:p-8">
+            <p class="kicker"><i data-lucide="info" class="h-3.5 w-3.5"></i> FAQ</p>
+            <h2 class="mt-2 font-display text-[21px] font-bold text-white">Booking-code questions, answered</h2>
+            <div class="mt-6 grid gap-5 md:grid-cols-2">
+                @foreach ($faqs as $faq)
+                    <div class="rounded-xl border border-white/[0.06] bg-white/[0.025] p-4">
+                        <h3 class="text-xs font-semibold text-white">{{ $faq['question'] }}</h3>
+                        <p class="mt-2 text-[11px] leading-relaxed text-slate-400">{{ $faq['answer'] }}</p>
+                    </div>
+                @endforeach
             </div>
         </div>
     </section>

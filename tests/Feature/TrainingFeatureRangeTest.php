@@ -7,6 +7,7 @@ use App\Models\League;
 use App\Models\MatchStatistic;
 use App\Models\Team;
 use App\Services\Prediction\FixtureFeatureBuilder;
+use App\Services\Prediction\TrainingDatasetBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -74,6 +75,104 @@ class TrainingFeatureRangeTest extends TestCase
         $this->assertSame(10, $features['league']['sample_size']);
         $this->assertNotNull($features['league']['home_win_rate']);
         $this->assertNotNull($features['league']['draw_rate']);
+    }
+
+    public function test_team_positions_are_computed_from_results_when_standings_table_is_empty(): void
+    {
+        [$league, $home, $away] = $this->makeLeagueAndTeams();
+        $third = Team::factory()->create();
+
+        Fixture::factory()->finished(2, 0)->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'kickoff_at' => now()->subDays(5),
+        ]);
+        Fixture::factory()->finished(1, 0)->create([
+            'league_id' => $league->id,
+            'home_team_id' => $away->id,
+            'away_team_id' => $third->id,
+            'kickoff_at' => now()->subDays(4),
+        ]);
+        Fixture::factory()->finished(1, 0)->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $third->id,
+            'kickoff_at' => now()->subDays(3),
+        ]);
+
+        $fixture = Fixture::factory()->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'kickoff_at' => now()->addDay(),
+        ]);
+
+        $features = app(FixtureFeatureBuilder::class)->build($fixture);
+
+        $this->assertSame(1, $features['home']['standing_position']);
+        $this->assertSame(2, $features['away']['standing_position']);
+    }
+
+    public function test_positions_reset_when_the_season_changes(): void
+    {
+        [$league, $home, $away] = $this->makeLeagueAndTeams();
+
+        Fixture::factory()->finished(5, 0)->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'season' => 2025,
+            'kickoff_at' => now()->subMonths(6),
+        ]);
+
+        $fixture = Fixture::factory()->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'season' => 2026,
+            'kickoff_at' => now()->addDay(),
+        ]);
+
+        $features = app(FixtureFeatureBuilder::class)->build($fixture);
+
+        $this->assertNull($features['home']['standing_position']);
+        $this->assertNull($features['away']['standing_position']);
+    }
+
+    public function test_training_dataset_positions_are_scoped_to_the_fixture_season(): void
+    {
+        [$league, $home, $away] = $this->makeLeagueAndTeams();
+        $third = Team::factory()->create();
+
+        Fixture::factory()->finished(5, 0)->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'season' => 2025,
+            'kickoff_at' => now()->subYear(),
+        ]);
+        Fixture::factory()->finished(1, 0)->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $third->id,
+            'season' => 2026,
+            'kickoff_at' => now()->subMonth(),
+        ]);
+        $target = Fixture::factory()->finished(1, 0)->create([
+            'league_id' => $league->id,
+            'home_team_id' => $home->id,
+            'away_team_id' => $away->id,
+            'season' => 2026,
+            'kickoff_at' => now()->subDay(),
+        ]);
+
+        $dataset = app(TrainingDatasetBuilder::class)->build(true);
+        $match = collect($dataset['matches'])->firstWhere('fixture_id', $target->id);
+
+        $this->assertNotNull($match);
+        $this->assertSame(1, $match['features']['home']['standing_position']);
+        $this->assertNull($match['features']['away']['standing_position']);
     }
 
     public function test_feature_builder_populates_conceded_h2h_and_consensus_market_data(): void

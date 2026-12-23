@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
-@section('title', 'Bet-code analyzer — Betly')
-@section('description', 'Enter a booking code and Betly resolves every game, then scores the whole slip automatically.')
+@section('title', 'Bet-Code Analyzer for SportyBet, Bet9ja & BetKing | Betly')
+@section('description', 'Enter a SportyBet, Bet9ja or BetKing booking code and Betly resolves every game, then scores each leg with model probabilities and bookmaker-implied odds.')
 
 @include('partials.meta')
 
@@ -245,7 +245,7 @@
                                             @if ($leg['fixture_id'] !== null)
                                                 <p class="text-[7px] font-bold uppercase tracking-[0.05em] text-slate-500" title="Betly models match markets only. Combo and player-prop legs stay at the bookmaker price.">odds only</p>
                                             @else
-                                                <p class="text-[7px] font-bold uppercase tracking-[0.05em] text-slate-500" title="This fixture is not in Betly's dataset, so only the bookmaker price is available.">no match</p>
+                                                <p class="text-[7px] font-bold uppercase tracking-[0.05em] text-slate-500" title="This fixture is not covered by Betly's football feed, so only the bookmaker price is available.">Not covered</p>
                                             @endif
                                         @endif
                                     </td>

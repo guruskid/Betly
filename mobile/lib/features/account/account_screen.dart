@@ -487,7 +487,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Football intelligence, not guesswork.',
+                  'Sport intelligence, not guesswork.',
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFamily,
                     fontSize: 11,

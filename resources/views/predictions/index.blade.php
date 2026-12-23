@@ -1,9 +1,22 @@
 @extends('layouts.app')
 
-@section('title', 'Predictions — Betly')
-@section('description', 'All upcoming football predictions with model probabilities and confidence.')
+@section('title', 'Football Predictions & Upcoming Match Probabilities | Betly')
+@section('description', 'Browse upcoming football predictions with model probabilities, confidence ratings, recent form and bookmaker odds. Every call is transparent — never a guarantee.')
 
-@include('partials.meta')
+@php
+    $itemList = \App\Support\SeoStructuredData::itemList(
+        'Upcoming football predictions',
+        $fixtures->getCollection()->values()->map(fn ($fixture): array => [
+            'name' => $fixture->fixtureLabel().' prediction',
+            'url' => route('predictions.show', $fixture),
+        ])->all(),
+    );
+@endphp
+
+@include('partials.meta', [
+    'robots' => $robots ?? 'index, follow',
+    'structuredData' => $itemList ?? [],
+])
 
 @php $freeMarkets = config('plans.free_markets', []); @endphp
 
@@ -107,7 +120,7 @@
                                 <p class="text-[11px] font-bold tabular text-slate-200">
                                     @include('partials.fixture-clock', ['fixture' => $fixture])
                                 </p>
-                                <p class="truncate text-[9px] text-slate-500">{{ $fixture->league->short_name }}</p>
+                                <a href="{{ route('leagues.show', $fixture->league) }}" class="block truncate text-[9px] text-slate-500 hover:text-[#1d7047] hover:underline">{{ $fixture->league->short_name }}</a>
                             </div>
 
                             <div class="flex items-center gap-2.5">
@@ -116,7 +129,7 @@
                                     <x-team-crest :team="$fixture->awayTeam" size="xs" />
                                 </div>
                                 <div class="min-w-0">
-                                    <p class="truncate text-[12px] font-semibold text-slate-200">{{ $fixture->homeTeam->name }} <span class="font-normal text-slate-500">vs</span> {{ $fixture->awayTeam->name }}</p>
+                                    <p class="truncate text-[12px] font-semibold text-slate-200"><a href="{{ route('teams.show', $fixture->homeTeam) }}" class="hover:text-white hover:underline">{{ $fixture->homeTeam->name }}</a> <span class="font-normal text-slate-500">vs</span> <a href="{{ route('teams.show', $fixture->awayTeam) }}" class="hover:text-white hover:underline">{{ $fixture->awayTeam->name }}</a></p>
                                     <p class="mt-0.5 flex items-center gap-1.5 text-[9px] text-slate-500">
                                         <span class="truncate">@if($fixture->venue) {{ $fixture->venue }} @else {{ $fixture->league->name }} @endif</span>
                                         @if ($fixture->has_analysis ?? false)

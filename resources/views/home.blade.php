@@ -1,10 +1,15 @@
 @extends('layouts.app')
 
 @section('hide-footer', '1')
-@section('title', 'Prediction desk — Betly')
-@section('description', 'Live football predictions, match probabilities and a bet slip in one place.')
+@section('title', 'Football Predictions Today & AI Match Odds | Betly')
+@section('description', 'AI football predictions for today and upcoming matches: transparent model probabilities, confidence ratings, recent form, head-to-head stats and a bet slip.')
 
-@include('partials.meta')
+@include('partials.meta', [
+    'structuredData' => [
+        \App\Support\SeoStructuredData::organization(),
+        \App\Support\SeoStructuredData::website(),
+    ],
+])
 
 @php
     $selectedFixtureId = $selected?->id;
@@ -25,12 +30,14 @@
         <div class="mb-3 overflow-hidden brand-band rounded-xl px-4 py-3.5 sm:px-5">
             <div class="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                    <div class="flex items-center gap-2 text-[9px] font-bold uppercase tracking-[0.12em] text-[#9ebbaa]">
+                    <div class="flex flex-wrap items-center gap-2 text-[9px] font-bold uppercase tracking-[0.12em] text-[#9ebbaa]">
+                        <span>Prediction desk</span>
+                        <span class="h-3 w-px bg-white/15"></span>
                         <span>{{ now()->format('l, j F') }}</span>
                         <span class="h-3 w-px bg-white/15"></span>
                         <span class="{{ $dataMode === 'demo' ? 'text-[#e4c98f]' : 'text-[#c7e2d0]' }}">{{ $dataMode === 'demo' ? 'Sample data' : 'Live data' }}</span>
                     </div>
-                    <h1 class="mt-1 font-display text-[26px] font-bold tracking-[-0.03em] text-[#f7f5ee]">Prediction desk</h1>
+                    <h1 class="mt-1 font-display text-[26px] font-bold tracking-[-0.03em] text-[#f7f5ee]">Football predictions today</h1>
                     @if ($sampleFallback ?? false)
                         <p class="mt-1 text-[9px] font-semibold text-[#e4c98f]">No live fixtures in this view — showing the labelled sample dataset instead.</p>
                     @endif
@@ -369,14 +376,19 @@
                                         <div class="rounded-lg border border-[#e8ece7]">
                                             <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] bg-[#fafcf9] px-3 py-2">
                                                 <p class="text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">{{ $market->name }}</p>
-                                                @if (! $fixtureInSlip)
-                                                    <form method="POST" action="{{ route('builder.add', $top) }}" data-builder-add>
-                                                        @csrf
-                                                        <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f3f8f4] px-2 py-1 text-[9px] font-bold uppercase tracking-[0.05em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $top->outcome_label }} to slip">
-                                                            <i data-lucide="plus" class="h-3 w-3"></i> Add
-                                                        </button>
-                                                    </form>
-                                                @endif
+                                                <div class="flex items-center gap-1.5">
+                                                    @unless ($group->contains(fn ($prediction): bool => $prediction->is_recommended))
+                                                        <span class="rounded-full border border-[#e3e8e2] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-slate-500">No strong call</span>
+                                                    @endunless
+                                                    @if (! $fixtureInSlip)
+                                                        <form method="POST" action="{{ route('builder.add', $top) }}" data-builder-add>
+                                                            @csrf
+                                                            <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f3f8f4] px-2 py-1 text-[9px] font-bold uppercase tracking-[0.05em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $top->outcome_label }} to slip">
+                                                                <i data-lucide="plus" class="h-3 w-3"></i> Add
+                                                            </button>
+                                                        </form>
+                                                    @endif
+                                                </div>
                                             </div>
                                             <div class="divide-y divide-[#f1f4ef]">
                                                 @foreach ($outcomes as $outcome)

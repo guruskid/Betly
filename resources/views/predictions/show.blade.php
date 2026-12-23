@@ -1,14 +1,21 @@
 @extends('layouts.app')
 
 @section('title', $fixture->fixtureLabel().' prediction & analysis — Betly')
-@section('description', 'Model probabilities, recent form, head-to-head and market analysis for '.$fixture->fixtureLabel().'.')
+@section('description', 'AI football prediction for '.$fixture->fixtureLabel().' in '.$fixture->league->name.' on '.$fixture->kickoff_at->format('D j M Y').': model probabilities, recent form, head-to-head and market analysis.')
 
 @include('partials.meta', [
     'canonicalUrl' => route('predictions.show', $fixture),
     'robots' => $robots ?? 'index, follow',
     'socialImage' => $fixture->homeTeam->logo_url ? (str_starts_with($fixture->homeTeam->logo_url, 'http') ? $fixture->homeTeam->logo_url : asset($fixture->homeTeam->logo_url)) : asset('favicon.svg'),
     'metaType' => 'article',
-    'structuredData' => \App\Support\EventStructuredData::forFixture($fixture),
+    'structuredData' => [
+        \App\Support\EventStructuredData::forFixture($fixture),
+        \App\Support\SeoStructuredData::breadcrumbs([
+            ['name' => 'Prediction desk', 'url' => route('home')],
+            ['name' => 'Predictions', 'url' => route('predictions.index')],
+            ['name' => $fixture->fixtureLabel(), 'url' => route('predictions.show', $fixture)],
+        ]),
+    ],
 ])
 
 @php
@@ -52,7 +59,7 @@
             <div class="grid gap-5 p-5 lg:grid-cols-[1fr_300px] lg:gap-8 lg:p-6">
                 <div>
                     <div class="flex flex-wrap items-center gap-2 text-[9px] font-bold uppercase tracking-[0.12em] text-[#9ebbaa]">
-                        <span>{{ $fixture->league->name }}</span>
+                        <a href="{{ route('leagues.show', $fixture->league) }}" class="hover:text-[#f7f5ee] hover:underline">{{ $fixture->league->name }}</a>
                         <span class="h-3 w-px bg-white/15"></span>
                         <span>{{ $fixture->kickoff_at->format('D j M Y · H:i') }}</span>
                         @if ($fixture->venue)
@@ -68,7 +75,7 @@
                         <div class="flex min-w-0 items-center gap-3">
                             <x-team-crest :team="$fixture->homeTeam" size="lg" />
                             <div class="min-w-0">
-                                <p class="truncate text-[15px] font-bold text-[#f7f5ee] sm:text-lg">{{ $fixture->homeTeam->name }}</p>
+                                <a href="{{ route('teams.show', $fixture->homeTeam) }}" class="block truncate text-[15px] font-bold text-[#f7f5ee] hover:underline sm:text-lg">{{ $fixture->homeTeam->name }}</a>
                                 <p class="mt-0.5 text-[9px] text-[#9ebbaa]">
                                     @if (isset($standings[$fixture->home_team_id]))
                                         {{ $standings[$fixture->home_team_id]->position }}{{ match($standings[$fixture->home_team_id]->position) { 1 => 'st', 2 => 'nd', 3 => 'rd', default => 'th' } }} in league
@@ -99,7 +106,7 @@
 
                         <div class="flex min-w-0 items-center justify-end gap-3 text-right">
                             <div class="min-w-0">
-                                <p class="truncate text-[15px] font-bold text-[#f7f5ee] sm:text-lg">{{ $fixture->awayTeam->name }}</p>
+                                <a href="{{ route('teams.show', $fixture->awayTeam) }}" class="block truncate text-[15px] font-bold text-[#f7f5ee] hover:underline sm:text-lg">{{ $fixture->awayTeam->name }}</a>
                                 <p class="mt-0.5 text-[9px] text-[#9ebbaa]">
                                     @if (isset($standings[$fixture->away_team_id]))
                                         {{ $standings[$fixture->away_team_id]->position }}{{ match($standings[$fixture->away_team_id]->position) { 1 => 'st', 2 => 'nd', 3 => 'rd', default => 'th' } }} in league
@@ -251,16 +258,21 @@
                                             <p class="truncate text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">{{ $market->name }}</p>
                                             <p class="text-[8px] uppercase tracking-[0.04em] text-slate-500">{{ $categories[$market->category] ?? $market->category }}</p>
                                         </div>
-                                        @if (! $fixtureInSlip && $fixture->isPredictionOpen())
-                                            <form method="POST" action="{{ route('builder.add', $top) }}">
-                                                @csrf
-                                                <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f3f8f4] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $top->outcome_label }} to slip">
-                                                    <i data-lucide="plus" class="h-2.5 w-2.5"></i> Add
-                                                </button>
-                                            </form>
-                                        @elseif ($fixtureInSlip)
-                                            <span class="text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">In slip</span>
-                                        @endif
+                                        <div class="flex items-center gap-1.5">
+                                            @unless ($group->contains(fn ($prediction): bool => $prediction->is_recommended))
+                                                <span class="rounded-full border border-[#e3e8e2] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-slate-500">No strong call</span>
+                                            @endunless
+                                            @if (! $fixtureInSlip && $fixture->isPredictionOpen())
+                                                <form method="POST" action="{{ route('builder.add', $top) }}">
+                                                    @csrf
+                                                    <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f3f8f4] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $top->outcome_label }} to slip">
+                                                        <i data-lucide="plus" class="h-2.5 w-2.5"></i> Add
+                                                    </button>
+                                                </form>
+                                            @elseif ($fixtureInSlip)
+                                                <span class="text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">In slip</span>
+                                            @endif
+                                        </div>
                                     </div>
                                     <div class="divide-y divide-[#f1f4ef]">
                                         @foreach ($outcomes as $outcome)

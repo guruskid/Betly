@@ -3,6 +3,11 @@
 @section('title', 'Switch to '.$plan->name.' — Betly')
 @section('description', 'Confirm your Betly plan change before continuing to checkout.')
 
+@include('partials.meta', [
+    'canonicalUrl' => route('pricing'),
+    'robots' => 'noindex, nofollow',
+])
+
 @section('content')
     @php
         $estimatedEnd = match ($plan->billing_period) {

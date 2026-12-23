@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('title', $team->name.' team predictions, form & fixtures — Betly')
-@section('description', 'Upcoming fixtures, recent results, standings and available prediction analysis for '.$team->name.'.')
+@section('description', 'AI football predictions, upcoming fixtures, recent form, results and league standings for '.$team->name.($team->country ? ' ('.$team->country.')' : '').'.')
 
 @php
     $teamImage = $team->logo_url
@@ -12,16 +12,27 @@
     'canonicalUrl' => route('teams.show', $team),
     'socialImage' => $teamImage,
     'structuredData' => [
-        '@context' => 'https://schema.org',
-        '@type' => 'SportsTeam',
-        'name' => $team->name,
-        'url' => route('teams.show', $team),
-        'image' => $teamImage,
+        [
+            '@context' => 'https://schema.org',
+            '@type' => 'SportsTeam',
+            'name' => $team->name,
+            'url' => route('teams.show', $team),
+            'image' => $teamImage,
+        ],
+        \App\Support\SeoStructuredData::breadcrumbs([
+            ['name' => 'Home', 'url' => route('home')],
+            ['name' => $team->name, 'url' => route('teams.show', $team)],
+        ]),
     ],
 ])
 
 @section('content')
     <div class="shell py-6">
+        <nav class="mb-3 flex items-center gap-2 text-[10px] text-slate-500" aria-label="Breadcrumb">
+            <a href="{{ route('home') }}" class="hover:text-slate-200">Home</a>
+            <i data-lucide="chevron-right" class="h-3 w-3"></i>
+            <span class="truncate text-slate-300">{{ $team->name }}</span>
+        </nav>
         <section class="brand-band rounded-xl p-6">
             <div class="flex flex-wrap items-center gap-4">
                 <x-team-crest :team="$team" size="lg" />

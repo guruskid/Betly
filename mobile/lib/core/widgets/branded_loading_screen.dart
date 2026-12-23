@@ -30,7 +30,7 @@ class _BrandedLoadingScreenState extends State<BrandedLoadingScreen>
 
     return Semantics(
       liveRegion: true,
-      label: 'Loading Betly football predictions',
+      label: 'Loading Betly sport predictions',
       child: Material(
         color: colors.canvas,
         child: Center(
@@ -40,7 +40,7 @@ class _BrandedLoadingScreenState extends State<BrandedLoadingScreen>
               const BrandLockup(size: 32),
               const SizedBox(height: 10),
               Text(
-                'FOOTBALL INTELLIGENCE',
+                'SPORT INTELLIGENCE',
                 style: TextStyle(
                   fontFamily: AppTheme.monoFamily,
                   fontSize: 8,

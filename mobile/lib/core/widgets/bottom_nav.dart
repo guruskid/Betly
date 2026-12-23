@@ -17,8 +17,8 @@ class BetlyBottomNav extends StatelessWidget {
     (label: 'Today', icon: Icons.bolt_outlined, activeIcon: Icons.bolt_rounded),
     (
       label: 'Predictions',
-      icon: Icons.sports_soccer_outlined,
-      activeIcon: Icons.sports_soccer,
+      icon: Icons.sports_outlined,
+      activeIcon: Icons.sports,
     ),
     (
       label: 'Analyzer',

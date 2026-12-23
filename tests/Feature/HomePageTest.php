@@ -48,6 +48,46 @@ class HomePageTest extends TestCase
             ->assertSee($canonical, false);
     }
 
+    public function test_prediction_builder_is_noindexed_with_a_clean_canonical(): void
+    {
+        $this->seed();
+
+        $canonical = '<link rel="canonical" href="'.route('builder.index').'">';
+
+        $this->get('/builder')
+            ->assertOk()
+            ->assertSee('<meta name="robots" content="noindex, follow">', false)
+            ->assertSee($canonical, false);
+
+        $this->get('/builder?bookmaker=sportybet')
+            ->assertOk()
+            ->assertSee('<meta name="robots" content="noindex, follow">', false)
+            ->assertSee($canonical, false);
+    }
+
+    public function test_home_and_methodology_pages_expose_structured_data(): void
+    {
+        $this->seed();
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('"@type":"Organization"', false)
+            ->assertSee('"@type":"WebSite"', false)
+            ->assertSee('"@type":"SearchAction"', false)
+            ->assertSee('<meta property="og:site_name" content="Betly">', false);
+
+        $this->get('/how-it-works')
+            ->assertOk()
+            ->assertSee('"@type":"FAQPage"', false)
+            ->assertSee('Football prediction questions, answered')
+            ->assertSee('Is Betly a bookmaker?');
+
+        $this->get('/bookmakers')
+            ->assertOk()
+            ->assertSee('"@type":"FAQPage"', false)
+            ->assertSee('Booking-code questions, answered');
+    }
+
     public function test_public_information_pages_are_available(): void
     {
         $this->seed();

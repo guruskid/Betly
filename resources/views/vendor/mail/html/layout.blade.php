@@ -32,7 +32,7 @@
 {!! $head ?? '' !!}
 </head>
 <body style="margin: 0; padding: 0; width: 100% !important; background-color: #eef2ed; color: #4c5a51; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-<span style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden;">Football intelligence, not guesswork — your latest update from Betly.</span>
+<span style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden;">Sport intelligence, not guesswork — your latest update from Betly.</span>
 
 <table class="wrapper" width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color: #eef2ed;">
 <tr>

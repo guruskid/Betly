@@ -48,6 +48,7 @@ class MobileDataService
                 'homeTeam.form' => fn ($query) => $query->latest('played_at'),
                 'awayTeam.form' => fn ($query) => $query->latest('played_at'),
                 'predictions.market',
+                'predictions.result',
                 // `bestPrediction()` reads this relation; without it every
                 // fixture in the feed fired its own predictions query.
                 'recommendedPredictions.market',
@@ -85,6 +86,7 @@ class MobileDataService
                 'homeTeam',
                 'awayTeam',
                 'predictions.market',
+                'predictions.result',
                 'recommendedPredictions.market',
             ])
             ->orderBy('kickoff_at')
@@ -150,9 +152,32 @@ class MobileDataService
             'homeTeam',
             'awayTeam',
             'predictions.market',
+            'predictions.result',
+            'recommendedPredictions.market',
         ]);
 
+        $visiblePredictions = $fixture->predictions
+            ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active === true
+                && $prediction->hasReliableData()
+                && $this->canAccessMarket($prediction, $user))
+            ->sortByDesc('probability')
+            ->values();
+
+        // The served recommendation always follows the model favourite for
+        // each market, even if a legacy row still carries an old value-gate
+        // flag. The client applies the same rule to cached snapshots.
+        $recommendedByMarket = $visiblePredictions
+            ->groupBy('prediction_market_id')
+            ->map(fn (Collection $group): int => (int) $group->sortByDesc('probability')->first()->id);
+
         $best = $fixture->bestPrediction();
+        if ($best === null
+            || ! $visiblePredictions->contains(fn (Prediction $prediction): bool => $prediction->id === $best->id)
+            || ($recommendedByMarket[$best->prediction_market_id] ?? null) !== $best->id) {
+            $best = $visiblePredictions
+                ->first(fn (Prediction $prediction): bool => ($recommendedByMarket[$prediction->prediction_market_id] ?? null) === $prediction->id);
+        }
+
         $analysisPayload = $withHeadToHead
             ? $this->analysis->forFixture($fixture)?->toApiPayload()
             : null;
@@ -208,15 +233,13 @@ class MobileDataService
                     'away' => $this->previousMatchPayload($fixture->previousMatchFor($fixture->away_team_id), $fixture->away_team_id),
                 ]
                 : null,
-            'predictions' => $fixture->predictions
-                ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active === true
-                    && $prediction->hasReliableData()
-                    && $this->canAccessMarket($prediction, $user))
-                ->sortByDesc('probability')
-                ->values()
+            'predictions' => $visiblePredictions
                 ->map(fn (Prediction $prediction): array => array_merge(
                     $this->prediction($prediction),
-                    ['is_best' => $best !== null && $prediction->id === $best->id],
+                    [
+                        'recommended' => ($recommendedByMarket[$prediction->prediction_market_id] ?? null) === $prediction->id,
+                        'is_best' => $best !== null && $prediction->id === $best->id,
+                    ],
                 ))
                 ->all(),
             // The Qwen review is only attached to the detail payload; list
@@ -364,6 +387,8 @@ class MobileDataService
             'value_edge' => $prediction->value_edge !== null
                 ? (float) $prediction->value_edge
                 : null,
+            'result_status' => $prediction->result?->status?->value,
+            'actual_outcome' => $prediction->result?->actual_outcome,
             'model_version' => $prediction->model_version,
             'generated_at' => $prediction->generated_at?->toIso8601String(),
         ];
@@ -409,8 +434,12 @@ class MobileDataService
      */
     public function historyItem(PredictionHistory $history): array
     {
+        $score = $history->snapshot['score'] ?? [];
+        $halfTime = $history->snapshot['half_time'] ?? [];
+
         return [
             'id' => $history->id,
+            'fixture_id' => $history->fixture_id,
             'fixture_label' => $history->fixture_label,
             'league_name' => $history->league_name,
             'market_name' => $history->market_name,
@@ -418,6 +447,13 @@ class MobileDataService
             'probability' => (float) $history->probability,
             'confidence' => (string) $history->getRawOriginal('confidence'),
             'status' => $history->status->value,
+            'actual_outcome' => $history->snapshot['actual_outcome'] ?? null,
+            'score' => [
+                'home' => $score['home'] ?? null,
+                'away' => $score['away'] ?? null,
+                'halftime_home' => $halfTime['home'] ?? null,
+                'halftime_away' => $halfTime['away'] ?? null,
+            ],
             'kickoff_at' => $history->kickoff_at->toIso8601String(),
             'settled_at' => $history->settled_at?->toIso8601String(),
         ];

@@ -5,7 +5,6 @@ namespace App\Services\Prediction;
 use App\Models\Fixture;
 use App\Models\FixtureLineup;
 use App\Models\League;
-use App\Models\LeagueStanding;
 use App\Models\SystemSetting;
 use App\Models\Team;
 use Illuminate\Support\Carbon;
@@ -14,6 +13,8 @@ use Illuminate\Support\Collection;
 class FixtureFeatureBuilder
 {
     private const RECENT_MATCHES = 10;
+
+    public function __construct(private readonly LeagueTableResolver $leagueTable) {}
 
     /**
      * Build the feature contract consumed by the Python engine.
@@ -170,11 +171,7 @@ class FixtureFeatureBuilder
         }
 
         if ($position === null && $useCurrentStandings) {
-            $position = LeagueStanding::query()
-                ->where('league_id', $league->id)
-                ->where('team_id', $team->id)
-                ->where('season', (int) config('football.season', 2026))
-                ->value('position');
+            $position = $this->leagueTable->positionFor($league, $before, $team->id, $fixture?->season);
         }
 
         $matchCount = $matches->count();

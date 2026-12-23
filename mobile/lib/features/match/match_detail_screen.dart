@@ -69,9 +69,19 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                view.fixture.status.isFinished ? 28 : 110,
+              ),
               sliver: SliverList.list(
                 children: <Widget>[
+                  if (view.fixture.status.isFinished &&
+                      view.fixture.hasScore) ...<Widget>[
+                    _ResultSummaryCard(view: view),
+                    const SizedBox(height: 18),
+                  ],
                   if (pick != null) _ModelLeanCard(pick: pick),
                   if (pick != null) const SizedBox(height: 18),
                   AiReviewPanel(
@@ -84,14 +94,18 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     const SizedBox(height: 10),
                   ],
                   _SectionTitle(
-                    title: 'Probability board',
+                    title: view.fixture.status.isFinished
+                        ? 'Full match result'
+                        : 'Probability board',
                     trailing:
                         '${view.categories.length} markets · ${view.predictions.length} outcomes',
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Tap Add beside any market to build your slip. '
-                    'Choosing another market swaps the selection for this match.',
+                    view.fixture.status.isFinished
+                        ? 'How every published market call for this match settled.'
+                        : 'Tap Add beside any market to build your slip. '
+                              'Choosing another market swaps the selection for this match.',
                     style: TextStyle(
                       fontFamily: AppTheme.bodyFamily,
                       fontSize: 10,
@@ -217,7 +231,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
             ),
           ],
         ),
-        bottomNavigationBar: _DetailActionBar(view: view),
+        bottomNavigationBar: view.fixture.status.isFinished
+            ? null
+            : _DetailActionBar(view: view),
       ),
     );
   }
@@ -406,6 +422,22 @@ class _DetailHeader extends StatelessWidget {
                             : const Color(0xFFF6F4EC).withValues(alpha: 0.45),
                       ),
                     ),
+                    if (fixture.status.isFinished &&
+                        fixture.halfTimeScoreline != null) ...<Widget>[
+                      const SizedBox(height: 4),
+                      Text(
+                        'HT ${fixture.halfTimeScoreline!}',
+                        style: TextStyle(
+                          fontFamily: AppTheme.monoFamily,
+                          fontSize: 7.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.8,
+                          color: const Color(0xFFF6F4EC).withValues(
+                            alpha: 0.42,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -563,6 +595,133 @@ class _HeroTeam extends StatelessWidget {
   }
 }
 
+class _ResultSummaryCard extends StatelessWidget {
+  const _ResultSummaryCard({required this.view});
+
+  final FixtureView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final fixture = view.fixture;
+    final settled = view.predictions
+        .where(
+          (pick) =>
+              pick.resultStatus != null &&
+              pick.resultStatus != HistoryStatus.pending,
+        )
+        .toList();
+    final won = settled
+        .where((pick) => pick.resultStatus == HistoryStatus.won)
+        .length;
+
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'FULL-TIME RESULT',
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFamily,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.1,
+                        color: colors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      fixture.resultLabel ?? fixture.status.label,
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontSize: 20, letterSpacing: -0.5),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      fixture.halfTimeScoreline == null
+                          ? 'Final score after 90 minutes'
+                          : 'Half-time ${fixture.halfTimeScoreline}',
+                      style: TextStyle(
+                        fontFamily: AppTheme.bodyFamily,
+                        fontSize: 10.5,
+                        color: colors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  Text(
+                    '${fixture.homeScore} – ${fixture.awayScore}',
+                    style: TextStyle(
+                      fontFamily: AppTheme.displayFamily,
+                      fontSize: 28,
+                      height: 1,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -1,
+                      color: colors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'FINAL SCORE',
+                    style: TextStyle(
+                      fontFamily: AppTheme.monoFamily,
+                      fontSize: 7.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.8,
+                      color: colors.faint,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (settled.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 14),
+            Container(height: 1, color: colors.line),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                Text(
+                  'MODEL CALLS SETTLED',
+                  style: TextStyle(
+                    fontFamily: AppTheme.monoFamily,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.8,
+                    color: colors.muted,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '$won / ${settled.length}',
+                  style: TextStyle(
+                    fontFamily: AppTheme.monoFamily,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: colors.ink,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _ModelLeanCard extends StatelessWidget {
   const _ModelLeanCard({required this.pick});
 
@@ -613,7 +772,15 @@ class _ModelLeanCard extends StatelessWidget {
                       style: text.bodySmall?.copyWith(color: colors.muted),
                     ),
                     const SizedBox(height: 10),
-                    ConfidencePill(pick.confidence, compact: true),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        ConfidencePill(pick.confidence, compact: true),
+                        if (pick.resultStatus != null)
+                          StatusPill(pick.resultStatus!, compact: true),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -815,6 +982,7 @@ class _MarketBoard extends StatelessWidget {
               selected: state.isSelected(picks[index]),
               enabled:
                   view.fixture.isOpenForPredictions && !state.connectionLost,
+              settled: view.fixture.status.isFinished,
               onTap: () =>
                   _addOrSwap(context, state, view.fixture, picks[index]),
             ),
@@ -830,12 +998,14 @@ class _MarketRow extends StatelessWidget {
     required this.pick,
     required this.selected,
     required this.enabled,
+    required this.settled,
     required this.onTap,
   });
 
   final Prediction pick;
   final bool selected;
   final bool enabled;
+  final bool settled;
   final VoidCallback onTap;
 
   @override
@@ -878,7 +1048,7 @@ class _MarketRow extends StatelessWidget {
                   color: colors.ink,
                 ),
               ),
-              if (oddsLabel != null) ...<Widget>[
+              if (oddsLabel != null && !settled) ...<Widget>[
                 const SizedBox(height: 2),
                 Text(
                   oddsLabel,
@@ -889,6 +1059,19 @@ class _MarketRow extends StatelessWidget {
                     fontSize: 8,
                     fontWeight: FontWeight.w600,
                     color: pick.hasValue ? colors.brand : colors.muted,
+                  ),
+                ),
+              ],
+              if (pick.actualOutcome != null) ...<Widget>[
+                const SizedBox(height: 2),
+                Text(
+                  'Actual: ${pick.actualOutcome}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFamily,
+                    fontSize: 8.5,
+                    color: colors.muted,
                   ),
                 ),
               ],
@@ -919,12 +1102,15 @@ class _MarketRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 7),
-        _MarketAddButton(
-          key: ValueKey<String>('market-add-${pick.id}'),
-          selected: selected,
-          enabled: enabled,
-          onTap: onTap,
-        ),
+        if (settled && pick.resultStatus != null)
+          StatusPill(pick.resultStatus!, compact: true)
+        else
+          _MarketAddButton(
+            key: ValueKey<String>('market-add-${pick.id}'),
+            selected: selected,
+            enabled: enabled,
+            onTap: onTap,
+          ),
       ],
     );
   }

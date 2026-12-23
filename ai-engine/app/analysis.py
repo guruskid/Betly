@@ -84,7 +84,7 @@ MAX_EXPLANATION = 1600
 MAX_LIST_ITEMS = 8
 MAX_LIST_ITEM = 260
 
-SYSTEM_PROMPT = """You are Betly's football intelligence analyst. You review a match using ONLY the verified data supplied in the user message.
+SYSTEM_PROMPT = """You are Betly's sport intelligence analyst. You review a match using ONLY the verified data supplied in the user message.
 
 Absolute rules:
 - Never invent statistics, injuries, line-ups, player availability, transfers, historical results or news.
@@ -95,6 +95,7 @@ Absolute rules:
 - Treat the supplied data as the only evidence. Do not use prior knowledge about teams or competitions.
 - Do not repeat or echo the input JSON; write a new analysis.
 - Explain agreement and disagreement between the statistical model and XGBoost using the supplied comparison.
+- Treat a low-probability top outcome (such as a correct score) or a near-even market (such as BTTS near 50%) as an estimate, not a likely result.
 - Be concise: the response must fit a small CPU-only model budget.
 
 Return ONLY compact JSON with exactly these keys (no extra keys):
@@ -274,13 +275,29 @@ def _team_snapshot(team: TeamFeatures) -> dict[str, Any]:
         "goals_for_per_match": round(team.goals_for / matches, 2),
         "goals_against_per_match": round(team.goals_against / matches, 2),
         "btts_count": team.btts,
+        "over_2_5_count": team.over_2_5,
         "clean_sheets": team.clean_sheets,
         "failed_to_score": team.failed_to_score,
         "xg_for": team.xg_for,
         "xg_against": team.xg_against,
         "rest_days": team.rest_days,
         "injuries": team.injuries,
+        "standing_position": team.standing_position,
         "points_per_game": team.points_per_game,
+        "recent_goals_for": team.recent_goals_for,
+        "recent_goals_against": team.recent_goals_against,
+        "home_matches": team.home_matches,
+        "home_wins": team.home_wins,
+        "home_draws": team.home_draws,
+        "home_losses": team.home_losses,
+        "home_goals_for": team.home_goals_for,
+        "home_goals_against": team.home_goals_against,
+        "away_matches": team.away_matches,
+        "away_wins": team.away_wins,
+        "away_draws": team.away_draws,
+        "away_losses": team.away_losses,
+        "away_goals_for": team.away_goals_for,
+        "away_goals_against": team.away_goals_against,
         "lineup_available": team.lineup_available,
     }
 
@@ -311,7 +328,9 @@ PROMPT_MARKET_CODES = (
     "match_result",
     "btts",
     "over_under_2_5",
+    "over_under_3_5",
     "double_chance",
+    "correct_score",
 )
 
 
@@ -320,15 +339,27 @@ def _format_team_line(name: str, team: TeamFeatures) -> str:
     xg = "n/a"
     if team.xg_for is not None and team.xg_against is not None:
         xg = f"{team.xg_for:.2f} for / {team.xg_against:.2f} against"
+    position = f", league position {team.standing_position}" if team.standing_position is not None else ""
+    venue = (
+        f", home {snapshot['home_wins']}W {snapshot['home_draws']}D {snapshot['home_losses']}L "
+        f"({snapshot['home_goals_for']}:{snapshot['home_goals_against']} in {snapshot['home_matches']}), "
+        f"away {snapshot['away_wins']}W {snapshot['away_draws']}D {snapshot['away_losses']}L "
+        f"({snapshot['away_goals_for']}:{snapshot['away_goals_against']} in {snapshot['away_matches']})"
+    )
+    recent = ""
+    if team.recent_goals_for is not None and team.recent_goals_against is not None:
+        recent = f", recent weighted {team.recent_goals_for:.2f} GF / {team.recent_goals_against:.2f} GA"
 
     return (
-        f"{name} ({snapshot['matches']} matches): "
+        f"{name} ({snapshot['matches']} matches{position}): "
         f"{snapshot['wins']}W {snapshot['draws']}D {snapshot['losses']}L, "
         f"{snapshot['goals_for']} GF, {snapshot['goals_against']} GA, "
         f"{snapshot['goals_for_per_match']:.2f} GF/game, {snapshot['goals_against_per_match']:.2f} GA/game, "
         f"xG {xg}, {snapshot['clean_sheets']} clean sheets, "
-        f"failed to score {snapshot['failed_to_score']}, rest {snapshot['rest_days']} days, "
-        f"injuries {snapshot['injuries']}, PPG {snapshot['points_per_game']:.2f}, "
+        f"failed to score {snapshot['failed_to_score']}, BTTS {snapshot['btts_count']}/{snapshot['matches']}, "
+        f"over 2.5 {snapshot['over_2_5_count']}/{snapshot['matches']}, "
+        f"rest {snapshot['rest_days']} days, injuries {snapshot['injuries']}, "
+        f"PPG {snapshot['points_per_game']:.2f}{venue}{recent}, "
         f"lineup {'available' if snapshot['lineup_available'] else 'unavailable'}"
     )
 
@@ -438,7 +469,8 @@ def prompt_text(
         (
             f"H2H ({features.h2h.matches}): home {features.h2h.home_wins} wins, "
             f"{features.h2h.draws} draws, away {features.h2h.away_wins} wins, "
-            f"{_fmt(features.h2h.avg_total_goals)} goals/game"
+            f"{_fmt(features.h2h.avg_total_goals)} goals/game "
+            f"(home {_fmt(features.h2h.avg_home_goals)}, away {_fmt(features.h2h.avg_away_goals)})"
         ),
         (
             f"League: home goals {_fmt(features.league.avg_home_goals)}, away goals "
@@ -453,7 +485,7 @@ def prompt_text(
         market = next((item for item in prediction.markets if item.code == code), None)
         if market is None or not market.outcomes:
             continue
-        limit = 3 if code == "match_result" else 2
+        limit = 3 if code == "match_result" else (1 if code == "correct_score" else 2)
         top = sorted(market.outcomes, key=lambda outcome: outcome.probability, reverse=True)[:limit]
         outcomes = ", ".join(f"{_prompt_safe(outcome.label, 40)} {outcome.probability:.1f}%" for outcome in top)
         lines.append(f"Model {_prompt_safe(market.name, 40)}: {outcomes}")
@@ -595,18 +627,35 @@ def deterministic_analysis(
         f"Data quality is {evidence.data_quality}."
     )
 
+    home_position = (
+        f" League position {home_stats['standing_position']}."
+        if home_stats["standing_position"] is not None
+        else ""
+    )
+    away_position = (
+        f" League position {away_stats['standing_position']}."
+        if away_stats["standing_position"] is not None
+        else ""
+    )
+
     team_analysis = {
         "home": (
             f"{home_name}: {home_stats['goals_for_per_match']:.2f} goals scored and "
             f"{home_stats['goals_against_per_match']:.2f} conceded per match across the last "
             f"{home_stats['matches']} matches. {home_stats['wins']} wins, {home_stats['draws']} draws and "
-            f"{home_stats['losses']} defeats. Failed to score in {home_stats['failed_to_score']} of those matches."
+            f"{home_stats['losses']} defeats.{home_position} "
+            f"Home record {home_stats['home_wins']}W {home_stats['home_draws']}D {home_stats['home_losses']}L "
+            f"({home_stats['home_goals_for']} scored, {home_stats['home_goals_against']} conceded in "
+            f"{home_stats['home_matches']}). Failed to score in {home_stats['failed_to_score']} of those matches."
         ),
         "away": (
             f"{away_name}: {away_stats['goals_for_per_match']:.2f} goals scored and "
             f"{away_stats['goals_against_per_match']:.2f} conceded per match across the last "
             f"{away_stats['matches']} matches. {away_stats['wins']} wins, {away_stats['draws']} draws and "
-            f"{away_stats['losses']} defeats. Failed to score in {away_stats['failed_to_score']} of those matches."
+            f"{away_stats['losses']} defeats.{away_position} "
+            f"Away record {away_stats['away_wins']}W {away_stats['away_draws']}D {away_stats['away_losses']}L "
+            f"({away_stats['away_goals_for']} scored, {away_stats['away_goals_against']} conceded in "
+            f"{away_stats['away_matches']}). Failed to score in {away_stats['failed_to_score']} of those matches."
         ),
     }
 

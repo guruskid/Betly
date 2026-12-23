@@ -1,6 +1,6 @@
-# Betly — Football Intelligence
+# Betly — Sport Intelligence
 
-Betly is a football analytics platform built with Laravel 13, Blade, Tailwind CSS 4, Alpine.js and a versioned Python/FastAPI prediction engine. It publishes transparent probabilities across fourteen betting markets, keeps an immutable public prediction record, and prepares SportyBet/Bet9ja/BetKing selection slips without ever fabricating a booking code.
+Betly is a sport analytics platform built with Laravel 13, Blade, Tailwind CSS 4, Alpine.js and a versioned Python/FastAPI prediction engine. It publishes transparent probabilities across fourteen betting markets, keeps an immutable public prediction record, and prepares SportyBet/Bet9ja/BetKing selection slips without ever fabricating a booking code.
 
 The interface is a clean light sports product: warm cream canvas, crisp white cards, charcoal type, grass-green accents, strong sans-serif headings and compact data labels. It is deliberately closer to a modern sports app than a glowing "AI dashboard".
 

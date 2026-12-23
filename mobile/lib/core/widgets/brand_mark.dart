@@ -98,7 +98,7 @@ class BrandLockup extends StatelessWidget {
             if (showTagline) ...<Widget>[
               const SizedBox(height: 3),
               Text(
-                'FOOTBALL INTELLIGENCE',
+                'SPORT INTELLIGENCE',
                 style: TextStyle(
                   fontFamily: AppTheme.monoFamily,
                   fontSize: 7.5,

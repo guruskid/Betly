@@ -4,8 +4,12 @@ namespace Tests\Feature;
 
 use App\Enums\FixtureStatus;
 use App\Models\Fixture;
+use App\Models\League;
+use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
+use App\Models\PredictionResult;
+use App\Models\Team;
 use App\Services\Prediction\PredictionService;
 use App\Services\Prediction\PredictionSettlementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -149,5 +153,126 @@ class PredictionHistoryTest extends TestCase
             ->assertOk()
             ->assertSee('Gamma vs Delta')
             ->assertDontSee('Alpha vs Beta');
+    }
+
+    public function test_results_page_links_matches_to_their_full_match_result(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'league_id' => League::factory()->create(['name' => 'Result League'])->id,
+            'home_team_id' => Team::factory()->create(['name' => 'Alpha FC'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Beta FC'])->id,
+            'status' => FixtureStatus::Finished,
+            'kickoff_at' => now()->subDay(),
+            'home_score' => 2,
+            'away_score' => 1,
+            'ht_home_score' => 1,
+            'ht_away_score' => 0,
+        ]);
+
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 55,
+            'is_recommended' => true,
+        ]);
+
+        PredictionResult::query()->create([
+            'prediction_id' => $prediction->id,
+            'status' => 'won',
+            'actual_outcome' => 'Home Win',
+            'home_score' => 2,
+            'away_score' => 1,
+            'ht_home_score' => 1,
+            'ht_away_score' => 0,
+            'resolved_at' => now(),
+        ]);
+
+        PredictionHistory::query()->create([
+            'prediction_id' => $prediction->id,
+            'fixture_id' => $fixture->id,
+            'league_id' => $fixture->league_id,
+            'fixture_label' => 'Alpha FC vs Beta FC',
+            'league_name' => 'Result League',
+            'market_name' => 'Match Result',
+            'market_category' => 'result',
+            'outcome_label' => 'Home Win',
+            'probability' => 55,
+            'confidence' => 'medium',
+            'status' => 'won',
+            'is_backtest' => false,
+            'is_primary' => true,
+            'kickoff_at' => now()->subDay(),
+            'settled_at' => now(),
+            'snapshot' => [
+                'market_code' => 'match_result',
+                'actual_outcome' => 'Home Win',
+                'score' => ['home' => 2, 'away' => 1],
+            ],
+        ]);
+
+        $this->get(route('results.index'))
+            ->assertOk()
+            ->assertSee(route('results.show', $fixture), false)
+            ->assertSee('View match')
+            ->assertSee('2–1');
+
+        $this->get(route('results.show', $fixture))
+            ->assertOk()
+            ->assertSee('Alpha FC')
+            ->assertSee('Beta FC')
+            ->assertSee('2 - 1')
+            ->assertSee('HT 1–0')
+            ->assertSee('Home win')
+            ->assertSee('Full match result')
+            ->assertSee('Home Win')
+            ->assertSee('Won');
+    }
+
+    public function test_match_result_page_is_only_available_for_finished_matches(): void
+    {
+        $fixture = Fixture::factory()->create(['status' => FixtureStatus::Scheduled]);
+
+        $this->get(route('results.show', $fixture))->assertNotFound();
+    }
+
+    public function test_match_result_page_hides_premium_markets_from_free_users(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->finished()->create();
+        $freeMarket = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $premiumMarket = PredictionMarket::where('code', 'over_under_2_5')->firstOrFail();
+
+        foreach ([
+            [$freeMarket, 'home', 'Free Home Pick'],
+            [$premiumMarket, 'over_2_5', 'Premium Over 2.5 Goals'],
+        ] as [$market, $outcomeCode, $outcomeLabel]) {
+            $prediction = Prediction::factory()->create([
+                'fixture_id' => $fixture->id,
+                'prediction_market_id' => $market->id,
+                'outcome_code' => $outcomeCode,
+                'outcome_label' => $outcomeLabel,
+                'is_recommended' => true,
+            ]);
+
+            PredictionResult::query()->create([
+                'prediction_id' => $prediction->id,
+                'status' => 'won',
+                'actual_outcome' => 'Home Win',
+                'home_score' => 2,
+                'away_score' => 1,
+                'resolved_at' => now(),
+            ]);
+        }
+
+        $this->get(route('results.show', $fixture))
+            ->assertOk()
+            ->assertSee('Free Home Pick')
+            ->assertDontSee('Premium Over 2.5 Goals');
     }
 }

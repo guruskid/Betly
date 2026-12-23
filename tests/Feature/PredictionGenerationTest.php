@@ -255,7 +255,7 @@ class PredictionGenerationTest extends TestCase
 
         Prediction::factory()->create([
             'fixture_id' => $stale->id,
-            'generated_at' => now()->subHours(4),
+            'generated_at' => now()->subMinutes(30),
         ]);
         Prediction::factory()->create([
             'fixture_id' => $fresh->id,
@@ -333,7 +333,7 @@ class PredictionGenerationTest extends TestCase
         $this->assertEqualsWithDelta(-0.8, (float) $home->value_edge, 0.001);
     }
 
-    public function test_a_priced_market_with_no_value_edge_is_not_recommended(): void
+    public function test_a_priced_market_still_recommends_the_favourite_without_a_value_edge(): void
     {
         $this->seed();
 
@@ -355,18 +355,18 @@ class PredictionGenerationTest extends TestCase
             ->where('outcome_code', 'home')
             ->firstOrFail();
 
-        $this->assertFalse($home->is_recommended);
+        $this->assertTrue($home->is_recommended);
         $this->assertSame(1.8, (float) $home->odds);
         $this->assertEqualsWithDelta(55.56, (float) $home->implied_probability, 0.01);
         $this->assertEqualsWithDelta(-6.36, (float) $home->value_edge, 0.01);
-        $this->assertSame(0, Prediction::query()
+        $this->assertSame(1, Prediction::query()
             ->where('fixture_id', $fixture->id)
             ->whereHas('market', fn ($market) => $market->where('code', 'match_result'))
             ->where('is_recommended', true)
             ->count());
     }
 
-    public function test_value_gate_recommends_the_positive_edge_outcome_not_the_favourite(): void
+    public function test_value_edge_is_informational_and_never_replaces_the_favourite(): void
     {
         $this->seed();
 
@@ -386,15 +386,15 @@ class PredictionGenerationTest extends TestCase
             ->get()
             ->keyBy('outcome_code');
 
-        $this->assertFalse($rows['home']->is_recommended);
+        $this->assertTrue($rows['home']->is_recommended);
         $this->assertFalse($rows['draw']->is_recommended);
-        $this->assertTrue($rows['away']->is_recommended);
+        $this->assertFalse($rows['away']->is_recommended);
         $this->assertSame(5.0, (float) $rows['away']->odds);
         $this->assertEqualsWithDelta(20.0, (float) $rows['away']->implied_probability, 0.01);
         $this->assertEqualsWithDelta(3.7, (float) $rows['away']->value_edge, 0.01);
     }
 
-    public function test_value_gate_uses_structured_odds_for_goal_and_btts_markets(): void
+    public function test_structured_odds_populate_value_edges_for_goal_and_btts_markets(): void
     {
         $this->seed();
 
@@ -412,6 +412,17 @@ class PredictionGenerationTest extends TestCase
         $this->fakeEngine($fixture);
 
         app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $home = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'match_result'))
+            ->where('outcome_code', 'home')
+            ->firstOrFail();
+
+        $this->assertTrue($home->is_recommended);
+        $this->assertSame(2.4, (float) $home->odds);
+        $this->assertEqualsWithDelta(41.67, (float) $home->implied_probability, 0.01);
+        $this->assertEqualsWithDelta(7.53, (float) $home->value_edge, 0.01);
 
         $yes = Prediction::query()
             ->where('fixture_id', $fixture->id)
@@ -441,7 +452,7 @@ class PredictionGenerationTest extends TestCase
             ->assertSee('+7.5% edge');
     }
 
-    public function test_value_gate_can_require_odds_for_every_recommendation(): void
+    public function test_picks_can_still_require_odds_before_being_published(): void
     {
         $this->seed();
         config(['betly.require_odds_for_picks' => true]);
@@ -455,6 +466,209 @@ class PredictionGenerationTest extends TestCase
             ->where('fixture_id', $fixture->id)
             ->where('is_recommended', true)
             ->count());
+    }
+
+    public function test_refreshing_a_pick_removes_the_stale_pending_history_row(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        $oldPick = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'away',
+            'outcome_label' => 'Away Win',
+            'probability' => 20.0,
+            'is_recommended' => false,
+        ]);
+
+        PredictionHistory::query()->create([
+            'prediction_id' => $oldPick->id,
+            'fixture_id' => $fixture->id,
+            'fixture_label' => $fixture->fixtureLabel(),
+            'market_name' => $market->name,
+            'market_category' => $market->category,
+            'outcome_label' => 'Away Win',
+            'probability' => 20.0,
+            'confidence' => 'low',
+            'status' => 'pending',
+            'is_backtest' => false,
+            'is_primary' => false,
+            'kickoff_at' => $fixture->kickoff_at,
+            'snapshot' => ['market_code' => $market->code],
+        ]);
+
+        $this->fakeEngine($fixture);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertDatabaseMissing('prediction_history', [
+            'prediction_id' => $oldPick->id,
+        ]);
+        $this->assertDatabaseHas('prediction_history', [
+            'fixture_id' => $fixture->id,
+            'outcome_label' => 'Home Win',
+            'status' => 'pending',
+        ]);
+    }
+
+    public function test_repair_command_restores_the_favourite_and_prunes_stale_history(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        $favourite = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 65.0,
+            'is_recommended' => false,
+        ]);
+        $longshot = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'away',
+            'outcome_label' => 'Away Win',
+            'probability' => 15.0,
+            'odds' => 12.0,
+            'value_edge' => 6.0,
+            'is_recommended' => true,
+        ]);
+
+        PredictionHistory::query()->create([
+            'prediction_id' => $longshot->id,
+            'fixture_id' => $fixture->id,
+            'fixture_label' => $fixture->fixtureLabel(),
+            'market_name' => $market->name,
+            'market_category' => $market->category,
+            'outcome_label' => 'Away Win',
+            'probability' => 15.0,
+            'confidence' => 'low',
+            'status' => 'pending',
+            'is_backtest' => false,
+            'is_primary' => true,
+            'kickoff_at' => $fixture->kickoff_at,
+            'snapshot' => ['market_code' => $market->code],
+        ]);
+
+        $this->artisan('betly:repair-recommendations')
+            ->expectsOutputToContain('Recommendations repaired')
+            ->assertExitCode(0);
+
+        $this->assertTrue($favourite->fresh()->is_recommended);
+        $this->assertFalse($longshot->fresh()->is_recommended);
+        $this->assertDatabaseMissing('prediction_history', ['prediction_id' => $longshot->id]);
+        $this->assertDatabaseHas('prediction_history', [
+            'prediction_id' => $favourite->id,
+            'outcome_label' => 'Home Win',
+            'status' => 'pending',
+        ]);
+    }
+
+    public function test_repair_command_dry_run_changes_nothing(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'probability' => 65.0,
+            'is_recommended' => false,
+        ]);
+        $longshot = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'away',
+            'probability' => 15.0,
+            'is_recommended' => true,
+        ]);
+
+        $this->artisan('betly:repair-recommendations', ['--dry-run' => true])
+            ->expectsOutputToContain('Dry run')
+            ->assertExitCode(0);
+
+        $this->assertTrue($longshot->fresh()->is_recommended);
+    }
+
+    public function test_low_confidence_and_novelty_markets_are_not_recommended(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => false,
+                    'data_quality' => 0.75,
+                    'expected_goals' => ['home' => 1.6, 'away' => 1.0, 'total' => 2.6],
+                    'markets' => [
+                        [
+                            'code' => 'match_result',
+                            'name' => 'Match Result',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 55.0, 'confidence' => 'medium', 'explanation' => 'x'],
+                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 25.0, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 20.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'btts',
+                            'name' => 'Both Teams To Score',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'yes', 'label' => 'Both Teams To Score — Yes', 'probability' => 51.36, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'no', 'label' => 'Both Teams To Score — No', 'probability' => 48.64, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'correct_score',
+                            'name' => 'Correct Score',
+                            'category' => 'score',
+                            'outcomes' => [
+                                ['code' => '1_1', 'label' => '1-1', 'probability' => 11.26, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => '2_0', 'label' => '2-0', 'probability' => 9.65, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => false],
+            ]),
+        ]);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame([], $result['errors']);
+
+        $recommended = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('is_recommended', true)
+            ->with('market')
+            ->get();
+
+        $this->assertCount(1, $recommended);
+        $this->assertSame('match_result', $recommended->first()->market->code);
+        $this->assertSame('home', $recommended->first()->outcome_code);
+
+        $this->assertSame(0, Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->whereIn('code', ['btts', 'correct_score']))
+            ->where('is_recommended', true)
+            ->count());
+
+        $this->assertSame(1, PredictionHistory::where('fixture_id', $fixture->id)->count());
     }
 
     public function test_a_successful_generation_clears_a_stale_engine_error(): void

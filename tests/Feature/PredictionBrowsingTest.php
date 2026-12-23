@@ -53,6 +53,29 @@ class PredictionBrowsingTest extends TestCase
             ->assertSee('<meta name="robots" content="index, follow">', false);
     }
 
+    public function test_match_page_falls_back_to_computed_positions_when_standings_are_not_synced(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Table Leaders'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Table Chasers'])->id,
+            'kickoff_at' => now()->addDay(),
+        ]);
+
+        Fixture::factory()->finished(2, 0)->create([
+            'league_id' => $fixture->league_id,
+            'home_team_id' => $fixture->home_team_id,
+            'away_team_id' => $fixture->away_team_id,
+            'kickoff_at' => now()->subDay(),
+        ]);
+
+        $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('1st in league')
+            ->assertSee('2nd in league');
+    }
+
     public function test_finished_fixture_pages_without_predictions_are_noindexed(): void
     {
         $this->seed();
@@ -63,6 +86,31 @@ class PredictionBrowsingTest extends TestCase
         ]);
 
         $this->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('<meta name="robots" content="noindex, follow">', false);
+    }
+
+    public function test_paginated_league_filter_renders_and_out_of_range_pages_are_not_found(): void
+    {
+        $this->seed();
+
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addHour()]);
+        $this->predict($fixture, $market, 'home', 'Home Win', 61.0);
+
+        $this->get('/predictions?league='.$fixture->league_id)
+            ->assertOk()
+            ->assertSee('<meta name="robots" content="index, follow">', false);
+
+        $this->get('/predictions?league='.$fixture->league_id.'&page=3')
+            ->assertNotFound();
+    }
+
+    public function test_empty_prediction_filters_are_noindexed(): void
+    {
+        $this->seed();
+
+        $this->get('/predictions?league=999999')
             ->assertOk()
             ->assertSee('<meta name="robots" content="noindex, follow">', false);
     }

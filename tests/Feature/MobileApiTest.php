@@ -10,6 +10,7 @@ use App\Models\Prediction;
 use App\Models\PredictionAnalysis;
 use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
+use App\Models\PredictionResult;
 use App\Models\User;
 use App\Services\Billing\SubscriptionService;
 use App\Services\TwoFactorAuthenticationService;
@@ -165,6 +166,102 @@ class MobileApiTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.outcome_label', 'Settled Home Win')
             ->assertJsonPath('data.0.status', 'won');
+    }
+
+    public function test_mobile_fixture_detail_exposes_settled_results_and_favourite_recommendations(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'status' => FixtureStatus::Finished,
+            'kickoff_at' => now()->subDay(),
+            'home_score' => 2,
+            'away_score' => 1,
+            'ht_home_score' => 1,
+            'ht_away_score' => 0,
+        ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        $favourite = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 70,
+            'is_recommended' => false,
+        ]);
+        $longshot = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'away',
+            'outcome_label' => 'Away Win',
+            'probability' => 20,
+            'is_recommended' => true,
+        ]);
+
+        PredictionResult::query()->create([
+            'prediction_id' => $favourite->id,
+            'status' => 'won',
+            'actual_outcome' => 'Home Win',
+            'home_score' => 2,
+            'away_score' => 1,
+            'resolved_at' => now(),
+        ]);
+        PredictionResult::query()->create([
+            'prediction_id' => $longshot->id,
+            'status' => 'lost',
+            'actual_outcome' => 'Home Win',
+            'home_score' => 2,
+            'away_score' => 1,
+            'resolved_at' => now(),
+        ]);
+
+        PredictionHistory::query()->create([
+            'prediction_id' => $favourite->id,
+            'fixture_id' => $fixture->id,
+            'league_id' => $fixture->league_id,
+            'fixture_label' => $fixture->fixtureLabel(),
+            'league_name' => $fixture->league->name,
+            'market_name' => $market->name,
+            'market_category' => $market->category,
+            'outcome_label' => 'Home Win',
+            'probability' => 70,
+            'confidence' => 'high',
+            'status' => 'won',
+            'is_backtest' => false,
+            'is_primary' => true,
+            'kickoff_at' => $fixture->kickoff_at,
+            'settled_at' => now(),
+            'snapshot' => [
+                'market_code' => $market->code,
+                'actual_outcome' => 'Home Win',
+                'score' => ['home' => 2, 'away' => 1],
+                'half_time' => ['home' => 1, 'away' => 0],
+            ],
+        ]);
+
+        $predictions = collect(
+            $this->getJson('/api/v1/mobile/fixtures/'.$fixture->id)
+                ->assertOk()
+                ->json('data.predictions'),
+        )->keyBy('outcome_label');
+
+        $this->assertTrue($predictions['Home Win']['recommended']);
+        $this->assertTrue($predictions['Home Win']['is_best']);
+        $this->assertSame('won', $predictions['Home Win']['result_status']);
+        $this->assertSame('Home Win', $predictions['Home Win']['actual_outcome']);
+        $this->assertFalse($predictions['Away Win']['recommended']);
+        $this->assertFalse($predictions['Away Win']['is_best']);
+        $this->assertSame('lost', $predictions['Away Win']['result_status']);
+
+        $this->getJson('/api/v1/mobile/history')
+            ->assertOk()
+            ->assertJsonPath('data.0.fixture_id', $fixture->id)
+            ->assertJsonPath('data.0.actual_outcome', 'Home Win')
+            ->assertJsonPath('data.0.score.home', 2)
+            ->assertJsonPath('data.0.score.away', 1)
+            ->assertJsonPath('data.0.score.halftime_home', 1)
+            ->assertJsonPath('data.0.score.halftime_away', 0);
     }
 
     public function test_bearer_login_profile_and_logout_are_secure(): void

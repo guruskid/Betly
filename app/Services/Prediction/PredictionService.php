@@ -4,6 +4,7 @@ namespace App\Services\Prediction;
 
 use App\Enums\FixtureStatus;
 use App\Enums\PredictionConfidence;
+use App\Enums\PredictionStatus;
 use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Models\PredictionHistory;
@@ -46,7 +47,7 @@ class PredictionService
             ->real()
             ->with(['league', 'homeTeam', 'awayTeam'])
             ->when(! $force, function ($query): void {
-                $refreshBefore = now()->subMinutes((int) config('betly.prediction_refresh_minutes', 120));
+                $refreshBefore = now()->subMinutes((int) config('betly.prediction_refresh_minutes', 25));
 
                 // Score fixtures that have never been predicted, plus fixtures
                 // whose last model run is stale. Without the second branch a
@@ -217,6 +218,123 @@ class PredictionService
     }
 
     /**
+     * Rebuild the recommended flag on every unlocked prediction from the stored
+     * model probabilities, then align pending history with those picks.
+     *
+     * Generation already follows the favourite, but this repairs rows written
+     * by older value-gate builds and acts as a scheduled safety net so a bad
+     * recommendation can never stay live on the board.
+     *
+     * @return array{fixtures: int, changed_predictions: int, recommended: int, cleared: int, stale_pending_history: int}
+     */
+    public function repairUnlockedRecommendations(bool $apply = true): array
+    {
+        $result = [
+            'fixtures' => 0,
+            'changed_predictions' => 0,
+            'recommended' => 0,
+            'cleared' => 0,
+            'stale_pending_history' => 0,
+        ];
+
+        $minimumQuality = (float) config('betly.minimum_data_quality', 0.25);
+        $requireOdds = (bool) config('betly.require_odds_for_picks', false);
+
+        Fixture::query()
+            ->whereHas('predictions', fn ($query) => $query->whereNull('locked_at'))
+            ->chunkById(100, function (Collection $fixtures) use ($apply, $minimumQuality, $requireOdds, &$result): void {
+                foreach ($fixtures as $fixture) {
+                    $groups = Prediction::query()
+                        ->where('fixture_id', $fixture->id)
+                        ->whereNull('locked_at')
+                        ->with('market')
+                        ->get()
+                        ->groupBy('prediction_market_id');
+
+                    if ($groups->isEmpty()) {
+                        continue;
+                    }
+
+                    $result['fixtures']++;
+                    $recommendedPredictions = collect();
+
+                    foreach ($groups as $marketPredictions) {
+                        $marketCode = (string) ($marketPredictions->first()->market?->code ?? '');
+                        $reliable = $marketPredictions->contains(fn (Prediction $prediction): bool => $prediction->data_quality === null
+                            || (float) $prediction->data_quality >= $minimumQuality);
+                        $hasOdds = $marketPredictions->contains(fn (Prediction $prediction): bool => $prediction->odds !== null);
+                        $top = $marketPredictions
+                            ->sortByDesc(fn (Prediction $prediction): float => (float) $prediction->probability)
+                            ->first();
+
+                        $shouldRecommend = $top !== null && $this->shouldRecommendOutcome(
+                            $marketCode,
+                            (float) $top->probability,
+                            $top->confidence,
+                            $reliable,
+                            $hasOdds,
+                            $requireOdds,
+                        ) ? $top : null;
+
+                        if ($shouldRecommend !== null) {
+                            $recommendedPredictions->push($shouldRecommend);
+                        }
+
+                        foreach ($marketPredictions as $prediction) {
+                            $isRecommended = $shouldRecommend !== null && $prediction->id === $shouldRecommend->id;
+
+                            if ((bool) $prediction->is_recommended === $isRecommended) {
+                                continue;
+                            }
+
+                            $result['changed_predictions']++;
+
+                            if ($isRecommended) {
+                                $result['recommended']++;
+                            } else {
+                                $result['cleared']++;
+                            }
+
+                            if ($apply) {
+                                $prediction->is_recommended = $isRecommended;
+                                $prediction->save();
+                            }
+                        }
+                    }
+
+                    if (! $apply) {
+                        continue;
+                    }
+
+                    foreach ($recommendedPredictions as $prediction) {
+                        $this->archivePendingHistory($prediction, $fixture, false);
+                    }
+
+                    PredictionHistory::markPrimaryForFixture($fixture);
+                    $result['stale_pending_history'] += PredictionHistory::pruneStalePendingForFixture($fixture);
+                }
+            });
+
+        // Also clear orphaned pending rows left behind by older builds on
+        // locked/finished fixtures, where the recommended pick can no longer
+        // change but a discarded value-gate pick is still sitting as pending.
+        $staleQuery = fn () => PredictionHistory::query()
+            ->where('status', PredictionStatus::Pending->value)
+            ->whereNotNull('prediction_id')
+            ->whereHas('prediction', fn ($query) => $query->where('is_recommended', false));
+
+        $staleFound = $staleQuery()->count();
+
+        if ($apply) {
+            $staleFound = $staleQuery()->delete();
+        }
+
+        $result['stale_pending_history'] += $staleFound;
+
+        return $result;
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      */
     private function storePrediction(Fixture $fixture, array $payload): int
@@ -224,7 +342,6 @@ class PredictionService
         return DB::transaction(function () use ($fixture, $payload): int {
             $stored = 0;
             $fixturePayload = $fixture->external_payload ?? [];
-            $minimumValueEdge = (float) config('betly.minimum_value_edge', 3.0);
             $requireOdds = (bool) config('betly.require_odds_for_picks', false);
             $modelVersion = (string) ($payload['model_version'] ?? 'unknown');
             $experimental = (bool) ($payload['experimental'] ?? true);
@@ -280,8 +397,8 @@ class PredictionService
                     $outcomes,
                     $prices,
                     $hasReliableData,
-                    $minimumValueEdge,
                     $requireOdds,
+                    (string) $market->code,
                 );
                 $keepCodes = $outcomes->pluck('code')->all();
 
@@ -334,6 +451,11 @@ class PredictionService
                 }
             }
 
+            // A refresh can change which outcome is the model's most likely
+            // call. Drop the stale pending archive rows left behind by a
+            // previous recommendation so they never masquerade as open picks.
+            PredictionHistory::pruneStalePendingForFixture($fixture);
+
             return $stored;
         }, 3);
     }
@@ -376,7 +498,7 @@ class PredictionService
             && (int) ($exception->errorInfo[1] ?? 0) === 1062;
     }
 
-    private function archivePendingHistory(Prediction $prediction, Fixture $fixture): void
+    private function archivePendingHistory(Prediction $prediction, Fixture $fixture, bool $updatePrimary = true): void
     {
         $fixture->loadMissing(['league', 'homeTeam', 'awayTeam', 'predictions']);
         $prediction->loadMissing('market');
@@ -420,7 +542,9 @@ class PredictionService
             ],
         ]);
 
-        PredictionHistory::markPrimaryForFixture($fixture);
+        if ($updatePrimary) {
+            PredictionHistory::markPrimaryForFixture($fixture);
+        }
     }
 
     /**
@@ -462,9 +586,12 @@ class PredictionService
     }
 
     /**
-     * Value gate: a priced market only recommends an outcome with enough edge
-     * over the best bookmaker price. Markets without any price fall back to
-     * the model's most likely outcome unless odds are required.
+     * Recommend the model's most likely outcome.
+     *
+     * Bookmaker odds only populate the informational value edge; they must
+     * never replace the model's favourite with a longer-priced outcome. The
+     * previous value gate published 13% home wins over 70% favourites, which
+     * made the public record look far worse than the underlying model.
      *
      * @param  Collection<int, array<string, mixed>>  $outcomes
      * @param  array<string, array{odds: float, source: string}>  $prices
@@ -473,48 +600,64 @@ class PredictionService
         Collection $outcomes,
         array $prices,
         bool $hasReliableData,
-        float $minimumEdge,
         bool $requireOdds,
+        string $marketCode,
     ): ?string {
-        if (! $hasReliableData) {
+        $top = $outcomes
+            ->sortByDesc(fn (array $outcome): float => (float) ($outcome['probability'] ?? 0))
+            ->first();
+
+        if ($top === null) {
             return null;
         }
 
-        if ($prices === []) {
-            if ($requireOdds) {
-                return null;
-            }
+        $confidence = PredictionConfidence::tryFrom((string) ($top['confidence'] ?? 'low')) ?? PredictionConfidence::Low;
 
-            $code = $outcomes->first()['code'] ?? null;
-
-            return $code !== null ? (string) $code : null;
+        if (! $this->shouldRecommendOutcome(
+            $marketCode,
+            (float) ($top['probability'] ?? 0),
+            $confidence,
+            $hasReliableData,
+            $prices !== [],
+            $requireOdds,
+        )) {
+            return null;
         }
 
-        $best = null;
+        $code = $top['code'] ?? null;
 
-        foreach ($outcomes as $outcome) {
-            $price = $prices[(string) $outcome['code']]['odds'] ?? null;
+        return $code !== null ? (string) $code : null;
+    }
 
-            if ($price === null) {
-                continue;
-            }
-
-            $edge = (float) $outcome['probability'] - (100 / $price);
-
-            if ($edge < $minimumEdge) {
-                continue;
-            }
-
-            if ($best === null || $edge > $best['edge']) {
-                $best = [
-                    'code' => (string) $outcome['code'],
-                    'edge' => $edge,
-                    'probability' => (float) $outcome['probability'],
-                ];
-            }
+    /**
+     * Keep weak or near-coin-flip outcomes on the board without calling them
+     * a recommended pick.
+     */
+    private function shouldRecommendOutcome(
+        string $marketCode,
+        float $probability,
+        ?PredictionConfidence $confidence,
+        bool $hasReliableData,
+        bool $hasOdds,
+        bool $requireOdds,
+    ): bool {
+        if (! $hasReliableData) {
+            return false;
         }
 
-        return $best['code'] ?? null;
+        if ($requireOdds && ! $hasOdds) {
+            return false;
+        }
+
+        if (in_array($marketCode, (array) config('betly.never_recommend_markets', ['correct_score', 'htft']), true)) {
+            return false;
+        }
+
+        if ($probability < (float) config('betly.minimum_recommended_probability', 40)) {
+            return false;
+        }
+
+        return in_array($confidence, [PredictionConfidence::High, PredictionConfidence::Medium], true);
     }
 
     public function lockStartedPredictions(): int

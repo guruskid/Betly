@@ -11,6 +11,7 @@ import '../../core/widgets/section_header.dart';
 import '../../core/widgets/sparkline.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../match/match_detail_screen.dart';
 
 class ResultsScreen extends StatefulWidget {
   const ResultsScreen({super.key});
@@ -21,6 +22,31 @@ class ResultsScreen extends StatefulWidget {
 
 class _ResultsScreenState extends State<ResultsScreen> {
   HistoryStatus? _status;
+
+  Future<void> _openRecord(HistoryRecord record) async {
+    if (!record.hasFixtureLink) {
+      return;
+    }
+    final view = await AppScope.read(context).loadFixtureDetail(record.fixtureId!);
+    if (!mounted) {
+      return;
+    }
+    if (view == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Could not load this match result right now.'),
+          ),
+        );
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MatchDetailScreen(view: view),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -245,8 +271,15 @@ class _ResultsScreenState extends State<ResultsScreen> {
               sliver: SliverList.separated(
                 itemCount: records.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) =>
-                    _HistoryCard(record: records[index]),
+                itemBuilder: (context, index) {
+                  final record = records[index];
+                  return _HistoryCard(
+                    record: record,
+                    onTap: record.hasFixtureLink
+                        ? () => _openRecord(record)
+                        : null,
+                  );
+                },
               ),
             ),
           SliverToBoxAdapter(
@@ -443,9 +476,10 @@ class _StatusSegment extends StatelessWidget {
 }
 
 class _HistoryCard extends StatelessWidget {
-  const _HistoryCard({required this.record});
+  const _HistoryCard({required this.record, this.onTap});
 
   final HistoryRecord record;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -458,6 +492,7 @@ class _HistoryCard extends StatelessWidget {
     };
 
     return AppCard(
+      onTap: onTap,
       padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
       radius: 15,
       child: Row(
@@ -507,17 +542,53 @@ class _HistoryCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  record.fixtureLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppTheme.bodyFamily,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.2,
-                    color: colors.ink,
-                  ),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        record.fixtureLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: AppTheme.bodyFamily,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.2,
+                          color: colors.ink,
+                        ),
+                      ),
+                    ),
+                    if (record.hasScore) ...<Widget>[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceMuted,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          '${record.homeScore}–${record.awayScore}',
+                          style: TextStyle(
+                            fontFamily: AppTheme.monoFamily,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: colors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (onTap != null) ...<Widget>[
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: colors.faint,
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 3),
                 Row(
@@ -546,6 +617,19 @@ class _HistoryCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (record.actualOutcome != null) ...<Widget>[
+                  const SizedBox(height: 3),
+                  Text(
+                    'Actual: ${record.actualOutcome}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFamily,
+                      fontSize: 9.5,
+                      color: colors.faint,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

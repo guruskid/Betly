@@ -24,8 +24,10 @@ Schedule::job(new SyncFootballDataJob)
     ->onOneServer()
     ->name('football-sync');
 
+// Run ten minutes after the odds and line-up sync jobs at :00/:30 so the model
+// picks up late team news and bookmaker lines before kick-off.
 Schedule::job(new GeneratePredictionsJob)
-    ->everyThirtyMinutes()
+    ->cron('10,40 * * * *')
     ->withoutOverlapping()
     ->onOneServer()
     ->name('prediction-generation');
@@ -184,3 +186,9 @@ Schedule::command('betly:reconcile-reliability --apply')
     ->withoutOverlapping()
     ->onOneServer()
     ->name('reliability-reconciliation');
+
+Schedule::command('betly:repair-recommendations')
+    ->dailyAt('03:05')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('recommendation-repair');

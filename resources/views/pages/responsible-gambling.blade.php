@@ -14,7 +14,7 @@
                 <p class="kicker mt-5"><span class="h-px w-6 bg-rose-400/60"></span> Responsible gambling</p>
                 <h1 class="mt-3 font-display text-[40px] font-bold leading-tight tracking-tight text-white sm:text-5xl">Keep it analytical. <span class="text-rose-300">Keep it safe.</span></h1>
                 <p class="mt-5 text-base leading-relaxed text-slate-400">
-                    Betly is a football analytics service, not a bookmaker. We do not accept stakes, hold funds or pay winnings. A probability is information — not a promise, and certainly not a plan to make money.
+                    Betly is a sport analytics service, not a bookmaker. We do not accept stakes, hold funds or pay winnings. A probability is information — not a promise, and certainly not a plan to make money.
                 </p>
             </div>
         </div>

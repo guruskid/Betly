@@ -87,7 +87,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     eyebrow: 'WELCOME TO BETLY',
                     title: 'Probabilities,\nnot guesswork.',
                     body:
-                        'Fourteen football markets modelled before kick-off, '
+                        'Fourteen sport markets modelled before kick-off, '
                         'published with the reasoning attached and settled in '
                         'public.',
                     child: _DeskArt(),
@@ -97,8 +97,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     title: 'Every market,\nin one place.',
                     body:
                         'Open any match to see the model probability, the '
-                        'bookmaker implied chance and the value edge. Add the '
-                        'pick you want to your slip.',
+                        'bookmaker implied chance and the value edge. The '
+                        'published pick always follows the model favourite; '
+                        'add the pick you want to your slip.',
                     child: _BoardArt(),
                   ),
                   _OnboardingPage(

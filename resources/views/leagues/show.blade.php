@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
-@section('title', $league->name.' fixtures, table & predictions — Betly')
-@section('description', 'Upcoming fixtures, recent results, league standings and available predictions for '.$league->name.'.')
+@section('title', $league->name.' fixtures, standings & predictions — Betly')
+@section('description', 'AI football predictions, upcoming fixtures, league standings, team form and recent results for '.$league->name.($league->country ? ' ('.$league->country.')' : '').'.')
 
 @php
     $leagueImage = $league->logo_url
@@ -12,17 +12,31 @@
     'canonicalUrl' => route('leagues.show', $league),
     'socialImage' => $leagueImage,
     'structuredData' => [
-        '@context' => 'https://schema.org',
-        '@type' => 'SportsOrganization',
-        'name' => $league->name,
-        'url' => route('leagues.show', $league),
-        'logo' => $leagueImage,
-        'sport' => 'Football',
+        [
+            '@context' => 'https://schema.org',
+            '@type' => 'SportsOrganization',
+            'name' => $league->name,
+            'url' => route('leagues.show', $league),
+            'logo' => $leagueImage,
+            'sport' => 'Football',
+        ],
+        \App\Support\SeoStructuredData::breadcrumbs([
+            ['name' => 'Home', 'url' => route('home')],
+            ['name' => 'Predictions', 'url' => route('predictions.index')],
+            ['name' => $league->name, 'url' => route('leagues.show', $league)],
+        ]),
     ],
 ])
 
 @section('content')
     <div class="shell py-6">
+        <nav class="mb-3 flex items-center gap-2 text-[10px] text-slate-500" aria-label="Breadcrumb">
+            <a href="{{ route('home') }}" class="hover:text-slate-200">Home</a>
+            <i data-lucide="chevron-right" class="h-3 w-3"></i>
+            <a href="{{ route('predictions.index') }}" class="hover:text-slate-200">Predictions</a>
+            <i data-lucide="chevron-right" class="h-3 w-3"></i>
+            <span class="truncate text-slate-300">{{ $league->name }}</span>
+        </nav>
         <section class="brand-band rounded-xl p-6">
             <div class="flex flex-wrap items-center gap-4">
                 @if ($league->logo_url)

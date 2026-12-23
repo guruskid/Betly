@@ -179,21 +179,31 @@ def train(request: TrainRequest, x_train_token: str | None = Header(default=None
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Training failed: {exc}") from exc
 
     metrics = bundle.get("metrics", {})
+    promoted = bool(bundle.get("promoted", True))
+    active_version = bundle.get("active_version")
+    promotion_reason = bundle.get("promotion_reason")
     experimental = int(bundle.get("samples", 0)) < settings.minimum_training_samples
     ml_active = float(bundle.get("outcome_weight", 0.0)) > 0 or float(bundle.get("goals_weight", 0.0)) > 0
+
+    if not promoted:
+        message = (
+            f"Candidate evaluated but not promoted; active model remains {active_version}. "
+            f"{promotion_reason or 'The active model scored better on validation.'}"
+        )
+    elif experimental:
+        message = "Model trained. Experimental flag remains on because the calibration sample is below the required threshold."
+    elif ml_active:
+        message = "Model trained and the XGBoost layer is active."
+    else:
+        message = "Model evaluated. Walk-forward validation selected the statistical baseline; the artifact is retained for future retraining."
 
     return TrainResponse(
         trained=True,
         samples=int(bundle.get("samples", 0)),
         version=str(bundle["version"]),
         metrics=metrics,  # type: ignore[arg-type]
-        message=(
-            "Model trained. Experimental flag remains on because the calibration sample is below the required threshold."
-            if experimental
-            else (
-                "Model trained and the XGBoost layer is active."
-                if ml_active
-                else "Model evaluated. Walk-forward validation selected the statistical baseline; the artifact is retained for future retraining."
-            )
-        ),
+        message=message,
+        promoted=promoted,
+        active_version=str(active_version) if active_version is not None else str(bundle["version"]),
+        promotion_reason=str(promotion_reason) if promotion_reason is not None else None,
     )

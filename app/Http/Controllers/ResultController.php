@@ -2,14 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\FixtureStatus;
+use App\Models\Fixture;
 use App\Models\League;
+use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Services\Billing\PlanAccessService;
+use App\Support\MarketUi;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class ResultController extends Controller
@@ -116,6 +121,71 @@ class ResultController extends Controller
                         ->orWhereHas('prediction.market', fn ($market) => $market->whereIn('code', $marketCodes));
                 }))
                 ->count(),
+            'dataMode' => SystemSetting::get('football.data_mode', 'demo'),
+        ]);
+    }
+
+    /**
+     * Full match result for a finished fixture: the final score, half-time
+     * score, match statistics and how every published market call settled.
+     */
+    public function show(Request $request, Fixture $fixture, PlanAccessService $access): View
+    {
+        abort_unless($fixture->status === FixtureStatus::Finished, 404);
+
+        $fixture->load([
+            'league',
+            'homeTeam',
+            'awayTeam',
+            'statistics.team',
+            'predictions' => fn ($query) => $query
+                ->where('is_recommended', true)
+                ->with(['market', 'result'])
+                ->orderByDesc('probability'),
+        ]);
+
+        $user = $request->user();
+        $predictions = $access->accessiblePredictions($fixture->predictions, $user)
+            ->filter(fn (Prediction $prediction): bool => $prediction->market !== null)
+            ->values();
+
+        $categoryLabels = MarketUi::categories();
+        $categoryOrder = array_keys($categoryLabels);
+
+        $predictionsByCategory = $predictions
+            ->groupBy(fn (Prediction $prediction): string => $prediction->market->category ?: 'other')
+            ->sortBy(function (Collection $group, string $category) use ($categoryOrder): int {
+                $index = array_search($category, $categoryOrder, true);
+
+                return $index === false ? 99 : (int) $index;
+            });
+
+        $statsByTeam = $fixture->statistics->keyBy('team_id');
+        $homeStats = $statsByTeam[$fixture->home_team_id] ?? null;
+        $awayStats = $statsByTeam[$fixture->away_team_id] ?? null;
+
+        $resultLabel = null;
+        if ($fixture->home_score !== null && $fixture->away_score !== null) {
+            $resultLabel = match (true) {
+                $fixture->home_score > $fixture->away_score => 'Home win',
+                $fixture->home_score < $fixture->away_score => 'Away win',
+                default => 'Draw',
+            };
+        }
+
+        $won = $predictions->filter(fn (Prediction $prediction): bool => $prediction->result?->status->value === 'won')->count();
+        $settled = $predictions->filter(fn (Prediction $prediction): bool => $prediction->result !== null && $prediction->result->status->isSettled())->count();
+
+        return view('results.show', [
+            'fixture' => $fixture,
+            'predictions' => $predictions,
+            'predictionsByCategory' => $predictionsByCategory,
+            'categoryLabels' => $categoryLabels,
+            'homeStats' => $homeStats,
+            'awayStats' => $awayStats,
+            'resultLabel' => $resultLabel,
+            'wonCount' => $won,
+            'settledCount' => $settled,
             'dataMode' => SystemSetting::get('football.data_mode', 'demo'),
         ]);
     }

@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
-@section('title', 'Live scores — Betly')
-@section('description', 'Follow every match in play, search live games by team or league, and open the pre-match model analysis.')
+@section('title', 'Live Football Scores & Pre-Match Predictions | Betly')
+@section('description', 'Follow live football scores by team or league, check the current clock and open the pre-match model analysis for every match in play.')
 
 @include('partials.meta')
 

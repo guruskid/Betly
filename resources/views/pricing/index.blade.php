@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
-@section('title', 'Plans & pricing — Betly')
-@section('description', 'Free and Pro access to Betly prediction markets and analysis.')
+@section('title', 'Betly Pricing — Free & Pro Football Prediction Plans')
+@section('description', 'Compare Betly plans: free access to core football prediction markets or Pro with all 14 markets, value indicators, analysis and up to 20 builder selections.')
 
 @include('partials.meta')
 

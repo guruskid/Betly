@@ -72,6 +72,7 @@ Route::get('/leagues/{league}', [LeagueController::class, 'show'])->name('league
 Route::get('/analyzer', [BetAnalyzerController::class, 'index'])->name('analyzer.index');
 Route::post('/analyzer', [BetAnalyzerController::class, 'analyze'])->name('analyzer.analyze')->middleware('throttle:20,1');
 Route::get('/results', [ResultController::class, 'index'])->name('results.index');
+Route::get('/results/{fixture}', [ResultController::class, 'show'])->name('results.show');
 Route::get('/bookmakers', [BookmakerController::class, 'index'])->name('bookmakers.index');
 Route::get('/pricing', PricingController::class)->name('pricing');
 

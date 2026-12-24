@@ -141,6 +141,33 @@ class BetKingBookingTest extends TestCase
         });
     }
 
+    public function test_half_time_goal_line_is_booked_from_betking_event_detail(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'ht_over_under_2_5',
+            outcomeCode: 'under_2_5',
+            outcomeLabel: 'Under 2.5 First-Half Goals',
+        );
+
+        $this->fakeBetKing(['half_time_line' => 2.5]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_contains($request->url(), '/bet/Book/')) {
+                return false;
+            }
+
+            $selection = $request->data()['Odds'][0] ?? [];
+
+            return ($selection['MarketTypeId'] ?? null) === 161
+                && ($selection['SelectionName'] ?? null) === 'Under'
+                && ($selection['OddValue'] ?? null) === 3.55;
+        });
+    }
+
     /**
      * @return array{0: BettingSlip}
      */
@@ -177,12 +204,13 @@ class BetKingBookingTest extends TestCase
     }
 
     /**
-     * @param  array{event?: string, verify?: bool, verify_unavailable?: bool, goal_line?: float}  $options
+     * @param  array{event?: string, verify?: bool, verify_unavailable?: bool, goal_line?: float, half_time_line?: float}  $options
      */
     private function fakeBetKing(array $options = []): void
     {
         $eventName = $options['event'] ?? null;
         $goalLine = $options['goal_line'] ?? null;
+        $halfTimeLine = $options['half_time_line'] ?? null;
 
         $selection = BettingSlipSelection::query()->firstOrFail();
         $matchName = $eventName ?? $selection->home_team_name.' - '.$selection->away_team_name;
@@ -212,6 +240,29 @@ class BetKingBookingTest extends TestCase
             ];
         }
 
+        $detailCollections = $halfTimeLine !== null ? [[
+            'OddCollectionID' => 839641800,
+            'SpecialBetValue' => $halfTimeLine,
+            'OddsType' => ['OddsTypeID' => 161, 'OddsTypeName' => '1st Half - Total Goals '.$halfTimeLine],
+            'MatchOdds' => [
+                ['MatchOddsID' => 2682851800, 'OddAttribute' => ['OddName' => 'Over'], 'Outcome' => ['OddOutcome' => 1.29, 'UnboostedOddValue' => null]],
+                ['MatchOddsID' => 2682851801, 'OddAttribute' => ['OddName' => 'Under'], 'Outcome' => ['OddOutcome' => 3.55, 'UnboostedOddValue' => null]],
+            ],
+        ]] : [];
+
+        $event = [
+            'ItemID' => 1006116472,
+            'ItemName' => $matchName,
+            'ItemDate' => '2026-12-10T21:00:00+01:00',
+            'CategoryId' => 10000840,
+            'CategoryName' => 'England',
+            'TournamentId' => 20000863,
+            'TournamentName' => 'Championship ',
+            'SmartBetCode' => 116472,
+            'EventCategory' => 'F',
+            'OddsCollection' => $collections,
+        ];
+
         Http::fake([
             '*/api/settings/globalvariables' => Http::response([
                 'MaxNoOfSelections' => 40,
@@ -221,19 +272,14 @@ class BetKingBookingTest extends TestCase
             '*/api/feeds/prematch/GetPagedEvents/*' => Http::response([
                 'TotalNoOfItems' => 1,
                 'AreaMatches' => [[
-                    'Items' => [[
-                        'ItemID' => 1006116472,
-                        'ItemName' => $matchName,
-                        'ItemDate' => '2026-12-10T21:00:00+01:00',
-                        'CategoryId' => 10000840,
-                        'CategoryName' => 'England',
-                        'TournamentId' => 20000863,
-                        'TournamentName' => 'Championship ',
-                        'SmartBetCode' => 116472,
-                        'EventCategory' => 'F',
-                        'OddsCollection' => $collections,
-                    ]],
+                    'Items' => [$event],
                 ]],
+            ]),
+            '*/api/feeds/prematch/event/*' => Http::response([
+                'AreaMatches' => [
+                    ['Items' => [array_merge($event, ['OddsCollection' => $collections])]],
+                    ['Items' => [array_merge($event, ['OddsCollection' => $detailCollections])]],
+                ],
             ]),
             '*/api/sports/v1/bet/Book/*' => Http::response([
                 'ResponseStatus' => 1,

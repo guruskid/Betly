@@ -44,7 +44,9 @@ class Bet9jaDriver extends ConfigurableBookmakerDriver
             'Total Goals 3.5' => ['Over 3.5 Goals' => 'Over 3.5', 'Under 3.5 Goals' => 'Under 3.5'],
             'Both Teams To Score' => ['Both Teams To Score — Yes' => 'GG', 'Both Teams To Score — No' => 'NG'],
             'Half-time Result' => ['Home Win at Half-time' => '1', 'Draw at Half-time' => 'X', 'Away Win at Half-time' => '2'],
+            'Half-time Goals 0.5' => ['Over 0.5 First-Half Goals' => 'Over 0.5', 'Under 0.5 First-Half Goals' => 'Under 0.5'],
             'Half-time Goals 1.5' => ['Over 1.5 First-Half Goals' => 'Over 1.5', 'Under 1.5 First-Half Goals' => 'Under 1.5'],
+            'Half-time Goals 2.5' => ['Over 2.5 First-Half Goals' => 'Over 2.5', 'Under 2.5 First-Half Goals' => 'Under 2.5'],
             'Half-time / Full-time' => [
                 'Home / Home' => '1/1', 'Home / Draw' => '1/X', 'Home / Away' => '1/2',
                 'Draw / Home' => 'X/1', 'Draw / Draw' => 'X/X', 'Draw / Away' => 'X/2',
@@ -56,7 +58,7 @@ class Bet9jaDriver extends ConfigurableBookmakerDriver
     protected function defaultInstructions(BookmakerIntegration $integration): string
     {
         return 'Betly creates a real Bet9ja booking code for 1X2, Double Chance, Draw No Bet, Both Teams To Score, '
-            .'goal lines, half-time result and half-time/full-time. If Bet9ja is not listing one of the selections, '
+            .'goal lines, half-time goal lines, half-time result and half-time/full-time. If Bet9ja is not listing one of the selections, '
             .'copy it in manually — Betly never invents a code.';
     }
 }

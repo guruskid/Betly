@@ -290,6 +290,22 @@ def test_markets_are_consistent_with_the_goal_distribution() -> None:
     markets = {market.code: market for market in build_markets(features, model, quality=0.9)}
 
     assert {"match_result", "double_chance", "draw_no_bet", "over_under_2_5", "btts", "htft", "correct_score"} <= markets.keys()
+    assert "any_team_streak_3" in markets
+    any_winner = next(outcome for outcome in markets["any_team_streak_3"].outcomes if outcome.code == "yes")
+    home_winner = next(outcome for outcome in markets["home_team_streak_3"].outcomes if outcome.code == "yes")
+    away_winner = next(outcome for outcome in markets["away_team_streak_3"].outcomes if outcome.code == "yes")
+    assert any_winner.probability >= max(home_winner.probability, away_winner.probability)
+    assert any_winner.probability <= min(99.9, home_winner.probability + away_winner.probability)
+    assert sum(outcome.probability for outcome in markets["any_team_streak_3"].outcomes) == pytest.approx(100.0, abs=0.05)
+    for code in ("home_or_over_2_5", "draw_or_over_2_5", "away_or_over_2_5"):
+        assert code in markets
+        assert sum(outcome.probability for outcome in markets[code].outcomes) == pytest.approx(100.0, abs=0.05)
+    assert "double_chance_under_4_5" in markets
+    assert "double_chance_over_4_5" in markets
+    assert {outcome.code for outcome in markets["double_chance_under_4_5"].outcomes} == {"home_or_draw", "home_or_away", "draw_or_away"}
+    assert {"ht_double_chance", "second_half_double_chance", "multigoals", "second_half_multigoals", "home_multigoals", "away_multigoals", "home_lead_by_one", "away_lead_by_one"} <= markets.keys()
+    for code in ("multigoals", "second_half_multigoals", "home_multigoals", "away_multigoals"):
+        assert {outcome.code for outcome in markets[code].outcomes} == {"1_3", "2_4", "2_5"}
 
     result_total = sum(outcome.probability for outcome in markets["match_result"].outcomes)
     assert result_total == pytest.approx(100.0, abs=0.05)
@@ -524,3 +540,47 @@ def test_training_order_handles_mixed_timezone_awareness() -> None:
     ])
 
     assert [match.fixture_id for match in ordered] == [1, 2]
+
+
+def test_generic_sport_model_trains_and_predicts_match_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.model_store import load_bundle, model_info, predict_other_sport, train_model
+    from app.schemas import TrainRequest, TrainingMatch
+
+    monkeypatch.setenv("AI_MODEL_DIR", str(tmp_path))
+    reload_settings()
+
+    try:
+        matches = []
+        for index in range(30):
+            features = make_features()
+            features.fixture.fixture_id = 3000 + index
+            features.fixture.sport = "basketball"
+            features.fixture.home_team = f"Home {index}"
+            features.fixture.away_team = f"Away {index}"
+            home_score = 110 if index % 2 == 0 else 90
+            away_score = 90 if index % 2 == 0 else 110
+            matches.append(
+                TrainingMatch(
+                    fixture_id=3000 + index,
+                    features=features,
+                    home_goals=home_score,
+                    away_goals=away_score,
+                )
+            )
+
+        result = train_model(TrainRequest(sport="basketball", matches=matches, notes="pytest sport dataset"))
+
+        assert result["sport"] == "basketball"
+        assert result["samples"] == 30
+        assert (tmp_path / "model-basketball.joblib").exists()
+
+        prediction = predict_other_sport(matches[0].features, load_bundle(sport="basketball"), "basketball")
+        market = prediction.markets[0]
+
+        assert market.code == "match_result"
+        assert [outcome.code for outcome in market.outcomes] == ["home", "away"]
+        assert sum(outcome.probability for outcome in market.outcomes) == pytest.approx(100.0, abs=0.1)
+        assert model_info(sport="basketball")["trained"] is True
+    finally:
+        monkeypatch.delenv("AI_MODEL_DIR", raising=False)
+        reload_settings()

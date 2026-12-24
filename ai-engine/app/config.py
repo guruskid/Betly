@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     model_dir: str = str(BASE_DIR / "artifacts")
     model_file: str = "model.joblib"
     minimum_training_samples: int = 300
+    minimum_evaluation_samples: int = 30
     random_seed: int = 42
 
     high_confidence_floor: float = 70.0
@@ -38,9 +39,15 @@ class Settings(BaseSettings):
 
     @property
     def model_path(self) -> Path:
+        return self.model_path_for("football")
+
+    def model_path_for(self, sport: str = "football") -> Path:
         path = Path(self.model_dir)
         path.mkdir(parents=True, exist_ok=True)
-        return path / self.model_file
+        normalized = (sport or "football").strip().lower().replace("-", "_")
+        if normalized == "football":
+            return path / self.model_file
+        return path / f"model-{normalized}.joblib"
 
     @property
     def origins(self) -> list[str]:

@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Schema;
 
 #[Fillable([
     'fixture_id', 'prediction_market_id', 'model_version', 'outcome_code', 'outcome_label',
-    'probability', 'confidence', 'data_quality', 'explanation', 'odds', 'implied_probability', 'value_edge',
+    'probability', 'line', 'predicted_value', 'residual_std', 'confidence', 'data_quality', 'explanation', 'odds', 'implied_probability', 'value_edge',
     'is_recommended', 'is_experimental', 'generated_at', 'locked_at',
 ])]
 class Prediction extends Model
@@ -29,6 +29,9 @@ class Prediction extends Model
     {
         return [
             'probability' => 'decimal:2',
+            'line' => 'float',
+            'predicted_value' => 'float',
+            'residual_std' => 'float',
             'data_quality' => 'float',
             'odds' => 'decimal:3',
             'implied_probability' => 'decimal:2',

@@ -33,6 +33,8 @@ class BetKingBooker
 
     private const FEED = 'https://sportsapicdn-desktop.betking.com/api/feeds/prematch/GetPagedEvents';
 
+    private const EVENT_DETAIL = 'https://sportsapicdn-desktop.betking.com/api/feeds/prematch/event/en/0/';
+
     private const SETTINGS = 'https://sportsapicdn-desktop.betking.com/api/settings/globalvariables';
 
     private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36';
@@ -53,6 +55,9 @@ class BetKingBooker
         'over_under_1_5' => ['type' => 160, 'line' => 1.5, 'names' => ['over_1_5' => 'Over', 'under_1_5' => 'Under']],
         'over_under_2_5' => ['type' => 160, 'line' => 2.5, 'names' => ['over_2_5' => 'Over', 'under_2_5' => 'Under']],
         'over_under_3_5' => ['type' => 160, 'line' => 3.5, 'names' => ['over_3_5' => 'Over', 'under_3_5' => 'Under']],
+        'ht_over_under_0_5' => ['type' => 161, 'line' => 0.5, 'names' => ['over_0_5' => 'Over', 'under_0_5' => 'Under']],
+        'ht_over_under_1_5' => ['type' => 161, 'line' => 1.5, 'names' => ['over_1_5' => 'Over', 'under_1_5' => 'Under']],
+        'ht_over_under_2_5' => ['type' => 161, 'line' => 2.5, 'names' => ['over_2_5' => 'Over', 'under_2_5' => 'Under']],
     ];
 
     /**
@@ -69,6 +74,9 @@ class BetKingBooker
         'Total Goals 1.5' => 'over_under_1_5',
         'Total Goals 2.5' => 'over_under_2_5',
         'Total Goals 3.5' => 'over_under_3_5',
+        'Half-time Goals 0.5' => 'ht_over_under_0_5',
+        'Half-time Goals 1.5' => 'ht_over_under_1_5',
+        'Half-time Goals 2.5' => 'ht_over_under_2_5',
     ];
 
     public function book(BettingSlip $slip): BookingResult
@@ -89,7 +97,7 @@ class BetKingBooker
         );
 
         if ($unsupported) {
-            return BookingResult::failed('BetKing codes are only generated for 1X2, Double Chance, Draw No Bet, Both Teams To Score and the 0.5/1.5/2.5/3.5 goal lines. This slip includes another market.');
+            return BookingResult::failed('BetKing codes are only generated for 1X2, Double Chance, Draw No Bet, Both Teams To Score, the 0.5/1.5/2.5/3.5 goal lines and half-time goal lines. This slip includes another market.');
         }
 
         try {
@@ -237,8 +245,36 @@ class BetKingBooker
             return null;
         }
 
-        foreach ($event['OddsCollection'] as $collection) {
-            if ((int) ($collection['OddsType']['OddsTypeID'] ?? 0) !== $market['type']) {
+        $odd = $this->findOddInCollections($event['OddsCollection'] ?? [], $market, $outcome);
+
+        if ($odd !== null) {
+            return $this->oddPayload($event, $odd['collection'], $odd['odd']);
+        }
+
+        // The listing feed only carries the main markets. First-half goal
+        // totals and other deeper markets live on the event-detail feed,
+        // split across one area block per market family.
+        $detailCollections = $this->eventDetailCollections((int) ($event['ItemID'] ?? 0));
+
+        if ($detailCollections === []) {
+            return null;
+        }
+
+        $odd = $this->findOddInCollections($detailCollections, $market, $outcome);
+
+        return $odd !== null ? $this->oddPayload($event, $odd['collection'], $odd['odd']) : null;
+    }
+
+    /**
+     * @param  array<int, mixed>  $collections
+     * @param  array{type: int, line: ?float, names: array<string, string>}  $market
+     * @return array{collection: array<string, mixed>, odd: array<string, mixed>}|null
+     */
+    private function findOddInCollections(array $collections, array $market, string $outcome): ?array
+    {
+        foreach ($collections as $collection) {
+            if (! is_array($collection)
+                || (int) ($collection['OddsType']['OddsTypeID'] ?? 0) !== $market['type']) {
                 continue;
             }
 
@@ -246,16 +282,66 @@ class BetKingBooker
                 continue;
             }
 
-            foreach ($collection['MatchOdds'] as $odd) {
-                if (($odd['OddAttribute']['OddName'] ?? null) !== $outcome) {
-                    continue;
+            foreach ((array) ($collection['MatchOdds'] ?? []) as $odd) {
+                if (is_array($odd) && ($odd['OddAttribute']['OddName'] ?? null) === $outcome) {
+                    return ['collection' => $collection, 'odd' => $odd];
                 }
-
-                return $this->oddPayload($event, $collection, $odd);
             }
         }
 
         return null;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function eventDetailCollections(int $itemId): array
+    {
+        if ($itemId <= 0) {
+            return [];
+        }
+
+        try {
+            $response = Http::withHeaders(['Accept' => 'application/json', 'User-Agent' => self::USER_AGENT])
+                ->connectTimeout(8)
+                ->timeout(30)
+                ->get(self::EVENT_DETAIL.$itemId.'/0');
+
+            if (! $response->successful()) {
+                return [];
+            }
+
+            $payload = $response->json();
+
+            if (! is_array($payload)) {
+                return [];
+            }
+
+            $collections = [];
+
+            foreach ((array) ($payload['AreaMatches'] ?? []) as $areaMatch) {
+                foreach ((array) ($areaMatch['Items'] ?? []) as $item) {
+                    if (! is_array($item) || (int) ($item['ItemID'] ?? 0) !== $itemId) {
+                        continue;
+                    }
+
+                    foreach ((array) ($item['OddsCollection'] ?? []) as $collection) {
+                        if (is_array($collection)) {
+                            $collections[] = $collection;
+                        }
+                    }
+                }
+            }
+
+            return $collections;
+        } catch (Throwable $exception) {
+            Log::warning('BetKing event detail could not be loaded', [
+                'item_id' => $itemId,
+                'error' => $exception->getMessage(),
+            ]);
+        }
+
+        return [];
     }
 
     /**

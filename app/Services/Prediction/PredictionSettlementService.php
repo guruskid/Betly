@@ -188,13 +188,43 @@ class PredictionSettlementService
             'match_result' => [$code === $actual ? PredictionStatus::Won : PredictionStatus::Lost, $this->resultLabel($actual)],
             'double_chance' => $this->evaluateDoubleChance($code, $actual),
             'draw_no_bet' => $this->evaluateDrawNoBet($code, $actual),
-            'over_under_0_5', 'over_under_1_5', 'over_under_2_5', 'over_under_3_5' => $this->evaluateLine($code, $totalGoals, 'goals'),
+            'over_under_0_5', 'over_under_1_5', 'over_under_2_5', 'over_under_3_5', 'over_under_4_5' => $this->evaluateLine($code, $totalGoals, 'goals'),
+            'home_team_goals' => $this->evaluateTotalLine($code, $home, $prediction->line, 'home goals'),
+            'away_team_goals' => $this->evaluateTotalLine($code, $away, $prediction->line, 'away goals'),
+            'second_half_result' => $this->evaluateSecondHalf($fixture, $code),
+            'highest_scoring_half' => $this->evaluateHighestScoringHalf($fixture, $code),
+            'home_clean_sheet' => [
+                (($away === 0 ? 'yes' : 'no') === $code) ? PredictionStatus::Won : PredictionStatus::Lost,
+                $away === 0 ? 'Home clean sheet' : 'Home conceded',
+            ],
+            'point_spread' => $this->evaluatePointSpread($code, $fixture, $prediction->line, $home, $away),
+            'total_points' => $this->evaluateTotalPoints($code, $fixture, $prediction->line, $home + $away),
+            'team_points' => $this->evaluateTotalLine($code, $home, $prediction->line, 'home points'),
+            'total_free_throws' => $this->evaluateFreeThrowsLine($code, $prediction->line, $fixture),
+            'ht_total_points' => $this->evaluateHalfTimeTotalLine($code, $prediction->line, $fixture),
+            'first_game_total_points' => $this->evaluateFirstGameTotalLine($code, $prediction->line, $fixture),
             'btts' => [
                 ($home > 0 && $away > 0 ? 'yes' : 'no') === $code ? PredictionStatus::Won : PredictionStatus::Lost,
                 ($home > 0 && $away > 0) ? 'Both teams scored' : 'At least one team did not score',
             ],
             'ht_result' => $this->evaluateHalfTime($fixture, $code),
-            'ht_over_under_1_5' => $this->evaluateHalfTimeLine($fixture, $code),
+            'ht_over_under_0_5', 'ht_over_under_1_5', 'ht_over_under_2_5', 'ht_over_under_3_5' => $this->evaluateHalfTimeLine($fixture, $code),
+            'home_team_streak_3' => [PredictionStatus::Void, 'Goal timeline unavailable'],
+            'away_team_streak_3' => [PredictionStatus::Void, 'Goal timeline unavailable'],
+            'any_team_streak_3' => [PredictionStatus::Void, 'Goal timeline unavailable'],
+            'home_or_over_2_5' => $this->evaluateResultOrOver($code, $actual, $totalGoals, 2.5, 'home'),
+            'draw_or_over_2_5' => $this->evaluateResultOrOver($code, $actual, $totalGoals, 2.5, 'draw'),
+            'away_or_over_2_5' => $this->evaluateResultOrOver($code, $actual, $totalGoals, 2.5, 'away'),
+            'double_chance_under_4_5' => $this->evaluateDoubleChanceTotalLine($code, $actual, $totalGoals, 4.5, false),
+            'double_chance_over_4_5' => $this->evaluateDoubleChanceTotalLine($code, $actual, $totalGoals, 4.5, true),
+            'ht_double_chance' => $this->evaluateHalfTimeDoubleChance($fixture, $code),
+            'second_half_double_chance' => $this->evaluateSecondHalfDoubleChance($fixture, $code),
+            'multigoals' => $this->evaluateGoalRange($code, $totalGoals),
+            'home_multigoals' => $this->evaluateGoalRange($code, $home),
+            'away_multigoals' => $this->evaluateGoalRange($code, $away),
+            'second_half_multigoals' => $this->evaluateSecondHalfGoalRange($fixture, $code),
+            'home_lead_by_one' => [PredictionStatus::Void, 'Goal timeline unavailable'],
+            'away_lead_by_one' => [PredictionStatus::Void, 'Goal timeline unavailable'],
             'htft' => $this->evaluateHalfTimeFullTime($fixture, $code),
             'correct_score' => [
                 $code === "{$home}_{$away}" ? PredictionStatus::Won : PredictionStatus::Lost,
@@ -254,6 +284,68 @@ class PredictionSettlementService
     /**
      * @return array{0: PredictionStatus, 1: string}
      */
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    private function evaluateGoalRange(string $code, int $goals): array
+    {
+        if (preg_match('/^(\d+)_(\d+)$/', $code, $range) !== 1) {
+            return [PredictionStatus::Void, 'Invalid goal range'];
+        }
+
+        $won = $goals >= (int) $range[1] && $goals <= (int) $range[2];
+
+        return [
+            $won ? PredictionStatus::Won : PredictionStatus::Lost,
+            "{$goals} goals",
+        ];
+    }
+
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    private function evaluateSecondHalfGoalRange(Fixture $fixture, string $code): array
+    {
+        if ($fixture->ht_home_score === null || $fixture->ht_away_score === null) {
+            return [PredictionStatus::Void, 'Half-time score unavailable'];
+        }
+
+        $goals = ((int) $fixture->home_score - (int) $fixture->ht_home_score)
+            + ((int) $fixture->away_score - (int) $fixture->ht_away_score);
+
+        return $this->evaluateGoalRange($code, $goals);
+    }
+
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    private function evaluateHalfTimeDoubleChance(Fixture $fixture, string $code): array
+    {
+        if ($fixture->ht_home_score === null || $fixture->ht_away_score === null) {
+            return [PredictionStatus::Void, 'Half-time score unavailable'];
+        }
+
+        $actual = $this->fullTimeResult((int) $fixture->ht_home_score, (int) $fixture->ht_away_score);
+
+        return $this->evaluateDoubleChance($code, $actual);
+    }
+
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    private function evaluateSecondHalfDoubleChance(Fixture $fixture, string $code): array
+    {
+        if ($fixture->ht_home_score === null || $fixture->ht_away_score === null) {
+            return [PredictionStatus::Void, 'Half-time score unavailable'];
+        }
+
+        $homeSecondHalf = (int) $fixture->home_score - (int) $fixture->ht_home_score;
+        $awaySecondHalf = (int) $fixture->away_score - (int) $fixture->ht_away_score;
+        $actual = $this->fullTimeResult($homeSecondHalf, $awaySecondHalf);
+
+        return $this->evaluateDoubleChance($code, $actual);
+    }
+
     private function evaluateDrawNoBet(string $code, string $actual): array
     {
         if ($actual === 'draw') {
@@ -266,6 +358,83 @@ class PredictionSettlementService
             $actual === $expected ? PredictionStatus::Won : PredictionStatus::Lost,
             $this->resultLabel($actual),
         ];
+    }
+
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    private function evaluateResultOrOver(string $code, string $actual, int $totalGoals, float $line, string $side): array
+    {
+        $covered = $actual === $side || $totalGoals > $line;
+        $won = $code === 'yes' ? $covered : ! $covered;
+
+        return [
+            $won ? PredictionStatus::Won : PredictionStatus::Lost,
+            $this->resultLabel($actual).", {$totalGoals} goals",
+        ];
+    }
+
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    private function evaluateDoubleChanceTotalLine(string $code, string $actual, int $totalGoals, float $line, bool $wantOver): array
+    {
+        $covered = match ($code) {
+            'home_or_draw' => in_array($actual, ['home', 'draw'], true),
+            'home_or_away' => in_array($actual, ['home', 'away'], true),
+            'draw_or_away' => in_array($actual, ['draw', 'away'], true),
+            default => false,
+        };
+        $totalMatches = $wantOver ? $totalGoals > $line : $totalGoals < $line;
+
+        return [
+            $covered && $totalMatches ? PredictionStatus::Won : PredictionStatus::Lost,
+            $this->resultLabel($actual).", {$totalGoals} goals",
+        ];
+    }
+
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    private function evaluateSpread(string $code, int $margin, ?float $line, int $home, int $away): array
+    {
+        if ($line === null) {
+            return [PredictionStatus::Void, 'Spread line unavailable'];
+        }
+
+        if (abs((float) $margin - $line) < 1e-9) {
+            return [PredictionStatus::Void, 'Push on spread line '.$line];
+        }
+
+        $homeWon = $margin > $line;
+        $won = $code === 'away' ? ! $homeWon : $homeWon;
+
+        return [
+            $won ? PredictionStatus::Won : PredictionStatus::Lost,
+            "Score {$home}-{$away}, margin {$margin} vs spread line {$line}",
+        ];
+    }
+
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    private function evaluateTotalLine(string $code, int $total, ?float $line, string $unit): array
+    {
+        if ($line === null) {
+            return [PredictionStatus::Void, 'Total line unavailable'];
+        }
+
+        if (abs((float) $total - $line) < 1e-9) {
+            return [PredictionStatus::Void, 'Push on total line '.$line];
+        }
+
+        $isOver = str_starts_with(strtolower($code), 'over');
+        $won = $isOver ? $total > $line : $total < $line;
+
+        return [$won ? PredictionStatus::Won : PredictionStatus::Lost, "{$total} {$unit} vs line {$line}"];
     }
 
     /**
@@ -294,6 +463,116 @@ class PredictionSettlementService
         }
 
         return $this->evaluateLine($code, $total, $unit);
+    }
+
+    /**
+     * @return array{0: PredictionStatus, 1: string}
+     */
+    private function evaluatePointSpread(string $code, Fixture $fixture, ?float $line, int $home, int $away): array
+    {
+        if ((string) $fixture->sport === 'table_tennis') {
+            $homePoints = data_get($fixture->external_payload, 'table_tennis_stats.home_points');
+            $awayPoints = data_get($fixture->external_payload, 'table_tennis_stats.away_points');
+
+            if (! is_numeric($homePoints) || ! is_numeric($awayPoints)) {
+                return [PredictionStatus::Void, 'Table-tennis point statistics unavailable'];
+            }
+
+            return $this->evaluateSpread($code, (int) $homePoints - (int) $awayPoints, $line, (int) $homePoints, (int) $awayPoints);
+        }
+
+        return $this->evaluateSpread($code, $home - $away, $line, $home, $away);
+    }
+
+    private function evaluateTotalPoints(string $code, Fixture $fixture, ?float $line, int $fallbackTotal): array
+    {
+        if ((string) $fixture->sport === 'table_tennis') {
+            $total = data_get($fixture->external_payload, 'table_tennis_stats.total_points');
+
+            if (! is_numeric($total)) {
+                return [PredictionStatus::Void, 'Table-tennis point statistics unavailable'];
+            }
+
+            return $this->evaluateTotalLine($code, (int) $total, $line, 'points');
+        }
+
+        return $this->evaluateTotalLine($code, $fallbackTotal, $line, 'points');
+    }
+
+    private function evaluateFirstGameTotalLine(string $code, ?float $line, Fixture $fixture): array
+    {
+        $homeSetPoints = data_get($fixture->external_payload, 'table_tennis_stats.home_set_points');
+        $awaySetPoints = data_get($fixture->external_payload, 'table_tennis_stats.away_set_points');
+
+        if (! is_array($homeSetPoints) || ! is_array($awaySetPoints)
+            || ! is_numeric($homeSetPoints[0] ?? null) || ! is_numeric($awaySetPoints[0] ?? null)) {
+            return [PredictionStatus::Void, 'First-game point statistics unavailable'];
+        }
+
+        return $this->evaluateTotalLine(
+            $code,
+            (int) $homeSetPoints[0] + (int) $awaySetPoints[0],
+            $line,
+            'first-game points',
+        );
+    }
+
+    private function evaluateHighestScoringHalf(Fixture $fixture, string $code): array
+    {
+        if ($fixture->ht_home_score === null || $fixture->ht_away_score === null) {
+            return [PredictionStatus::Void, 'Half-time score unavailable'];
+        }
+
+        $firstHalf = (int) $fixture->ht_home_score + (int) $fixture->ht_away_score;
+        $secondHalf = ((int) $fixture->home_score - (int) $fixture->ht_home_score)
+            + ((int) $fixture->away_score - (int) $fixture->ht_away_score);
+        $actual = $secondHalf > $firstHalf ? 'second_half' : ($firstHalf > $secondHalf ? 'first_half' : 'tie');
+
+        return [
+            $code === $actual ? PredictionStatus::Won : PredictionStatus::Lost,
+            "1st half {$firstHalf}, 2nd half {$secondHalf}",
+        ];
+    }
+
+    private function evaluateSecondHalf(Fixture $fixture, string $code): array
+    {
+        if ($fixture->ht_home_score === null || $fixture->ht_away_score === null) {
+            return [PredictionStatus::Void, 'Half-time score unavailable'];
+        }
+
+        $homeSecondHalf = (int) $fixture->home_score - (int) $fixture->ht_home_score;
+        $awaySecondHalf = (int) $fixture->away_score - (int) $fixture->ht_away_score;
+        $actual = $this->fullTimeResult($homeSecondHalf, $awaySecondHalf);
+
+        return [
+            $code === $actual ? PredictionStatus::Won : PredictionStatus::Lost,
+            '2nd half '.$this->resultLabel($actual)." ({$homeSecondHalf}-{$awaySecondHalf})",
+        ];
+    }
+
+    private function evaluateHalfTimeTotalLine(string $code, ?float $line, Fixture $fixture): array
+    {
+        if ($fixture->ht_home_score === null || $fixture->ht_away_score === null) {
+            return [PredictionStatus::Void, 'Half-time score unavailable'];
+        }
+
+        return $this->evaluateTotalLine(
+            $code,
+            (int) $fixture->ht_home_score + (int) $fixture->ht_away_score,
+            $line,
+            'first-half points',
+        );
+    }
+
+    private function evaluateFreeThrowsLine(string $code, ?float $line, Fixture $fixture): array
+    {
+        $total = data_get($fixture->external_payload, 'basketball_stats.free_throws_made.total');
+
+        if (! is_numeric($total)) {
+            return [PredictionStatus::Void, 'Free throw statistics unavailable'];
+        }
+
+        return $this->evaluateTotalLine($code, (int) $total, $line, 'free throws');
     }
 
     /**

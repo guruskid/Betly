@@ -88,6 +88,49 @@ class ApiFootballSupplementTest extends TestCase
         $this->assertSame(283, $fixture->external_payload['api_football_league_id']);
     }
 
+    public function test_saudi_super_cup_is_covered_by_the_default_supplement(): void
+    {
+        $leagues = (array) config('football.api_football_leagues');
+
+        $this->assertSame('Saudi Super Cup', $leagues[826]['name'] ?? null);
+        $this->assertSame('Saudi Arabia', $leagues[826]['country'] ?? null);
+
+        $kickoff = Carbon::today()->addHours(16);
+
+        Http::fake([
+            'v3.football.api-sports.io/*' => Http::response([
+                'response' => [$this->apiRow(
+                    id: 1660710,
+                    leagueId: 826,
+                    leagueName: 'Super Cup',
+                    country: 'Saudi-Arabia',
+                    home: 'Al-Ahli Jeddah',
+                    away: 'Al-Nassr',
+                    kickoff: $kickoff,
+                    season: 2027,
+                )],
+                'errors' => [],
+            ]),
+        ]);
+
+        $result = app(ApiFootballSupplementImporter::class)->importDateRange(
+            Carbon::today(),
+            Carbon::today(),
+            [826],
+        );
+
+        $this->assertSame(1, $result['created']);
+
+        $fixture = Fixture::query()->where('provider_id', 'api-football:1660710')->first();
+
+        $this->assertNotNull($fixture);
+        $this->assertSame('Saudi Super Cup', $fixture->league->name);
+        $this->assertSame('Saudi Arabia', $fixture->league->country);
+        $this->assertSame('Al-Ahli Jeddah', $fixture->homeTeam->name);
+        $this->assertSame('Al-Nassr', $fixture->awayTeam->name);
+        $this->assertSame('Saudi Arabia', $fixture->homeTeam->country);
+    }
+
     public function test_supplement_updates_primary_fixture_instead_of_duplicating_it(): void
     {
         $kickoff = Carbon::today()->addHours(18);

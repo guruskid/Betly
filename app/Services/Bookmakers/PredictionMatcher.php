@@ -2,6 +2,7 @@
 
 namespace App\Services\Bookmakers;
 
+use App\Enums\PredictionConfidence;
 use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Services\Football\TeamNameKey;
@@ -114,6 +115,38 @@ class PredictionMatcher
         'scu torreense' => 'torreense',
         'agf aarhus' => 'agf',
         'stade rennais fc' => 'rennes',
+        'mitteldeutscher' => 'syntainics mbc',
+        'fc dinamo city' => 'dinamo tirana',
+        'dinamo city' => 'dinamo tirana',
+        'kf tirana' => 'tirana',
+        'zed fc' => 'masr',
+        'zed' => 'masr',
+        'al ittihad alexandria club' => 'al ittihad',
+        'al ittihad alexandria' => 'al ittihad',
+        'modern sport fc' => 'future',
+        'modern sport' => 'future',
+        'royal charleroi sc' => 'sporting charleroi',
+        'royal charleroi' => 'sporting charleroi',
+        'charleroi' => 'sporting charleroi',
+        'cologne' => '1 fc koln',
+        'bodoe glimt' => 'bodo glimt',
+        'bodoe/glimt' => 'bodo/glimt',
+        'borneo samarinda' => 'pusamania borneo',
+        'js omrane' => 'jeunesse sportive omrane',
+        'nrb teleghma' => 'teleghma',
+        'nrb nezla' => 'irb nezla',
+        'kahrabaa ismailia' => 'kahraba ismailia',
+        'karbalaa' => 'karbala',
+        'maccabi achi nazareth' => 'maccabi ahi nazareth',
+        'hapoel acre fc' => 'hapoel acre',
+        'sabail' => 'sebail',
+        'sabail fk' => 'sebail',
+        'baniyas' => 'bani yas',
+        'al wasl' => 'al wasl',
+        'ajman' => 'ajman',
+        'baku' => 'baku sportinq',
+        'baku sc' => 'baku sportinq',
+        'cabrayil' => 'cebrayil',
     ];
 
     /**
@@ -128,8 +161,6 @@ class PredictionMatcher
     {
         $home = (string) ($selection['home'] ?? '');
         $away = (string) ($selection['away'] ?? '');
-        $marketCode = $selection['market_code'] ?? null;
-        $outcomeCode = $selection['outcome_code'] ?? null;
 
         $best = null;
         $bestScore = 0;
@@ -147,23 +178,40 @@ class PredictionMatcher
             // Prefer the fixture whose clubs match the slip exactly. A fuzzy
             // match can otherwise pick "Dundee United" for a slip that says
             // "Dundee", and the wrong probability would look authoritative.
-            if ($score > $bestScore) {
-                $best = $fixture;
-                $bestScore = $score;
+            if ($score <= $bestScore) {
+                continue;
             }
 
-            if ($score === self::MATCH_EXACT) {
-                $best = $fixture;
+            $prediction = $this->matchingPrediction($fixture, $selection);
 
+            if ($prediction === null) {
+                continue;
+            }
+
+            $best = $prediction;
+            $bestScore = $score;
+
+            if ($score === self::MATCH_EXACT) {
                 break;
             }
         }
 
-        if (! $best) {
+        return $best;
+    }
+
+    /**
+     * @param  array<string, mixed>  $selection
+     */
+    private function matchingPrediction(Fixture $fixture, array $selection): ?Prediction
+    {
+        $marketCode = $selection['market_code'] ?? null;
+        $outcomeCode = $selection['outcome_code'] ?? null;
+
+        if ($marketCode === null && $this->isSpecialUnmodelledMarket((string) ($selection['market'] ?? ''))) {
             return null;
         }
 
-        return $best->predictions->first(function (Prediction $prediction) use ($selection, $marketCode, $outcomeCode): bool {
+        $prediction = $fixture->predictions->first(function (Prediction $prediction) use ($selection, $marketCode, $outcomeCode): bool {
             if ($marketCode !== null && $prediction->market->code !== $marketCode) {
                 return false;
             }
@@ -189,6 +237,102 @@ class PredictionMatcher
 
             return true;
         });
+
+        if (! $prediction) {
+            return null;
+        }
+
+        return $this->withSelectedLine($prediction, $selection);
+    }
+
+    /**
+     * Score the exact handicap/total line on the slip from the stored model
+     * distribution when it differs from the headline prediction line.
+     *
+     * @param  array<string, mixed>  $selection
+     */
+    private function withSelectedLine(Prediction $prediction, array $selection): ?Prediction
+    {
+        $marketCode = (string) $prediction->market?->code;
+
+        if (! in_array($marketCode, ['point_spread', 'total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'home_team_goals', 'away_team_goals'], true)) {
+            return $prediction;
+        }
+
+        $selectedLine = isset($selection['line']) && is_numeric($selection['line'])
+            ? (float) $selection['line']
+            : $this->lineFromOutcomeText((string) ($selection['outcome'] ?? ''));
+
+        if ($selectedLine === null) {
+            return $prediction;
+        }
+
+        if ($prediction->line !== null && abs((float) $prediction->line - $selectedLine) < 0.001) {
+            return $prediction;
+        }
+
+        $predicted = $prediction->predicted_value;
+        $residual = $prediction->residual_std;
+
+        if ($predicted === null || $residual === null || (float) $residual <= 0) {
+            return null;
+        }
+
+        $z = ($selectedLine - (float) $predicted) / ((float) $residual * sqrt(2.0));
+        $threshold = 0.5 * $this->erfc($z);
+        $code = (string) $prediction->outcome_code;
+
+        $probability = match (true) {
+            $marketCode === 'point_spread' && $code === 'home' => $threshold,
+            $marketCode === 'point_spread' && $code === 'away' => 1.0 - $threshold,
+            in_array($marketCode, ['total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'home_team_goals', 'away_team_goals'], true) && $code === 'over' => $threshold,
+            in_array($marketCode, ['total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'home_team_goals', 'away_team_goals'], true) && $code === 'under' => 1.0 - $threshold,
+            default => null,
+        };
+
+        if ($probability === null) {
+            return null;
+        }
+
+        $probability = min(0.99, max(0.01, $probability));
+        $percent = round($probability * 100, 2);
+        $adjusted = clone $prediction;
+        $adjusted->probability = $percent;
+        $adjusted->confidence = PredictionConfidence::fromScore($percent);
+        $adjusted->line = $selectedLine;
+
+        return $adjusted;
+    }
+
+    /**
+     * Abramowitz-Stegun complementary error function approximation.
+     */
+    private function erfc(float $x): float
+    {
+        $t = 1.0 / (1.0 + 0.3275911 * abs($x));
+        $polynomial = $t * (0.254829592 + $t * (-0.284496736 + $t * (1.421413741 + $t * (-1.453152027 + $t * 1.061405429))));
+        $value = $polynomial * exp(-$x * $x);
+
+        return $x >= 0 ? $value : 2.0 - $value;
+    }
+
+    private function lineFromOutcomeText(string $outcome): ?float
+    {
+        if (preg_match('/^(home|away)\s*\(\s*([+-]?[0-9]+(?:\.[0-9]+)?)\s*\)$/i', trim($outcome), $matches)) {
+            $value = (float) $matches[2];
+
+            return strtolower($matches[1]) === 'home' ? -$value : $value;
+        }
+
+        if (preg_match('/(?:over|under)\s+([0-9]+(?:\.[0-9]+)?)/i', $outcome, $matches)) {
+            return (float) $matches[1];
+        }
+
+        if (preg_match('/([0-9]+(?:\.[0-9]+)?)/', $outcome, $matches)) {
+            return (float) $matches[1];
+        }
+
+        return null;
     }
 
     /**
@@ -238,7 +382,8 @@ class PredictionMatcher
             return collect();
         }
 
-        $query = Fixture::query()->upcoming();
+        $query = Fixture::query()
+            ->whereBetween('kickoff_at', [now()->subDays(3), now()->addDays(30)]);
 
         $this->applyTeamTokens($query, 'homeTeam', $homeTokens);
         $this->applyTeamTokens($query, 'awayTeam', $awayTokens);
@@ -268,7 +413,11 @@ class PredictionMatcher
         $query->whereHas($relation, function ($builder) use ($tokens): void {
             $builder->where(function ($inner) use ($tokens): void {
                 foreach ($tokens as $token) {
-                    $inner->orWhere('name', 'like', '%'.$token.'%');
+                    // Slugs are ASCII-transliterated ("balikesirspor"), while
+                    // provider names may carry accents/dotless letters that a
+                    // raw name LIKE cannot match from an ASCII booking code.
+                    $inner->orWhere('name', 'like', '%'.$token.'%')
+                        ->orWhere('slug', 'like', '%'.$token.'%');
                 }
             });
         });
@@ -279,13 +428,44 @@ class PredictionMatcher
      */
     private function distinctiveTokens(string $name): array
     {
+        // Apply bookmaker short names ("Hearts" -> "Heart of Midlothian")
+        // first, then search by the shared club identity tokens instead of
+        // the raw spelling. A slip that says "Talaea El Gaish" must find
+        // "El Geish" even though none of the provided words appear in our name.
         $normalized = $this->normalizeTeam($name);
-        $tokens = array_values(array_filter(
+        $rawTokens = array_values(array_filter(
             explode(' ', $normalized),
             fn (string $token): bool => strlen($token) >= 3 && ! in_array($token, ['the', 'club', 'de', 'do', 'da'], true),
         ));
+        $tokens = TeamNameKey::tokens($normalized);
 
-        return $tokens;
+        if ($tokens === []) {
+            $tokens = $rawTokens;
+        }
+
+        return array_values(array_unique([
+            ...$rawTokens,
+            ...array_filter(
+                $tokens,
+                fn (string $token): bool => strlen($token) >= 3 && ! in_array($token, ['the', 'club', 'de', 'do', 'da'], true),
+            ),
+            ...TeamNameKey::searchTokens($name),
+        ]));
+    }
+
+    private function isSpecialUnmodelledMarket(string $market): bool
+    {
+        if (str_contains($market, '&')) {
+            return true;
+        }
+
+        $normalized = $this->normalize($market);
+
+        return str_contains($normalized, '1up')
+            || str_contains($normalized, '1 up')
+            || str_contains($normalized, '2up')
+            || str_contains($normalized, '2 up')
+            || str_contains($normalized, 'combo');
     }
 
     private function marketMatches(string $marketName, string $marketCode, string $needle): bool

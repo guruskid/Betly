@@ -205,6 +205,306 @@ def feature_vector(features: FixtureFeatures) -> np.ndarray:
     return np.clip(vector, -1_000_000.0, 1_000_000.0)
 
 
+GENERIC_FEATURE_NAMES = [
+    "home_matches",
+    "away_matches",
+    "home_win_rate",
+    "away_win_rate",
+    "home_points_per_game",
+    "away_points_per_game",
+    "home_recent_points_per_game",
+    "away_recent_points_per_game",
+    "home_for_pm",
+    "away_for_pm",
+    "home_against_pm",
+    "away_against_pm",
+    "home_venue_win_rate",
+    "away_venue_win_rate",
+    "home_rest_days",
+    "away_rest_days",
+    "h2h_matches",
+    "h2h_home_win_rate",
+    "h2h_draw_rate",
+    "h2h_away_win_rate",
+    "league_home_win_rate",
+    "league_draw_rate",
+    "league_sample_size",
+    "win_rate_gap",
+    "points_per_game_gap",
+    "scoring_gap",
+    "defensive_gap",
+    "rest_gap",
+]
+
+
+def generic_feature_vector(features: FixtureFeatures) -> np.ndarray:
+    """Compact matchup features for non-football sports.
+
+    Only signals that translate across basketball, tennis, hockey, rugby and
+    cricket are kept: recent win rates, scoring and conceding rates, venue
+    splits, rest and head-to-head. Football-only goal markets are excluded so
+    the classifier cannot overfit to irrelevant columns.
+    """
+    home, away, h2h = features.home, features.away, features.h2h
+    home_matches = max(1, home.matches)
+    away_matches = max(1, away.matches)
+    h2h_matches = max(1, h2h.matches)
+
+    home_win_rate = home.wins / home_matches
+    away_win_rate = away.wins / away_matches
+    home_ppg = _points_per_game(home)
+    away_ppg = _points_per_game(away)
+    home_recent_ppg = (
+        float(home.recent_points_per_game)
+        if home.recent_points_per_game is not None
+        else home_ppg
+    )
+    away_recent_ppg = (
+        float(away.recent_points_per_game)
+        if away.recent_points_per_game is not None
+        else away_ppg
+    )
+    home_for = _per_match(home.goals_for, home.matches, 0.0)
+    away_for = _per_match(away.goals_for, away.matches, 0.0)
+    home_against = _per_match(home.goals_against, home.matches, 0.0)
+    away_against = _per_match(away.goals_against, away.matches, 0.0)
+    home_venue = home.home_wins / max(1, home.home_matches) if home.home_matches > 0 else home_win_rate
+    away_venue = away.away_wins / max(1, away.away_matches) if away.away_matches > 0 else away_win_rate
+
+    values = [
+        float(home.matches),
+        float(away.matches),
+        home_win_rate,
+        away_win_rate,
+        home_ppg,
+        away_ppg,
+        home_recent_ppg,
+        away_recent_ppg,
+        home_for,
+        away_for,
+        home_against,
+        away_against,
+        home_venue,
+        away_venue,
+        float(home.rest_days if home.rest_days is not None else 4),
+        float(away.rest_days if away.rest_days is not None else 4),
+        float(h2h.matches),
+        h2h.home_wins / h2h_matches if h2h.matches else 0.4,
+        h2h.draws / h2h_matches if h2h.matches else 0.1,
+        h2h.away_wins / h2h_matches if h2h.matches else 0.5,
+        float(features.league.home_win_rate or 0.5),
+        float(features.league.draw_rate or 0.05),
+        float(features.league.sample_size),
+        home_win_rate - away_win_rate,
+        home_ppg - away_ppg,
+        home_for - away_for,
+        home_against - away_against,
+        float((home.rest_days if home.rest_days is not None else 4) - (away.rest_days if away.rest_days is not None else 4)),
+    ]
+
+    vector = np.asarray(values, dtype=np.float32)
+    vector = np.nan_to_num(vector, nan=0.0, posinf=1_000_000.0, neginf=-1_000_000.0)
+    return np.clip(vector, -1_000_000.0, 1_000_000.0)
+
+
+def generic_feature_matrix(matches: list[TrainingMatch]) -> np.ndarray:
+    return np.vstack([generic_feature_vector(match.features) for match in matches])
+
+
+BASKETBALL_FREE_THROWS_FEATURE_NAMES = GENERIC_FEATURE_NAMES + [
+    "home_free_throws_for_pg",
+    "away_free_throws_for_pg",
+    "home_free_throws_against_pg",
+    "away_free_throws_against_pg",
+    "home_recent_free_throws_for",
+    "away_recent_free_throws_for",
+    "league_avg_total_free_throws",
+    "home_free_throw_matches",
+    "away_free_throw_matches",
+]
+
+
+def basketball_free_throws_feature_vector(features: FixtureFeatures) -> np.ndarray:
+    """Matchup features for combined basketball free throws made.
+
+    Free-throw volume tracks how often each team gets to the line and how
+    often its opponent concedes attempts. Those rolling box-score rates are
+    added to the generic matchup vector without changing the schema used by
+    the established basketball markets.
+    """
+    base = generic_feature_vector(features)
+    home, away, league = features.home, features.away, features.league
+    league_average = float(league.avg_total_free_throws) if league.avg_total_free_throws is not None else 35.0
+    per_team_fallback = max(5.0, league_average / 2.0)
+
+    def per_game(total: float | None, matches: int) -> float:
+        if total is None or matches <= 0:
+            return per_team_fallback
+        return float(total) / float(matches)
+
+    home_matches = int(home.free_throw_matches or 0)
+    away_matches = int(away.free_throw_matches or 0)
+    home_for = per_game(home.free_throws_for, home_matches)
+    away_for = per_game(away.free_throws_for, away_matches)
+    home_against = per_game(home.free_throws_against, home_matches)
+    away_against = per_game(away.free_throws_against, away_matches)
+    home_recent = float(home.recent_free_throws_for) if home.recent_free_throws_for is not None else home_for
+    away_recent = float(away.recent_free_throws_for) if away.recent_free_throws_for is not None else away_for
+
+    extras = np.asarray(
+        [
+            home_for,
+            away_for,
+            home_against,
+            away_against,
+            home_recent,
+            away_recent,
+            league_average,
+            float(home_matches),
+            float(away_matches),
+        ],
+        dtype=np.float32,
+    )
+    vector = np.concatenate([base.astype(np.float32), extras])
+    vector = np.nan_to_num(vector, nan=0.0, posinf=1_000_000.0, neginf=-1_000_000.0)
+    return np.clip(vector, -1_000_000.0, 1_000_000.0)
+
+
+def basketball_free_throws_feature_matrix(matches: list[TrainingMatch]) -> np.ndarray:
+    return np.vstack([basketball_free_throws_feature_vector(match.features) for match in matches])
+
+
+TABLE_TENNIS_FEATURE_NAMES = GENERIC_FEATURE_NAMES + [
+    "home_rally_points_for_pg",
+    "away_rally_points_for_pg",
+    "home_rally_points_against_pg",
+    "away_rally_points_against_pg",
+    "home_recent_rally_points_for",
+    "away_recent_rally_points_for",
+    "league_avg_total_table_tennis_points",
+    "home_rally_matches",
+    "away_rally_matches",
+    "home_rally_point_diff_pg",
+    "away_rally_point_diff_pg",
+]
+
+
+def table_tennis_feature_vector(features: FixtureFeatures) -> np.ndarray:
+    """Rolling rally-point rates and scoring margins for table tennis.
+
+    Set scores alone barely explain total-points markets; the rolling points
+    scored and conceded per player do. This adds those rates to the generic
+    matchup vector while preserving its win/venue/rest signals.
+    """
+    base = generic_feature_vector(features)
+    home, away, league = features.home, features.away, features.league
+    league_average = (
+        float(league.avg_total_table_tennis_points)
+        if league.avg_total_table_tennis_points is not None
+        else 74.7
+    )
+    per_player_fallback = max(20.0, league_average / 2.0)
+
+    def per_game(total: float | None, matches: int) -> float:
+        if total is None or matches <= 0:
+            return per_player_fallback
+        return float(total) / float(matches)
+
+    home_matches = int(home.rally_matches or 0)
+    away_matches = int(away.rally_matches or 0)
+    home_for = per_game(home.rally_points_for, home_matches)
+    away_for = per_game(away.rally_points_for, away_matches)
+    home_against = per_game(home.rally_points_against, home_matches)
+    away_against = per_game(away.rally_points_against, away_matches)
+    home_recent = float(home.recent_rally_points_for) if home.recent_rally_points_for is not None else home_for
+    away_recent = float(away.recent_rally_points_for) if away.recent_rally_points_for is not None else away_for
+
+    extras = np.asarray(
+        [
+            home_for,
+            away_for,
+            home_against,
+            away_against,
+            home_recent,
+            away_recent,
+            league_average,
+            float(home_matches),
+            float(away_matches),
+            home_for - home_against,
+            away_for - away_against,
+        ],
+        dtype=np.float32,
+    )
+    vector = np.concatenate([base.astype(np.float32), extras])
+    vector = np.nan_to_num(vector, nan=0.0, posinf=1_000_000.0, neginf=-1_000_000.0)
+    return np.clip(vector, -1_000_000.0, 1_000_000.0)
+
+
+def table_tennis_feature_matrix(matches: list[TrainingMatch]) -> np.ndarray:
+    return np.vstack([table_tennis_feature_vector(match.features) for match in matches])
+
+
+TABLE_TENNIS_FIRST_GAME_FEATURE_NAMES = TABLE_TENNIS_FEATURE_NAMES + [
+    "home_first_game_points_for_pg",
+    "away_first_game_points_for_pg",
+    "home_first_game_points_against_pg",
+    "away_first_game_points_against_pg",
+    "home_recent_first_game_points_for",
+    "away_recent_first_game_points_for",
+    "league_avg_total_first_game_points",
+    "home_first_game_matches",
+    "away_first_game_matches",
+]
+
+
+def table_tennis_first_game_feature_vector(features: FixtureFeatures) -> np.ndarray:
+    """Table-tennis features plus rolling first-game rally point rates."""
+    base = table_tennis_feature_vector(features)
+    home, away, league = features.home, features.away, features.league
+    league_average = (
+        float(league.avg_total_first_game_points)
+        if league.avg_total_first_game_points is not None
+        else 19.0
+    )
+    per_player_fallback = max(5.0, league_average / 2.0)
+
+    def per_game(total: float | None, matches: int) -> float:
+        if total is None or matches <= 0:
+            return per_player_fallback
+        return float(total) / float(matches)
+
+    home_matches = int(home.first_game_matches or 0)
+    away_matches = int(away.first_game_matches or 0)
+    home_for = per_game(home.first_game_points_for, home_matches)
+    away_for = per_game(away.first_game_points_for, away_matches)
+    home_against = per_game(home.first_game_points_against, home_matches)
+    away_against = per_game(away.first_game_points_against, away_matches)
+    home_recent = float(home.recent_first_game_points_for) if home.recent_first_game_points_for is not None else home_for
+    away_recent = float(away.recent_first_game_points_for) if away.recent_first_game_points_for is not None else away_for
+
+    extras = np.asarray(
+        [
+            home_for,
+            away_for,
+            home_against,
+            away_against,
+            home_recent,
+            away_recent,
+            league_average,
+            float(home_matches),
+            float(away_matches),
+        ],
+        dtype=np.float32,
+    )
+    vector = np.concatenate([base.astype(np.float32), extras])
+    vector = np.nan_to_num(vector, nan=0.0, posinf=1_000_000.0, neginf=-1_000_000.0)
+    return np.clip(vector, -1_000_000.0, 1_000_000.0)
+
+
+def table_tennis_first_game_feature_matrix(matches: list[TrainingMatch]) -> np.ndarray:
+    return np.vstack([table_tennis_first_game_feature_vector(match.features) for match in matches])
+
+
 def feature_matrix(matches: list[TrainingMatch]) -> np.ndarray:
     return np.vstack([feature_vector(match.features) for match in matches])
 

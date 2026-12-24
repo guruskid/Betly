@@ -131,6 +131,54 @@ class SportyBetBookingTest extends TestCase
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'factsCenter/event'));
     }
 
+    public function test_half_time_goal_line_code_uses_market_68_and_the_line(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'ht_over_under_2_5',
+            outcomeCode: 'under_2_5',
+            outcomeLabel: 'Under 2.5 First-Half Goals',
+        );
+
+        $this->fakeSportyBet([], marketId: '68', outcomeId: '13');
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('TESTSPORTY', $result->code);
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_ends_with($request->url(), '/orders/share')) {
+                return false;
+            }
+
+            $leg = $request->data()['selections'][0] ?? [];
+
+            return ($leg['marketId'] ?? null) === '68'
+                && ($leg['specifier'] ?? null) === 'total=2.5'
+                && ($leg['outcomeId'] ?? null) === '13';
+        });
+    }
+
+    public function test_unsupported_half_time_3_5_line_is_rejected_before_calling_sportybet(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'ht_over_under_3_5',
+            outcomeCode: 'under_3_5',
+            outcomeLabel: 'Under 3.5 First-Half Goals',
+        );
+
+        Http::fake();
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertFalse($result->isConfirmed());
+        $this->assertNull($slip->fresh()->code);
+        $this->assertStringContainsString('Half-time Goals 3.5', $result->message);
+        $this->assertStringContainsString('No enabled bookmaker offers that market', $result->message);
+
+        Http::assertNothingSent();
+    }
+
     public function test_the_half_goal_line_is_never_sent_to_sportybet(): void
     {
         [$slip] = $this->slipWithSelection(

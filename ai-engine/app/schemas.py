@@ -53,6 +53,18 @@ class TeamFeatures(BaseModel):
     recent_points_per_game: float | None = Field(default=None, ge=0)
     recent_goals_for: float | None = Field(default=None, ge=0)
     recent_goals_against: float | None = Field(default=None, ge=0)
+    free_throws_for: float | None = Field(default=None, ge=0)
+    free_throws_against: float | None = Field(default=None, ge=0)
+    free_throw_matches: int = Field(default=0, ge=0)
+    recent_free_throws_for: float | None = Field(default=None, ge=0)
+    rally_points_for: float | None = Field(default=None, ge=0)
+    rally_points_against: float | None = Field(default=None, ge=0)
+    rally_matches: int = Field(default=0, ge=0)
+    recent_rally_points_for: float | None = Field(default=None, ge=0)
+    first_game_points_for: float | None = Field(default=None, ge=0)
+    first_game_points_against: float | None = Field(default=None, ge=0)
+    first_game_matches: int = Field(default=0, ge=0)
+    recent_first_game_points_for: float | None = Field(default=None, ge=0)
     home_points_per_game: float | None = Field(default=None, ge=0)
     away_points_per_game: float | None = Field(default=None, ge=0)
     home_win_rate: float | None = Field(default=None, ge=0, le=1)
@@ -75,13 +87,16 @@ class HeadToHead(BaseModel):
 
 
 class LeagueContext(BaseModel):
-    avg_home_goals: float = Field(default=1.62, gt=0, le=5)
-    avg_away_goals: float = Field(default=1.32, gt=0, le=5)
-    avg_total_goals: float = Field(default=2.94, gt=0, le=10)
+    avg_home_goals: float = Field(default=1.62, ge=0, le=1000)
+    avg_away_goals: float = Field(default=1.32, ge=0, le=1000)
+    avg_total_goals: float = Field(default=2.94, ge=0, le=2000)
     home_win_rate: float | None = Field(default=None, ge=0, le=1)
     draw_rate: float | None = Field(default=None, ge=0, le=1)
     over_2_5_rate: float | None = Field(default=None, ge=0, le=1)
     btts_rate: float | None = Field(default=None, ge=0, le=1)
+    avg_total_free_throws: float | None = Field(default=None, ge=0, le=300)
+    avg_total_table_tennis_points: float | None = Field(default=None, ge=0, le=500)
+    avg_total_first_game_points: float | None = Field(default=None, ge=0, le=100)
     sample_size: int = Field(default=0, ge=0)
 
 
@@ -92,6 +107,17 @@ class MarketFeatures(BaseModel):
     away_probability: float | None = Field(default=None, ge=0, le=1)
     over_2_5_probability: float | None = Field(default=None, ge=0, le=1)
     overround: float | None = Field(default=None, ge=0, le=10)
+    home_odds: float | None = Field(default=None, gt=1, le=1000)
+    draw_odds: float | None = Field(default=None, gt=1, le=1000)
+    away_odds: float | None = Field(default=None, gt=1, le=1000)
+    closing_home_odds: float | None = Field(default=None, gt=1, le=1000)
+    closing_draw_odds: float | None = Field(default=None, gt=1, le=1000)
+    closing_away_odds: float | None = Field(default=None, gt=1, le=1000)
+    point_spread_line: float | None = Field(default=None, ge=-100, le=100)
+    points_total_line: float | None = Field(default=None, ge=0, le=1000)
+    home_team_points_line: float | None = Field(default=None, ge=0, le=500)
+    away_team_points_line: float | None = Field(default=None, ge=0, le=500)
+    free_throws_total_line: float | None = Field(default=None, ge=0, le=300)
 
 
 class FixtureContext(BaseModel):
@@ -99,8 +125,11 @@ class FixtureContext(BaseModel):
     home_team: str
     away_team: str
     league: str | None = None
+    sport: str = "football"
     kickoff_at: datetime | None = None
     data_source: Literal["provider", "demo", "unknown"] = "unknown"
+    pipeline: Literal["pre_match", "in_play"] = "pre_match"
+    event_timestamp: datetime | None = None
 
 
 class FixtureFeatures(BaseModel):
@@ -116,6 +145,7 @@ class FixtureFeatures(BaseModel):
 
 class PredictRequest(BaseModel):
     fixtures: list[FixtureFeatures] = Field(min_length=1, max_length=50)
+    pipeline: Literal["pre_match", "in_play"] = "pre_match"
 
 
 class OutcomePrediction(BaseModel):
@@ -124,6 +154,9 @@ class OutcomePrediction(BaseModel):
     probability: float = Field(ge=0, le=100)
     confidence: Confidence
     explanation: str
+    line: float | None = None
+    predicted_value: float | None = None
+    residual_std: float | None = None
 
 
 class MarketPrediction(BaseModel):
@@ -150,16 +183,81 @@ class PredictResponse(BaseModel):
 class TrainingMatch(BaseModel):
     fixture_id: int | None = None
     kickoff_at: datetime | None = None
+    prediction_timestamp: datetime | None = None
     features: FixtureFeatures
-    home_goals: int = Field(ge=0, le=15)
-    away_goals: int = Field(ge=0, le=15)
-    ht_home_goals: int | None = Field(default=None, ge=0, le=15)
-    ht_away_goals: int | None = Field(default=None, ge=0, le=15)
+    home_goals: int = Field(ge=0, le=1000)
+    away_goals: int = Field(ge=0, le=1000)
+    ht_home_goals: int | None = Field(default=None, ge=0, le=1000)
+    ht_away_goals: int | None = Field(default=None, ge=0, le=1000)
+    stats: dict[str, float | int | None] = Field(default_factory=dict)
 
 
 class TrainRequest(BaseModel):
+    sport: str = "football"
     matches: list[TrainingMatch] = Field(min_length=20)
     notes: str | None = None
+
+
+class CompareRequest(BaseModel):
+    sport: str = "football"
+    market: str = "match_result"
+    algorithms: list[str] | None = None
+    matches: list[TrainingMatch] = Field(min_length=20)
+    folds: int = Field(default=4, ge=2, le=8)
+    calibration_method: str = "auto"
+
+
+class CandidateTrainingRequest(BaseModel):
+    sport: str = "football"
+    market: str = "match_result"
+    algorithms: list[str] | None = None
+    matches: list[TrainingMatch] = Field(min_length=20)
+    notes: str | None = None
+    hyperparameters: dict[str, object] | None = None
+    calibration_method: str = "auto"
+    min_eval_samples: int | None = Field(default=None, ge=5, le=100000)
+
+
+class TuneRequest(BaseModel):
+    sport: str = "football"
+    market: str = "match_result"
+    algorithm: str = "xgboost"
+    matches: list[TrainingMatch] = Field(min_length=20)
+
+
+class EnsembleRequest(BaseModel):
+    sport: str = "football"
+    market: str = "match_result"
+    name: str = "Sport ensemble"
+    method: str = "weighted_probability_average"
+    member_ids: list[str] = Field(min_length=2)
+    matches: list[TrainingMatch] = Field(min_length=20)
+    min_eval_samples: int | None = Field(default=None, ge=5, le=100000)
+
+
+class PromoteRequest(BaseModel):
+    model_id: str
+    approved_by: str
+    reason: str | None = None
+
+
+class RejectRequest(BaseModel):
+    model_id: str
+    rejected_by: str
+    reason: str | None = None
+
+
+class RollbackRequest(BaseModel):
+    sport: str
+    market: str = "match_result"
+    rolled_back_by: str
+    reason: str | None = None
+    target_model_id: str | None = None
+
+
+class FeedbackRequest(BaseModel):
+    model_id: str
+    rows: list[dict[str, object]] = Field(min_length=1)
 
 
 class TrainResponse(BaseModel):

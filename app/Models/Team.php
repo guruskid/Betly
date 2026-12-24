@@ -10,12 +10,19 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 #[Fillable([
-    'provider_id', 'name', 'short_name', 'slug', 'logo_url', 'country',
+    'provider_id', 'name', 'short_name', 'slug', 'logo_url', 'country', 'sport',
     'founded', 'venue', 'is_active', 'external_payload',
 ])]
 class Team extends Model
 {
     use HasFactory;
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'sport' => 'football',
+    ];
 
     /**
      * @return array<string, string>
@@ -65,5 +72,10 @@ class Team extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true)->orderBy('name');
+    }
+
+    public function scopeForSport(Builder $query, ?string $sport): Builder
+    {
+        return $query->when($sport !== null && $sport !== '', fn (Builder $inner) => $inner->where('sport', $sport));
     }
 }

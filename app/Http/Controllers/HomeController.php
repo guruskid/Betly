@@ -128,28 +128,24 @@ class HomeController extends Controller
             }
         }
 
-        // Rank by the desk's own scoring, computed in SQL: confidence weight +
-        // probability + a bonus for informative markets, minus penalties for
-        // over-confident novelty lines and near-coin-flips. Ordering by raw
-        // probability alone surfaced "Under 3.5 goals" for every match.
+        // Rank fixtures by the same rule used for their headline pick: the
+        // highest-probability recommended model call, ignoring novelty lines
+        // such as Over 0.5 Goals. This keeps "strongest first" aligned with
+        // the percentage shown on each card.
         //
         // The subquery scans every upcoming fixture, so only the ordered ids are
         // cached; prediction batches run every half hour, hence the short TTL.
         $cacheKey = 'home:d2:'.md5(json_encode($filters).'|'.($useDemo ? 'demo' : 'live'));
         $minimumQuality = (float) config('betly.minimum_data_quality', 0.25);
+        $noveltyMarkets = ['over_under_0_5', 'correct_score', 'htft'];
 
-        $ids = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($query, $minimumQuality): array {
+        $ids = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($query, $minimumQuality, $noveltyMarkets): array {
             $deskScore = Prediction::query()
-                ->selectRaw(
-                    'MAX((CASE predictions.confidence WHEN ? THEN 100 WHEN ? THEN 10 ELSE 0.1 END)'
-                    .' + (predictions.probability / 100)'
-                    .' + (CASE prediction_markets.code WHEN ? THEN 1.0 WHEN ? THEN 0.4 WHEN ? THEN 0.2 ELSE 0 END)'
-                    .' - (CASE WHEN predictions.probability > 85 THEN ((predictions.probability - 85) / 15) * 20 ELSE 0 END)'
-                    .' - (CASE WHEN predictions.probability < 30 THEN ((30 - predictions.probability) / 30) * 5 ELSE 0 END))',
-                    ['high', 'medium', 'match_result', 'btts', 'double_chance'],
-                )
+                ->selectRaw('MAX(predictions.probability)')
                 ->join('prediction_markets', 'prediction_markets.id', '=', 'predictions.prediction_market_id')
                 ->whereColumn('predictions.fixture_id', 'fixtures.id')
+                ->where('prediction_markets.is_active', true)
+                ->whereNotIn('prediction_markets.code', $noveltyMarkets)
                 ->where('predictions.is_recommended', true)
                 ->when(Prediction::hasDataQualityColumn(), fn (Builder $inner) => $inner
                     ->where(function (Builder $quality) use ($minimumQuality): void {
@@ -284,7 +280,7 @@ class HomeController extends Controller
         $fixture->setAttribute('has_unreliable_predictions', $predictions->isNotEmpty() && $reliable->isEmpty());
         $fixture->setRelation('predictions', $reliable);
 
-        $preferred = ['match_result', 'double_chance', 'btts', 'over_under_2_5', 'over_under_3_5', 'ht_result', 'htft'];
+        $preferred = ['match_result', 'double_chance', 'btts', 'over_under_1_5', 'over_under_2_5', 'over_under_3_5', 'ht_result', 'htft'];
 
         $groups = $reliable
             ->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active)

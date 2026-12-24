@@ -448,7 +448,6 @@ class MobileDataService
             ->with('prediction.market')
             ->whereIn('sport', SportCatalog::keys())
             ->where('is_backtest', false)
-            ->where('is_primary', true)
             ->whereIn('status', ['won', 'lost', 'void'])
             ->latest('kickoff_at')
             ->limit(max(1, min($limit, 1000)));
@@ -464,6 +463,27 @@ class MobileDataService
                         fn ($market) => $market->whereIn('code', $freeMarkets),
                     );
             });
+            $query->whereNotExists(function ($sub) use ($freeMarkets, $freeMarketNames): void {
+                $sub->selectRaw('1')
+                    ->from('prediction_history as better')
+                    ->whereColumn('better.fixture_id', 'prediction_history.fixture_id')
+                    ->whereColumn('better.sport', 'prediction_history.sport')
+                    ->where('better.is_backtest', false)
+                    ->whereIn('better.status', ['won', 'lost', 'void'])
+                    ->where(function ($market) use ($freeMarkets, $freeMarketNames): void {
+                        $market->whereIn('better.snapshot->market_code', $freeMarkets)
+                            ->orWhereIn('better.market_name', $freeMarketNames);
+                    })
+                    ->where(function ($higher): void {
+                        $higher->whereColumn('better.probability', '>', 'prediction_history.probability')
+                            ->orWhere(function ($tie): void {
+                                $tie->whereColumn('better.probability', 'prediction_history.probability')
+                                    ->whereColumn('better.id', '>', 'prediction_history.id');
+                            });
+                    });
+            });
+        } else {
+            $query->where('is_primary', true);
         }
 
         return $query->get()

@@ -96,6 +96,60 @@ Schedule::command('betly:sync-api-football --live-only')
     ->when($apiFootballConfigured)
     ->name('api-football-live');
 
+// Basketball, tennis, rugby, ice hockey and cricket fixtures/results.
+Schedule::command('betly:sync-sports --days-back=1 --days-forward=3 --sleep=100')
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('multi-sport-sync');
+
+Schedule::command('betly:import-sportybet-football --timeline=24')
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('sportybet-football-gap-sync');
+
+Schedule::command('betly:import-boxing-fixtures')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('boxing-fixture-sync');
+
+// Update recent table-tennis results and settlement inputs from the public
+// results archive; existing fixture rows are refreshed rather than duplicated.
+Schedule::command('betly:import-table-tennis-history --pages=20 --active --active-limit=50 --sleep=50')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('table-tennis-history-sync');
+
+Schedule::command('betly:backfill-sport-markets --sport=table_tennis --days=2 --limit=300')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('table-tennis-market-backfill');
+
+Schedule::command('betly:enrich-basketball-stats --days=3 --limit=12 --sleep=1500')
+    ->everyTwoHours()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('basketball-free-throw-stats');
+
+// Backfill newly supported basketball markets for finished games that were
+// predicted before the market expansion; existing market rows are preserved.
+Schedule::command('betly:backfill-sport-markets --sport=basketball --days=2 --limit=200')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('basketball-market-backfill');
+
 Schedule::command('betly:repair-settlements --days=14 --limit=100')
     ->everyTenMinutes()
     ->withoutOverlapping()
@@ -131,7 +185,7 @@ Schedule::command('notifications:send-daily-prediction-digest')
     ->onOneServer()
     ->name('daily-prediction-digest');
 
-Schedule::command('betly:train-ai --real-only')
+Schedule::command('betly:train-ai --real-only --sport=all')
     ->dailyAt('04:30')
     ->withoutOverlapping(120)
     ->onOneServer()
@@ -144,6 +198,23 @@ Schedule::command('betly:backtest-ai --real-only --folds=4')
     ->onOneServer()
     ->runInBackground()
     ->name('ai-model-backtest');
+
+// Model Intelligence: mirror registry/comparisons/deployments, refresh
+// monitoring and push settled live feedback. Challenger retraining never
+// overwrites production models; promotion always needs admin approval.
+Schedule::command('betly:model-intelligence-sync --monitoring')
+    ->hourly()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('model-intelligence-sync');
+
+Schedule::command('betly:model-intelligence-retrain --sports=all --market=match_result --algorithms=xgboost,logistic_regression')
+    ->weeklyOn(1, '04:45')
+    ->withoutOverlapping(180)
+    ->onOneServer()
+    ->runInBackground()
+    ->name('model-intelligence-retrain');
 
 // Dedicated Qwen review queue. It only inspects fixtures that already have
 // predictions; the job itself never touches the prediction pipeline. Closest

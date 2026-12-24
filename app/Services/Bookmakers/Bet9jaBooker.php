@@ -87,6 +87,14 @@ class Bet9jaBooker
             'over_1_5' => ['key' => 'S_OU1T@1.5_O', 'sign' => 'O', 'line' => 1.5],
             'under_1_5' => ['key' => 'S_OU1T@1.5_U', 'sign' => 'U', 'line' => 1.5],
         ],
+        'ht_over_under_0_5' => [
+            'over_0_5' => ['key' => 'S_OU1T@0.5_O', 'sign' => 'O', 'line' => 0.5],
+            'under_0_5' => ['key' => 'S_OU1T@0.5_U', 'sign' => 'U', 'line' => 0.5],
+        ],
+        'ht_over_under_2_5' => [
+            'over_2_5' => ['key' => 'S_OU1T@2.5_O', 'sign' => 'O', 'line' => 2.5],
+            'under_2_5' => ['key' => 'S_OU1T@2.5_U', 'sign' => 'U', 'line' => 2.5],
+        ],
         'htft' => [
             'home_home' => ['key' => 'S_HTFT_1/1', 'sign' => '1/1', 'line' => null],
             'home_draw' => ['key' => 'S_HTFT_1/X', 'sign' => '1/X', 'line' => null],
@@ -113,8 +121,13 @@ class Bet9jaBooker
         'Total Goals 2.5' => 'over_under_2_5',
         'Total Goals 3.5' => 'over_under_3_5',
         'Half-time Result' => 'ht_result',
+        'Half-time Goals 0.5' => 'ht_over_under_0_5',
         'Half-time Goals 1.5' => 'ht_over_under_1_5',
+        'Half-time Goals 2.5' => 'ht_over_under_2_5',
         'Half-time / Full-time' => 'htft',
+        'Point Spread' => 'point_spread',
+        'Total Points' => 'total_points',
+        'Team Points' => 'team_points',
     ];
 
     public function book(BettingSlip $slip): BookingResult
@@ -137,7 +150,7 @@ class Bet9jaBooker
         if ($unsupported) {
             return BookingResult::failed(
                 'Bet9ja codes are generated for 1X2, Double Chance, Draw No Bet, Both Teams To Score, '
-                .'goal lines, half-time result and half-time/full-time. This slip includes a market Bet9ja cannot book automatically.',
+                .'goal lines, half-time goal lines, half-time result and half-time/full-time. This slip includes a market Bet9ja cannot book automatically.',
             );
         }
 
@@ -317,7 +330,117 @@ class Bet9jaBooker
      */
     public function supportedMarketCodes(): array
     {
-        return array_keys(self::MARKETS);
+        return array_values(array_unique([
+            ...array_keys(self::MARKETS),
+            'point_spread',
+            'total_points',
+            'team_points',
+        ]));
+    }
+
+    /**
+     * Basketball totals/handicap odds for a fixture, parsed from the same
+     * event-detail tree used for booking.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function basketballOddsFor(Fixture $fixture): ?array
+    {
+        $fixture->loadMissing(['league', 'homeTeam', 'awayTeam']);
+
+        if (! $fixture->homeTeam || ! $fixture->awayTeam || ! $fixture->kickoff_at) {
+            return null;
+        }
+
+        try {
+            $event = $this->findEvent(
+                (string) $fixture->homeTeam->name,
+                (string) $fixture->awayTeam->name,
+                $fixture->kickoff_at,
+                (string) ($fixture->league?->name ?? ''),
+                (string) ($fixture->league?->country ?? ''),
+            );
+
+            if (! $event) {
+                return null;
+            }
+
+            $detail = $this->eventDetail((int) ($event['ID'] ?? 0));
+            $odds = $detail['O'] ?? [];
+
+            if (! is_array($odds) || $odds === []) {
+                return null;
+            }
+
+            $spread = $this->balancedBasketballPair($odds, '/^B_H@(-?[0-9.]+)_([12])$/', '1', '2');
+            $total = $this->balancedBasketballPair($odds, '/^B_OUN@([0-9.]+)_([OU])$/', 'O', 'U');
+            $homeTotal = $this->balancedBasketballPair($odds, '/^B_OUH@([0-9.]+)_([OU])$/', 'O', 'U');
+            $awayTotal = $this->balancedBasketballPair($odds, '/^B_OUA@([0-9.]+)_([OU])$/', 'O', 'U');
+
+            if ($spread === null && $total === null && $homeTotal === null && $awayTotal === null) {
+                return null;
+            }
+
+            $result = [
+                'source' => 'bet9ja',
+                'event_id' => (string) ($event['ID'] ?? ''),
+                'point_spread_line' => $spread !== null ? -1.0 * (float) $spread['line'] : null,
+                'home_handicap' => $spread['line'] ?? null,
+                'point_spread_odds' => $spread !== null ? ['home' => $spread['odds']['first'], 'away' => $spread['odds']['second']] : null,
+                'points_total_line' => $total['line'] ?? null,
+                'total_points_odds' => $total !== null ? ['over' => $total['odds']['first'], 'under' => $total['odds']['second']] : null,
+                'home_team_points_line' => $homeTotal['line'] ?? null,
+                'home_team_points_odds' => $homeTotal !== null ? ['over' => $homeTotal['odds']['first'], 'under' => $homeTotal['odds']['second']] : null,
+                'away_team_points_line' => $awayTotal['line'] ?? null,
+                'away_team_points_odds' => $awayTotal !== null ? ['over' => $awayTotal['odds']['first'], 'under' => $awayTotal['odds']['second']] : null,
+            ];
+
+            return array_filter($result, fn (mixed $value): bool => $value !== null);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $odds
+     * @return array{line: float, odds: array<string, float>}|null
+     */
+    private function balancedBasketballPair(array $odds, string $pattern, string $firstSide, string $secondSide): ?array
+    {
+        $lines = [];
+
+        foreach ($odds as $key => $value) {
+            if (! is_string($key) || ! is_numeric($value) || ! preg_match($pattern, $key, $matches)) {
+                continue;
+            }
+
+            $lines[$matches[1]][$matches[2]] = (float) $value;
+        }
+
+        $best = null;
+        $bestGap = INF;
+
+        foreach ($lines as $line => $sides) {
+            if (! isset($sides[$firstSide], $sides[$secondSide])) {
+                continue;
+            }
+
+            if ($sides[$firstSide] <= 1.0 || $sides[$secondSide] <= 1.0) {
+                continue;
+            }
+
+            $gap = abs((1 / $sides[$firstSide]) - (1 / $sides[$secondSide]));
+
+            if ($gap < $bestGap) {
+                $bestGap = $gap;
+                $best = [
+                    'line' => (float) $line,
+                    'odds' => ['first' => $sides[$firstSide], 'second' => $sides[$secondSide]],
+                ];
+            }
+        }
+
+        return $best;
     }
 
     public function supports(BettingSlip $slip): bool
@@ -326,6 +449,16 @@ class Bet9jaBooker
 
         return $slip->selections->isNotEmpty()
             && $slip->selections->every(fn (BettingSlipSelection $selection): bool => $this->mapping($selection) !== null);
+    }
+
+    /**
+     * @return array{key: string, sign: string, line: ?float}|null
+     */
+    public static function formatLine(float $line): string
+    {
+        $formatted = number_format($line, 2, '.', '');
+
+        return rtrim(rtrim($formatted, '0'), '.');
     }
 
     /**
@@ -345,6 +478,50 @@ class Bet9jaBooker
                 'key' => 'S_CSFT_'.$score[1].':'.$score[2],
                 'sign' => $score[1].':'.$score[2],
                 'line' => null,
+            ];
+        }
+
+        if (
+            strtolower((string) ($selection->fixture?->sport ?? '')) === 'basketball'
+            && in_array($market, ['point_spread', 'total_points', 'team_points'], true)
+        ) {
+            $line = $selection->prediction?->line;
+
+            if ($line === null) {
+                return null;
+            }
+
+            if ($market === 'point_spread') {
+                $side = match ($outcome) {
+                    'home' => '1',
+                    'away' => '2',
+                    default => null,
+                };
+                $handicap = -1.0 * (float) $line;
+
+                return $side === null ? null : [
+                    'key' => 'B_H@'.self::formatLine($handicap).'_'.$side,
+                    'sign' => $side,
+                    'line' => $handicap,
+                ];
+            }
+
+            $side = match ($outcome) {
+                'over' => 'O',
+                'under' => 'U',
+                default => null,
+            };
+
+            if ($side === null) {
+                return null;
+            }
+
+            $prefix = $market === 'total_points' ? 'B_OUN' : 'B_OUH';
+
+            return [
+                'key' => $prefix.'@'.self::formatLine((float) $line).'_'.$side,
+                'sign' => $side,
+                'line' => (float) $line,
             ];
         }
 

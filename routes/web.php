@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\FixtureController as AdminFixtureController;
 use App\Http\Controllers\Admin\FootballIntegrationController;
 use App\Http\Controllers\Admin\LeagueController as AdminLeagueController;
 use App\Http\Controllers\Admin\MarketController as AdminMarketController;
+use App\Http\Controllers\Admin\ModelIntelligenceController;
 use App\Http\Controllers\Admin\OperationalHealthController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\PredictionController as AdminPredictionController;
@@ -210,6 +211,19 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::post('/ai/train', [AiSettingsController::class, 'train'])->name('ai.train');
     Route::post('/ai/generate', [AiSettingsController::class, 'generate'])->name('ai.generate');
     Route::post('/ai/analysis', [AiSettingsController::class, 'queueAnalysis'])->name('ai.analysis.queue');
+
+    Route::prefix('intelligence')->name('intelligence.')->group(function (): void {
+        Route::get('/', [ModelIntelligenceController::class, 'index'])->name('index');
+        Route::get('/monitoring', [ModelIntelligenceController::class, 'monitor'])->name('monitor');
+        Route::post('/sync', [ModelIntelligenceController::class, 'sync'])->name('sync');
+        Route::post('/train', [ModelIntelligenceController::class, 'train'])->name('train');
+        Route::post('/compare', [ModelIntelligenceController::class, 'compare'])->name('compare');
+        Route::post('/ensembles', [ModelIntelligenceController::class, 'ensemble'])->name('ensembles');
+        Route::post('/promote', [ModelIntelligenceController::class, 'promote'])->name('promote');
+        Route::post('/reject', [ModelIntelligenceController::class, 'reject'])->name('reject');
+        Route::post('/rollback', [ModelIntelligenceController::class, 'rollback'])->name('rollback');
+        Route::post('/jobs/{job}/cancel', [ModelIntelligenceController::class, 'cancelJob'])->name('jobs.cancel');
+    });
 
     Route::get('/integrations/football', [FootballIntegrationController::class, 'index'])->name('integrations.football');
     Route::patch('/integrations/football', [FootballIntegrationController::class, 'update'])->name('integrations.football.update');

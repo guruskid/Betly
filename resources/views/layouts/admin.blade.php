@@ -49,6 +49,7 @@
                     <a href="{{ route('admin.predictions.index') }}" class="admin-link {{ request()->routeIs('admin.predictions.*') ? 'admin-link-active' : '' }}"><i data-lucide="sparkles" class="h-4 w-4"></i> AI predictions</a>
                     <a href="{{ route('admin.results.index') }}" class="admin-link {{ request()->routeIs('admin.results.*') ? 'admin-link-active' : '' }}"><i data-lucide="circle-check" class="h-4 w-4"></i> Results & settlement</a>
                     <a href="{{ route('admin.ai.index') }}" class="admin-link {{ request()->routeIs('admin.ai.*') ? 'admin-link-active' : '' }}"><i data-lucide="brain" class="h-4 w-4"></i> AI engine</a>
+                    <a href="{{ route('admin.intelligence.index') }}" class="admin-link {{ request()->routeIs('admin.intelligence.*') ? 'admin-link-active' : '' }}"><i data-lucide="network" class="h-4 w-4"></i> Model intelligence</a>
                 </div>
                 <div>
                     <p class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-600">Operations</p>

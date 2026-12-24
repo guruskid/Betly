@@ -83,16 +83,59 @@ class BuilderController extends Controller
             }
         }
 
+        $enabledBookmakers = BookmakerIntegration::where('is_enabled', true)
+            ->orderBy('name')
+            ->get();
+        $supportedByBookmaker = $enabledBookmakers
+            ->mapWithKeys(fn (BookmakerIntegration $integration): array => [
+                $integration->slug => $this->bookmakers->supportedMarketCodes($integration),
+            ])
+            ->all();
+        $isBookable = function (Fixture $fixture, Prediction $prediction) use ($enabledBookmakers, $supportedByBookmaker): bool {
+            $market = $prediction->market;
+
+            if (! $market) {
+                return false;
+            }
+
+            if ($enabledBookmakers->isEmpty()) {
+                return true;
+            }
+
+            foreach ($enabledBookmakers as $integration) {
+                if (! in_array($market->code, $supportedByBookmaker[$integration->slug] ?? [], true)) {
+                    continue;
+                }
+
+                if (MarketAvailability::supportsSelection(
+                    $fixture,
+                    $integration->slug,
+                    $market->code,
+                    $prediction->outcome_code,
+                    $prediction->line,
+                ) !== false) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
         $available = $fixtures
-            ->map(function (Fixture $fixture) use ($filters, $user): ?Prediction {
+            ->map(function (Fixture $fixture) use ($filters, $user, $isBookable): ?Prediction {
                 if (! empty($filters['market'])) {
                     return $fixture->recommendedPredictions->first(
                         fn (Prediction $prediction): bool => $prediction->market?->code === $filters['market']
-                            && $this->access->canAccessPrediction($prediction, $user),
+                            && $this->access->canAccessPrediction($prediction, $user)
+                            && $isBookable($fixture, $prediction),
                     );
                 }
 
-                return $this->access->bestAccessiblePrediction($fixture, $user);
+                return $fixture->recommendedPredictions
+                    ->filter(fn (Prediction $prediction): bool => $this->access->canAccessPrediction($prediction, $user)
+                        && $isBookable($fixture, $prediction))
+                    ->sortByDesc(fn (Prediction $prediction): float => (float) $prediction->probability)
+                    ->first();
             })
             ->filter()
             ->when($filters['confidence'] ?? null, fn ($predictions, $confidence) => $predictions->filter(fn (Prediction $prediction): bool => $prediction->confidence->value === $confidence))
@@ -111,11 +154,9 @@ class BuilderController extends Controller
             ->values()
             ->all();
 
-        $bookmakerSupport = BookmakerIntegration::where('is_enabled', true)
-            ->orderBy('name')
-            ->get()
-            ->mapWithKeys(function (BookmakerIntegration $integration) use ($selectionCodes, $selections): array {
-                $supported = $this->bookmakers->supportedMarketCodes($integration);
+        $bookmakerSupport = $enabledBookmakers
+            ->mapWithKeys(function (BookmakerIntegration $integration) use ($supportedByBookmaker, $selections, $selectionCodes): array {
+                $supported = $supportedByBookmaker[$integration->slug] ?? [];
                 $blockers = [];
 
                 foreach ($selections as $prediction) {
@@ -138,6 +179,7 @@ class BuilderController extends Controller
                         $integration->slug,
                         $market->code,
                         $prediction->outcome_code,
+                        $prediction->line,
                     ) === false) {
                         $blockers[] = $prediction->fixture->fixtureLabel().' — '.$market->name;
                     }
@@ -154,7 +196,7 @@ class BuilderController extends Controller
             'selections' => $selections,
             'bookmakerSupport' => $bookmakerSupport,
             'available' => $available,
-            'bookmakers' => BookmakerIntegration::where('is_enabled', true)->get(),
+            'bookmakers' => $enabledBookmakers,
             'leagues' => League::filterOptions(fn (Builder $query) => SportFeed::constrain(
                 $query
                     ->where('status', FixtureStatus::Scheduled->value)

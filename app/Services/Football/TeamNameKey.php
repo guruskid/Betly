@@ -26,7 +26,7 @@ class TeamNameKey
         'aif', 'nk', 'cfc', 'ud', 'osc', 'sco', 'ssc', 'as', 'ss', 'calcio', 'club', 'clube',
         'us', 'ca', 'vfb', 'vfl', 'tsg', 'bsc', 'fsv', 'spvgg', 'vfr', 'rsc', 'rcd', 'ksc',
         'dsc', 'ogc', 'olympique', 'sfc', 'acs', 'fcm', 'pfc', 'cd', 'sd', 'sl', 'rfc', 'az',
-        'cs', 'co', 'asc', 'afk', 'csd', 'mc', 'football', 'fotbal',
+        'cs', 'co', 'asc', 'afk', 'csd', 'mc', 'football', 'fotbal', 'kf',
     ];
 
     /**
@@ -92,6 +92,9 @@ class TeamNameKey
         ['madrid', 'atletico madrid'],
         ['madrid', 'real madrid'],
         ['barcelona', 'barcelona sc'],
+        ['tirana', 'dinamo tirana'],
+        ['al ittihad', 'al ittihad alexandria'],
+        ['future', 'modern sport'],
     ];
 
     /**
@@ -128,6 +131,7 @@ class TeamNameKey
         'real sociedad san sebastian b' => 'real sociedad ii',
         'sociedad san sebastian b' => 'real sociedad ii',
         'les genets d anglet' => 'anglet genets',
+        'moghreb athletic de tetouan' => 'moghreb tetouan',
         'newcastle united jets' => 'newcastle jets',
         'kryvbas kriviy rih' => 'kryvbas kr',
         'villa dalme valle brembana' => 'villa valle',
@@ -154,6 +158,26 @@ class TeamNameKey
         'al ahli jeddah' => 'al ahli',
         'al ahli saudi' => 'al ahli',
         'al hilal saudi' => 'al hilal',
+        'basketball lowen braunschweig' => 'basketball braunschweig',
+        'syntainics mbc' => 'mitteldeutscher bc',
+        'se melbourne phoenix' => 'south east melbourne phoenix',
+        's e melbourne phoenix' => 'south east melbourne phoenix',
+        'rs berkane' => 'renaissance berkane',
+        'wydad temara' => 'widad temara',
+        'cb malaga' => 'unicaja',
+        'unicaja malaga' => 'unicaja',
+        'bc juventus utena' => 'juventus',
+        'cb 1939 canarias' => 'tenerife',
+        'iberostar tenerife' => 'tenerife',
+        'skyliners frankfurt' => 'frankfurt',
+        'paris basketball' => 'paris',
+        'arka gdynia' => 'gdynia',
+        'kk crvena zvezda belgrade' => 'crvena zvezda',
+        'crvena zvezda meridianbet' => 'crvena zvezda',
+        'kk crvena zvezda' => 'crvena zvezda',
+        'baskets bonn' => 'bonn',
+        'ratiopharm ulm' => 'ulm',
+        'tofas sk bursa' => 'tofas',
         'al sharqiya enppi' => 'enppi',
         'talaea el gaish' => 'el geish',
         'el mokawloon' => 'mokawloon',
@@ -186,6 +210,12 @@ class TeamNameKey
         'juventus turin' => 'juventus',
         'hacken gothenburg' => 'hacken',
         'benfica lisbon' => 'benfica',
+        'al ittihad alexandria club' => 'al ittihad',
+        'al ittihad alexandria' => 'al ittihad',
+        'fc dinamo city' => 'dinamo tirana',
+        'dinamo city' => 'dinamo tirana',
+        'kf tirana' => 'tirana',
+        'modern sport fc' => 'future',
     ];
 
     /**
@@ -225,6 +255,11 @@ class TeamNameKey
         'women' => 'w',
         'feminine' => 'w',
         'femenino' => 'w',
+        'olympiacos' => 'olympiakos',
+        'larissa' => 'larisa',
+        'thessalonikis' => 'thessaloniki',
+        'volos' => 'volou',
+        'ordun' => 'ordon',
     ];
 
     /**
@@ -259,6 +294,43 @@ class TeamNameKey
     public static function for(string $name): string
     {
         return implode(' ', self::tokens($name));
+    }
+
+    /**
+     * Provider spellings worth trying in a database search query, including
+     * reverse transliterations ("Cologne" → "Köln", "Munich" → "München").
+     *
+     * @return array<int, string>
+     */
+    public static function searchTokens(string $name): array
+    {
+        $tokens = self::tokens($name);
+        $variants = $tokens;
+
+        foreach (self::TRANSLITERATIONS as $foreign => $english) {
+            if (in_array($english, $tokens, true)) {
+                $variants[] = $foreign;
+            }
+
+            if (in_array($foreign, $tokens, true)) {
+                $variants[] = $english;
+            }
+        }
+
+        foreach (self::TOKEN_ALIASES as $alias => $canonical) {
+            if (in_array($canonical, $tokens, true)) {
+                $variants[] = $alias;
+            }
+
+            if (in_array($alias, $tokens, true)) {
+                $variants[] = $canonical;
+            }
+        }
+
+        return array_values(array_unique(array_filter(
+            $variants,
+            fn (string $token): bool => strlen($token) >= 3,
+        )));
     }
 
     /**

@@ -448,8 +448,8 @@ class PredictionGenerationTest extends TestCase
 
         $this->get(route('predictions.index'))
             ->assertOk()
-            ->assertSee('2.40')
-            ->assertSee('+7.5% edge');
+            ->assertSee('2.10')
+            ->assertSee('+6.4% edge');
     }
 
     public function test_picks_can_still_require_odds_before_being_published(): void

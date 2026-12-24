@@ -44,6 +44,18 @@ return [
     'minimum_recommended_probability' => (float) env('AI_MIN_RECOMMENDED_PROBABILITY', 40),
     'never_recommend_markets' => ['correct_score', 'htft'],
 
+    'model_intelligence' => [
+        'minimum_evaluation_samples' => (int) env('AI_MIN_EVALUATION_SAMPLES', 30),
+        'calibration_method' => env('AI_CALIBRATION_METHOD', 'auto'),
+        'ensemble_methods' => [
+            'weighted_probability_average',
+            'soft_voting',
+            'stacking',
+            'meta_learning',
+            'sport_specific',
+        ],
+    ],
+
     'confidence' => [
         'high' => (float) env('AI_CONFIDENCE_HIGH', 70),
         'medium' => (float) env('AI_CONFIDENCE_MEDIUM', 50),
@@ -105,9 +117,9 @@ return [
     |--------------------------------------------------------------------------
     |
     | A sport appears in the public sport tabs only while it is enabled here.
-    | Football is the only sport wired to a live provider/model today; the
-    | other enabled sports use the bundled demo dataset for previewing the
-    | multi-sport UI until their real feeds and models are connected.
+    | Football uses the live SportAPI/API-Football pipeline, while basketball,
+    | tennis, rugby, ice hockey and cricket use the multi-sport feeds below
+    | with their own trained AI outcome models.
     |
     */
     'sports' => [
@@ -123,6 +135,14 @@ return [
             'label' => 'Tennis',
             'enabled' => true,
         ],
+        'table_tennis' => [
+            'label' => 'Table Tennis',
+            'enabled' => true,
+        ],
+        'boxing' => [
+            'label' => 'Boxing',
+            'enabled' => true,
+        ],
         'rugby' => [
             'label' => 'Rugby',
             'enabled' => true,
@@ -134,6 +154,87 @@ return [
         'cricket' => [
             'label' => 'Cricket',
             'enabled' => true,
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Multi-sport feeds
+    |--------------------------------------------------------------------------
+    |
+    | ESPN's public site API covers basketball, ice hockey and tennis without
+    | a key. TheSportsDB fills rugby and cricket (including TheSportsDB's
+    | published results for football pitches where API-Rugby is not available
+    | on the free plan). Historical rugby results come from API-Rugby's
+    | season archive using the shared API-Sports key.
+    |
+    */
+    'multi_sport' => [
+        'espn' => [
+            'base_url' => env('ESPN_SITE_API_BASE_URL', 'https://site.web.api.espn.com/apis/site/v2/sports'),
+            'leagues' => [
+                'basketball' => [
+                    ['key' => 'nba', 'path' => 'basketball/nba', 'name' => 'NBA', 'short_name' => 'NBA', 'country' => 'USA', 'priority' => 1],
+                    ['key' => 'nbl', 'path' => 'basketball/nbl', 'name' => 'NBL', 'short_name' => 'NBL', 'country' => 'Australia', 'priority' => 5],
+                ],
+                'ice_hockey' => [
+                    ['key' => 'nhl', 'path' => 'hockey/nhl', 'name' => 'NHL', 'short_name' => 'NHL', 'country' => 'USA', 'priority' => 1],
+                ],
+                'tennis' => [
+                    ['key' => 'atp', 'path' => 'tennis/atp', 'name' => 'ATP Tour', 'short_name' => 'ATP', 'country' => 'International', 'priority' => 2],
+                    ['key' => 'wta', 'path' => 'tennis/wta', 'name' => 'WTA Tour', 'short_name' => 'WTA', 'country' => 'International', 'priority' => 3],
+                ],
+            ],
+        ],
+        'thesportsdb' => [
+            'base_url' => env('THESPORTSDB_BASE_URL', 'https://www.thesportsdb.com/api/v1/json'),
+            'key' => env('THESPORTSDB_API_KEY'),
+            'sports' => [
+                'basketball' => 'Basketball',
+                'rugby' => 'Rugby',
+                'cricket' => 'Cricket',
+            ],
+            'history_leagues' => [
+                4461 => ['sport' => 'cricket', 'seasons' => ['2024-2025', '2025-2026', '2026-2027']],
+                5529 => ['sport' => 'cricket', 'seasons' => ['2024-2025', '2025-2026']],
+                5990 => ['sport' => 'cricket', 'seasons' => ['2024-2025', '2025-2026']],
+                5534 => ['sport' => 'cricket', 'seasons' => ['2024', '2025']],
+            ],
+        ],
+        'api_rugby' => [
+            'base_url' => env('API_RUGBY_BASE_URL', 'https://v1.rugby.api-sports.io'),
+            'key' => env('API_RUGBY_KEY', env('API_FOOTBALL_KEY')),
+            'season' => (int) env('API_RUGBY_SEASON', 2024),
+            'leagues' => [
+                76 => ['name' => 'United Rugby Championship', 'country' => 'World'],
+                13 => ['name' => 'Premiership Rugby', 'country' => 'England'],
+                16 => ['name' => 'Top 14', 'country' => 'France'],
+                54 => ['name' => 'European Rugby Champions Cup', 'country' => 'Europe'],
+                71 => ['name' => 'Super Rugby', 'country' => 'World'],
+                51 => ['name' => 'Six Nations', 'country' => 'Europe'],
+            ],
+        ],
+        'api_basketball' => [
+            'base_url' => env('API_BASKETBALL_BASE_URL', 'https://v1.basketball.api-sports.io'),
+            'key' => env('API_BASKETBALL_KEY', env('API_FOOTBALL_KEY')),
+            'history_leagues' => [
+                120 => ['seasons' => [2025, 2024]], // Euroleague
+                194 => ['seasons' => [2025, 2024]], // Eurocup
+                202 => ['seasons' => [2025, 2024]], // Champions League
+                201 => ['seasons' => [2025, 2024]], // FIBA Europe Cup
+                72 => ['seasons' => ['2024-2025']], // Polish PLK
+                40 => ['name' => 'German BBL', 'country' => 'Germany', 'seasons' => ['2024-2025']], // German BBL
+                198 => ['name' => 'Liga ABA', 'country' => 'Europe', 'seasons' => [2025, 2024]], // ABA League
+                71 => ['seasons' => ['2024-2025']], // Polish 1 Liga
+                46 => ['seasons' => ['2024-2025']], // Hungarian NB I A
+                158 => ['seasons' => [2024]], // Romanian Cup
+                26 => ['seasons' => ['2024-2025']], // Brazilian NBB
+                2 => ['seasons' => ['2024-2025']], // French LNB
+                42 => ['seasons' => ['2024-2025']], // German Pro A
+                44 => ['seasons' => ['2024-2025']], // Greek A2
+                242 => ['seasons' => ['2024-2025']], // Italian Serie A2
+                368 => ['seasons' => ['2024-2025']], // BNXT League
+            ],
         ],
     ],
 

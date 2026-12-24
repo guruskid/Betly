@@ -143,6 +143,241 @@ class PredictionEngineClient
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    public function intelligenceOverview(): array
+    {
+        return $this->get('/intelligence/overview');
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public function intelligenceRegistry(array $filters = []): array
+    {
+        $query = array_filter($filters, fn (mixed $value): bool => $value !== null && $value !== '');
+        $path = '/intelligence/registry'.($query !== [] ? '?'.http_build_query($query) : '');
+
+        return $this->get($path);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function intelligenceModel(string $modelId): array
+    {
+        return $this->get('/intelligence/model/'.rawurlencode($modelId));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function intelligenceSports(): array
+    {
+        return $this->get('/intelligence/sports');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function intelligenceAlgorithms(): array
+    {
+        return $this->get('/intelligence/algorithms');
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function tuneHyperparameters(array $payload): array
+    {
+        return $this->post('/intelligence/tune', $payload, $this->trainHeaders(), timeout: 900, retries: 0);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function tuneHyperparametersEncoded(string $json): array
+    {
+        return $this->postRaw('/intelligence/tune', $json, $this->trainHeaders(), timeout: 900);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function compareModels(array $payload): array
+    {
+        return $this->post(
+            '/intelligence/compare',
+            $payload,
+            $this->trainHeaders(),
+            timeout: 900,
+            retries: 0,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function compareModelsEncoded(string $json): array
+    {
+        return $this->postRaw('/intelligence/compare', $json, $this->trainHeaders(), timeout: 900);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function trainCandidates(array $payload): array
+    {
+        return $this->post(
+            '/intelligence/candidates',
+            $payload,
+            $this->trainHeaders(),
+            timeout: 900,
+            retries: 0,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function trainCandidatesEncoded(string $json): array
+    {
+        return $this->postRaw('/intelligence/candidates', $json, $this->trainHeaders(), timeout: 900);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function createEnsemble(array $payload): array
+    {
+        return $this->post(
+            '/intelligence/ensembles',
+            $payload,
+            $this->trainHeaders(),
+            timeout: 900,
+            retries: 0,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function createEnsembleEncoded(string $json): array
+    {
+        return $this->postRaw('/intelligence/ensembles', $json, $this->trainHeaders(), timeout: 900);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public function ensembles(array $filters = []): array
+    {
+        $query = array_filter($filters, fn (mixed $value): bool => $value !== null && $value !== '');
+        $path = '/intelligence/ensembles'.($query !== [] ? '?'.http_build_query($query) : '');
+
+        return $this->get($path);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function promoteModel(string $modelId, string $approvedBy, ?string $reason = null): array
+    {
+        return $this->post(
+            '/intelligence/promote',
+            ['model_id' => $modelId, 'approved_by' => $approvedBy, 'reason' => $reason],
+            $this->trainHeaders(),
+            retries: 0,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function rejectModel(string $modelId, string $rejectedBy, ?string $reason = null): array
+    {
+        return $this->post(
+            '/intelligence/reject',
+            ['model_id' => $modelId, 'rejected_by' => $rejectedBy, 'reason' => $reason],
+            $this->trainHeaders(),
+            retries: 0,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function rollbackModel(string $sport, string $market, string $actor, ?string $reason = null, ?string $targetModelId = null): array
+    {
+        return $this->post(
+            '/intelligence/rollback',
+            array_filter([
+                'sport' => $sport,
+                'market' => $market,
+                'rolled_back_by' => $actor,
+                'reason' => $reason,
+                'target_model_id' => $targetModelId,
+            ], fn (mixed $value): bool => $value !== null && $value !== ''),
+            $this->trainHeaders(),
+            retries: 0,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function deployments(int $limit = 100): array
+    {
+        return $this->get('/intelligence/deployments?'.http_build_query(['limit' => $limit]));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function comparisons(int $limit = 20): array
+    {
+        return $this->get('/intelligence/comparisons?'.http_build_query(['limit' => $limit]));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function monitor(): array
+    {
+        return $this->get('/intelligence/monitor');
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<string, mixed>
+     */
+    public function feedback(string $modelId, array $rows): array
+    {
+        return $this->post(
+            '/intelligence/feedback',
+            ['model_id' => $modelId, 'rows' => $rows],
+            $this->trainHeaders(),
+            retries: 0,
+        );
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function trainHeaders(): array
+    {
+        $token = config('services.betly_ai.train_token');
+
+        return $token ? ['X-Train-Token' => (string) $token] : [];
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @param  array<string, string>  $headers
      * @return array<string, mixed>

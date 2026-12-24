@@ -222,6 +222,7 @@ class BetAnalyzerController extends Controller
                 'fair_odds' => $fairOdds,
                 'market_code' => $selection['market_code'] ?? null,
                 'outcome_code' => $selection['outcome_code'] ?? null,
+                'requires_components' => $this->requiresComponents($selection),
                 'sample' => null,
                 'low_data' => false,
             ]);
@@ -295,6 +296,20 @@ class BetAnalyzerController extends Controller
 
             return $row;
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $selection
+     */
+    private function requiresComponents(array $selection): bool
+    {
+        $market = strtolower((string) ($selection['market'] ?? ''));
+        $outcome = strtolower((string) ($selection['outcome'] ?? ''));
+
+        return str_contains($market, 'betbuilder')
+            || str_contains($market, 'bet builder')
+            || str_contains($outcome, 'betbuilder')
+            || str_contains($outcome, 'bet builder');
     }
 
     /**
@@ -507,6 +522,7 @@ class BetAnalyzerController extends Controller
         $count = $rows->count();
         $modelCount = $rows->filter(fn (array $row): bool => $row['model_probability'] !== null)->count();
         $unsupported = $rows->filter(fn (array $row): bool => $row['market_code'] === null && $row['model_probability'] === null)->count();
+        $builderLegs = $rows->filter(fn (array $row): bool => $row['requires_components'] ?? false)->count();
 
         if ($count >= 8) {
             $flags[] = 'This slip has '.$count.' legs. Long accumulators multiply risk quickly.';
@@ -516,6 +532,11 @@ class BetAnalyzerController extends Controller
             $flags[] = 'No leg is in the current model dataset — the verdict uses bookmaker-implied odds.';
         } elseif ($modelCount < $count) {
             $flags[] = 'Model coverage: '.$modelCount.'/'.$count.' legs. The rest use bookmaker-implied odds.';
+        }
+
+        if ($builderLegs > 0) {
+            $flags[] = $builderLegs.' BetBuilder '.($builderLegs === 1 ? 'leg does' : 'legs do')
+                .' not include the individual selections inside the builder, so only the bookmaker-implied price can be shown.';
         }
 
         if ($unsupported > 0) {

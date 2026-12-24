@@ -140,6 +140,45 @@ class BettingSlipWorkflowTest extends TestCase
             ->assertDontSee('Create SportyBet slip');
     }
 
+    public function test_the_builder_does_not_recommend_a_market_no_bookmaker_offers(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $halfLine = PredictionMarket::where('code', 'ht_over_under_3_5')->firstOrFail();
+        $matchResult = PredictionMarket::where('code', 'match_result')->firstOrFail();
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $halfLine->id,
+            'outcome_code' => 'under_3_5',
+            'outcome_label' => 'Under 3.5 First-Half Goals',
+            'probability' => 98.0,
+            'confidence' => PredictionConfidence::High,
+            'is_recommended' => true,
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $matchResult->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 60.0,
+            'confidence' => PredictionConfidence::Medium,
+            'is_recommended' => true,
+        ]);
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $this->actingAs($user)->get(route('builder.index'))
+            ->assertOk()
+            ->assertSee('Home Win')
+            ->assertDontSee('Under 3.5 First-Half Goals');
+    }
+
     public function test_the_builder_routes_a_line_to_the_books_that_price_it(): void
     {
         $this->seed();

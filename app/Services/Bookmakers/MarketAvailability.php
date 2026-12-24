@@ -97,8 +97,30 @@ final class MarketAvailability
      * Returns null when it cannot be known (no sync data, or a market the
      * payload does not cover) so callers never disable a book by accident.
      */
-    public static function supportsSelection(Fixture $fixture, string $slug, string $marketCode, ?string $outcomeCode): ?bool
+    public static function supportsSelection(Fixture $fixture, string $slug, string $marketCode, ?string $outcomeCode, ?float $line = null): ?bool
     {
+        if (in_array($marketCode, ['point_spread', 'total_points', 'team_points', 'total_free_throws'], true)) {
+            $basketball = data_get($fixture->external_payload ?? [], 'basketball_odds.'.$slug);
+
+            if (! is_array($basketball)) {
+                return null;
+            }
+
+            $lineField = match ($marketCode) {
+                'point_spread' => 'point_spread_line',
+                'total_points' => 'points_total_line',
+                'team_points' => 'home_team_points_line',
+                'total_free_throws' => 'free_throws_total_line',
+            };
+            $offered = $basketball[$lineField] ?? null;
+
+            if (! is_numeric($offered)) {
+                return $marketCode === 'total_free_throws' ? null : false;
+            }
+
+            return $line === null || abs((float) $offered - $line) < 0.001;
+        }
+
         $map = data_get($fixture->external_payload ?? [], 'odds_bookmakers');
 
         if (! is_array($map) || $map === []) {

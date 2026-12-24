@@ -13,9 +13,26 @@ from sklearn.metrics import accuracy_score, log_loss, mean_absolute_error
 from xgboost import XGBClassifier, XGBRegressor
 
 from app.config import Settings, get_settings
-from app.features import FEATURE_NAMES, feature_matrix, feature_vector, ordered_matches
-from app.mathmodel import build_goal_model
-from app.schemas import BacktestFold, BacktestRequest, FixtureFeatures, TrainRequest, TrainingMatch
+from app.features import (
+    FEATURE_NAMES,
+    GENERIC_FEATURE_NAMES,
+    feature_matrix,
+    feature_vector,
+    generic_feature_matrix,
+    generic_feature_vector,
+    ordered_matches,
+)
+from app.mathmodel import build_goal_model, confidence_for, data_quality
+from app.schemas import (
+    BacktestFold,
+    BacktestRequest,
+    FixtureFeatures,
+    FixturePrediction,
+    MarketPrediction,
+    OutcomePrediction,
+    TrainRequest,
+    TrainingMatch,
+)
 
 
 LOCK = threading.RLock()
@@ -23,13 +40,23 @@ _CACHE: dict[str, object] = {}
 logger = logging.getLogger("betly.ai.model")
 
 
-def _version(settings: Settings) -> str:
-    return f"betly-xgb-{settings.version}"
+def _version(settings: Settings, sport: str = "football") -> str:
+    normalized = (sport or "football").strip().lower().replace("-", "_")
+    if normalized == "football":
+        return f"betly-xgb-{settings.version}"
+    return f"betly-{normalized}-{settings.version}"
 
 
-def load_bundle(force: bool = False) -> dict[str, object] | None:
+def _baseline_version(settings: Settings, sport: str = "football") -> str:
+    normalized = (sport or "football").strip().lower().replace("-", "_")
+    if normalized == "football":
+        return f"betly-poisson-{settings.version}"
+    return f"betly-sport-{normalized}-{settings.version}"
+
+
+def load_bundle(force: bool = False, sport: str = "football") -> dict[str, object] | None:
     settings = get_settings()
-    path = settings.model_path
+    path = settings.model_path_for(sport)
 
     with LOCK:
         if not path.exists():
@@ -56,13 +83,13 @@ def load_bundle(force: bool = False) -> dict[str, object] | None:
         return bundle
 
 
-def model_info(bundle: dict[str, object] | None = None) -> dict[str, object]:
+def model_info(bundle: dict[str, object] | None = None, sport: str = "football") -> dict[str, object]:
     settings = get_settings()
-    bundle = bundle if bundle is not None else load_bundle()
+    bundle = bundle if bundle is not None else load_bundle(sport=sport)
 
     if bundle is None:
         return {
-            "version": f"betly-poisson-{settings.version}",
+            "version": _baseline_version(settings, sport),
             "trained": False,
             "trained_at": None,
             "samples": 0,
@@ -71,9 +98,10 @@ def model_info(bundle: dict[str, object] | None = None) -> dict[str, object]:
             "experimental": True,
         }
 
-    if bundle.get("feature_names") != FEATURE_NAMES:
+    expected_features = GENERIC_FEATURE_NAMES if sport != "football" else FEATURE_NAMES
+    if bundle.get("feature_names") != expected_features:
         return {
-            "version": f"betly-poisson-{settings.version}",
+            "version": _baseline_version(settings, sport),
             "trained": False,
             "trained_at": bundle.get("trained_at"),
             "samples": int(bundle.get("samples", 0)),
@@ -86,7 +114,7 @@ def model_info(bundle: dict[str, object] | None = None) -> dict[str, object]:
     samples = int(bundle.get("samples", 0))
     ml_active = float(bundle.get("outcome_weight", 0.0)) > 0 or float(bundle.get("goals_weight", 0.0)) > 0
     return {
-        "version": str(bundle.get("version", _version(settings))),
+        "version": str(bundle.get("version", _version(settings, sport))),
         "trained": True,
         "trained_at": bundle.get("trained_at"),
         "samples": samples,
@@ -240,6 +268,10 @@ def backtest_model(request: BacktestRequest) -> dict[str, object]:
 
 
 def train_model(request: TrainRequest) -> dict[str, object]:
+    sport = (request.sport or "football").strip().lower().replace("-", "_")
+    if sport != "football":
+        return train_generic_model(request, sport)
+
     settings = get_settings()
     matches = ordered_matches(request.matches)
     if len(matches) < 20:
@@ -369,6 +401,7 @@ def train_model(request: TrainRequest) -> dict[str, object]:
     )
     bundle: dict[str, object] = {
         "version": _version(settings),
+        "sport": "football",
         "trained_at": datetime.now(UTC).isoformat(),
         "samples": len(matches),
         "feature_names": FEATURE_NAMES,
@@ -562,6 +595,350 @@ def should_promote_candidate(
         False,
         f"Candidate not promoted: validation score {candidate_score:.4f} vs active {active_score:.4f} "
         f"(outcome delta {outcome_delta:+.4f}, goals delta {goals_delta:+.4f}).",
+    )
+
+
+DRAW_SUPPORTED_SPORTS = {"rugby", "cricket"}
+GENERIC_DEFAULTS: dict[str, tuple[float, ...]] = {
+    "basketball": (0.53, 0.47),
+    "tennis": (0.50, 0.50),
+    "ice_hockey": (0.53, 0.47),
+    "rugby": (0.46, 0.06, 0.48),
+    "cricket": (0.48, 0.04, 0.48),
+}
+
+
+def _supports_draw(sport: str) -> bool:
+    return sport in DRAW_SUPPORTED_SPORTS
+
+
+def _generic_outcome_index(home_score: int, away_score: int, draw_allowed: bool) -> int:
+    if home_score > away_score:
+        return 0
+    if home_score == away_score:
+        return 1 if draw_allowed else 0
+    return 2 if draw_allowed else 1
+
+
+def _team_strength(team: object, venue_win_rate: float | None) -> float:
+    matches = int(getattr(team, "matches", 0) or 0)
+    if matches <= 0:
+        return 0.5
+    wins = int(getattr(team, "wins", 0) or 0)
+    win_rate = wins / matches
+    recent = getattr(team, "recent_points_per_game", None)
+    recent_rate = float(recent) / 3.0 if recent is not None else win_rate
+    venue = venue_win_rate if venue_win_rate is not None else win_rate
+    raw = (0.55 * win_rate) + (0.35 * recent_rate) + (0.10 * venue)
+    weight = min(1.0, matches / 8.0)
+    return 0.5 + ((raw - 0.5) * weight)
+
+
+def _generic_baseline(features: FixtureFeatures, sport: str) -> np.ndarray:
+    from app.statistical_models import statistical_baseline
+
+    baseline = statistical_baseline(features, sport)
+    values = np.asarray(baseline.probabilities, dtype=float)
+    totals = values.sum()
+    if totals <= 0:
+        return np.full(len(values), 1.0 / len(values))
+    return values / totals
+
+
+def _classifier_probabilities_for_classes(
+    classifier: XGBClassifier,
+    x: np.ndarray,
+    class_count: int,
+) -> np.ndarray:
+    raw = classifier.predict_proba(x)
+    probabilities = np.full((len(x), class_count), 1e-6, dtype=float)
+
+    for index, class_label in enumerate(classifier.classes_):
+        target = int(class_label)
+        if 0 <= target < class_count:
+            probabilities[:, target] = raw[:, index]
+
+    totals = probabilities.sum(axis=1, keepdims=True)
+    return probabilities / np.where(totals > 0, totals, 1)
+
+
+def train_generic_model(request: TrainRequest, sport: str) -> dict[str, object]:
+    """Train a sport-specific outcome classifier for non-football sports.
+
+    The model reads the same rolling team-form feature contract as football
+    but predicts only the match-result market. Sports without draws use two
+    classes; rugby and cricket keep the draw class.
+    """
+    settings = get_settings()
+    draw_allowed = _supports_draw(sport)
+    class_count = 3 if draw_allowed else 2
+    matches = [
+        match
+        for match in ordered_matches(request.matches)
+        if draw_allowed or match.home_goals != match.away_goals
+    ]
+
+    if len(matches) < 20:
+        raise ValueError("At least 20 historical matches are required to train.")
+
+    x = generic_feature_matrix(matches)
+    y = np.asarray(
+        [_generic_outcome_index(match.home_goals, match.away_goals, draw_allowed) for match in matches],
+        dtype=int,
+    )
+
+    validation_size = max(5, int(round(len(matches) * 0.2)))
+    validation_size = min(validation_size, max(5, len(matches) - 10))
+    split = max(10, len(matches) - validation_size)
+
+    if split >= len(matches):
+        raise ValueError("At least 21 historical matches are required for a validation sample.")
+
+    x_train, x_valid = x[:split], x[split:]
+    y_out_train, y_out_valid = y[:split], y[split:]
+
+    if len(np.unique(y_out_train)) < 2:
+        raise ValueError("Training data needs at least two full-time outcome classes.")
+
+    classifier = _make_generic_classifier(settings, class_count)
+    classifier.fit(x_train, y_out_train)
+    ml_probabilities = _classifier_probabilities_for_classes(classifier, x_valid, class_count)
+
+    train_counts = np.bincount(y_out_train, minlength=class_count).astype(float) + 1.0
+    train_rates = train_counts / train_counts.sum()
+    baseline_probabilities = np.tile(train_rates, (len(x_valid), 1))
+    labels = list(range(class_count))
+    ml_log_loss = float(log_loss(y_out_valid, ml_probabilities, labels=labels))
+    baseline_log_loss = float(log_loss(y_out_valid, baseline_probabilities, labels=labels))
+    outcome_weight = _blend_weight(baseline_log_loss, ml_log_loss)
+    ml_accuracy = float(accuracy_score(y_out_valid, ml_probabilities.argmax(axis=1)))
+
+    classifier.fit(x, y)
+
+    candidate_metrics = {"outcome_log_loss": round(ml_log_loss, 4)}
+    active_bundle = load_bundle(force=True, sport=sport)
+    active_metrics = None
+
+    if isinstance(active_bundle, dict) and isinstance(active_bundle.get("metrics"), dict):
+        try:
+            active_metrics = {
+                "outcome_log_loss": float(active_bundle["metrics"]["outcome_log_loss"]),
+            }
+        except (KeyError, TypeError, ValueError):
+            active_metrics = None
+
+    if active_metrics is None or candidate_metrics["outcome_log_loss"] <= active_metrics["outcome_log_loss"] + PROMOTION_TIE_TOLERANCE:
+        promoted = True
+        promotion_reason = (
+            "No active model artifact was present; candidate promoted."
+            if active_metrics is None
+            else f"Candidate promoted: validation log loss {candidate_metrics['outcome_log_loss']:.4f} vs active {active_metrics['outcome_log_loss']:.4f}."
+        )
+    else:
+        promoted = False
+        promotion_reason = (
+            f"Candidate not promoted: validation log loss {candidate_metrics['outcome_log_loss']:.4f} "
+            f"vs active {active_metrics['outcome_log_loss']:.4f}."
+        )
+
+    active_version = str(active_bundle.get("version", _version(settings, sport))) if active_bundle is not None else None
+    metrics = {
+        "validation_samples": int(len(x_valid)),
+        "outcome_accuracy": round(ml_accuracy, 4),
+        "outcome_log_loss": round(ml_log_loss, 4),
+        "baseline_log_loss": round(baseline_log_loss, 4),
+        "outcome_blend_weight": round(outcome_weight, 4),
+        "ml_active": 1 if outcome_weight > 0 else 0,
+    }
+
+    bundle: dict[str, object] = {
+        "version": _version(settings, sport),
+        "sport": sport,
+        "model_type": "generic_outcome",
+        "draw_allowed": draw_allowed,
+        "trained_at": datetime.now(UTC).isoformat(),
+        "samples": len(matches),
+        "feature_names": GENERIC_FEATURE_NAMES,
+        "feature_count": len(GENERIC_FEATURE_NAMES),
+        "schema_version": 3,
+        "classifier": classifier,
+        "outcome_weight": outcome_weight,
+        "baseline_rates": [float(value) for value in train_rates],
+        "metrics": metrics,
+        "demo_data": bool(request.notes and "demo" in request.notes.lower()),
+        "notes": request.notes,
+        "promoted": promoted,
+        "active_version": str(_version(settings, sport)) if promoted else active_version,
+        "promotion_reason": promotion_reason,
+        "comparison_metrics": {
+            "candidate": candidate_metrics,
+            "active": active_metrics,
+        },
+    }
+
+    if not promoted:
+        return bundle
+
+    path = settings.model_path_for(sport)
+    backup = path.with_suffix(".backup")
+    temporary = path.with_suffix(".tmp")
+    joblib.dump(bundle, temporary)
+
+    if path.exists():
+        shutil.copy2(path, backup)
+
+    temporary.replace(path)
+
+    with LOCK:
+        _CACHE.clear()
+
+    return bundle
+
+
+def _make_generic_classifier(settings: Settings, class_count: int) -> XGBClassifier:
+    return XGBClassifier(
+        n_estimators=80,
+        max_depth=2,
+        learning_rate=0.05,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        min_child_weight=5,
+        reg_lambda=5.0,
+        reg_alpha=1.0,
+        objective="multi:softprob",
+        num_class=class_count,
+        eval_metric="mlogloss",
+        random_state=settings.random_seed,
+        n_jobs=2,
+        verbosity=0,
+    )
+
+
+def predict_other_sport(
+    features: FixtureFeatures,
+    bundle: dict[str, object] | None,
+    sport: str,
+) -> FixturePrediction:
+    """Predict a match-result market for a non-football sport."""
+    settings = get_settings()
+    normalized = (sport or "football").strip().lower().replace("-", "_")
+    draw_allowed = _supports_draw(normalized)
+    baseline = _generic_baseline(features, normalized)
+    class_count = len(baseline)
+    blended = baseline.copy()
+    version = _baseline_version(settings, normalized)
+    ml_active = False
+
+    if isinstance(bundle, dict) and bundle.get("feature_names") == GENERIC_FEATURE_NAMES:
+        try:
+            classifier = bundle["classifier"]
+            vector = generic_feature_vector(features).reshape(1, -1)
+            ml_probability = _classifier_probabilities_for_classes(classifier, vector, class_count)[0]
+            weight = float(bundle.get("outcome_weight", 0.0))
+            if weight > 0:
+                blended = ((1 - weight) * baseline) + (weight * ml_probability)
+                ml_active = True
+            blended = np.clip(blended, 1e-6, 1)
+            blended = blended / blended.sum()
+            version = str(bundle.get("version", version))
+        except Exception:
+            logger.exception("Falling back to generic baseline for fixture %s", features.fixture.fixture_id)
+            blended = baseline.copy()
+            version = _baseline_version(settings, normalized)
+            ml_active = False
+
+    quality = data_quality(features.home, features.away, features.h2h, features.league.sample_size)
+    if (
+        normalized == "boxing"
+        and features.market.available
+        and features.market.home_probability is not None
+        and features.market.away_probability is not None
+    ):
+        # The de-vigged fight-winner market is real probability data even though
+        # historical boxing records are not imported yet; keep it below the
+        # "high confidence" band but publishable on the board.
+        quality = max(quality, 0.35)
+    percentages = [round(float(value) * 100, 2) for value in blended]
+    difference = round(100.0 - sum(percentages), 2)
+    percentages[-1] = round(percentages[-1] + difference, 2)
+
+    codes_and_labels = [("home", "Home Win")]
+    if draw_allowed:
+        codes_and_labels.append(("draw", "Draw"))
+    codes_and_labels.append(("away", "Away Win"))
+
+    outcomes: list[OutcomePrediction] = []
+    for (code, label), probability in zip(codes_and_labels, percentages, strict=True):
+        if len(codes_and_labels) == 2:
+            if probability >= 58.0 and quality >= 0.4:
+                confidence = "high"
+            elif probability >= 50.5 and quality >= 0.3:
+                confidence = "medium"
+            else:
+                confidence = "low"
+        else:
+            confidence = confidence_for(probability, len(codes_and_labels), quality)
+
+        outcomes.append(
+            OutcomePrediction(
+                code=code,
+                label=label,
+                probability=round(probability, 2),
+                confidence=confidence,
+                explanation=(
+                    (
+                        f"{label} is {probability:.1f}% from the de-vigged boxing market prior; "
+                        f"historical boxing results are not yet imported for a fight-record model."
+                    )
+                    if normalized == "boxing"
+                    else (
+                        f"{label} is {probability:.1f}% from recent results, home/away form and "
+                        f"the {features.fixture.league or 'competition'} baseline."
+                    )
+                ),
+            )
+        )
+
+    experimental = (
+        bundle is None
+        or bool(model_info(bundle, sport=normalized).get("experimental", True))
+        or features.fixture.data_source == "demo"
+        or not ml_active
+    )
+
+    home_average = round(features.home.goals_for / max(1, features.home.matches), 2)
+    away_average = round(features.away.goals_for / max(1, features.away.matches), 2)
+
+    markets = [
+        MarketPrediction(
+            code="match_result",
+            name="Match Result",
+            category="result",
+            outcomes=outcomes,
+        )
+    ]
+
+    if normalized == "basketball":
+        from app.statistical_models import basketball_market_predictions
+
+        markets.extend(basketball_market_predictions(features, quality))
+
+    if normalized == "table_tennis":
+        from app.statistical_models import table_tennis_market_predictions
+
+        markets.extend(table_tennis_market_predictions(features, quality))
+
+    return FixturePrediction(
+        fixture_id=features.fixture.fixture_id,
+        model_version=version,
+        experimental=experimental,
+        data_quality=quality,
+        expected_goals={
+            "home": home_average,
+            "away": away_average,
+            "total": round(home_average + away_average, 2),
+        },
+        markets=markets,
     )
 
 

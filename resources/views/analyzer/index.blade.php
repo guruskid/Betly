@@ -242,7 +242,9 @@
                                             @endif
                                         @else
                                             <p class="text-[10px] text-slate-400">—</p>
-                                            @if ($leg['fixture_id'] !== null)
+                                            @if ($leg['requires_components'] ?? false)
+                                                <p class="text-[7px] font-bold uppercase tracking-[0.05em] text-[#8a6b2a]" title="BetBuilder is a same-game multi. Paste or expand its component selections to score the combo.">components needed</p>
+                                            @elseif ($leg['fixture_id'] !== null)
                                                 <p class="text-[7px] font-bold uppercase tracking-[0.05em] text-slate-500" title="Betly models match markets only. Combo and player-prop legs stay at the bookmaker price.">odds only</p>
                                             @else
                                                 <p class="text-[7px] font-bold uppercase tracking-[0.05em] text-slate-500" title="This fixture is not covered by Betly's football feed, so only the bookmaker price is available.">Not covered</p>

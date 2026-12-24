@@ -35,6 +35,8 @@ class SportyBetBooker
 
     private const FEED = 'https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents';
 
+    private const EVENT = 'https://www.sportybet.com/api/ng/factsCenter/event';
+
     private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36';
 
     /**
@@ -64,6 +66,17 @@ class SportyBetBooker
         'over_under_1_5' => ['market' => '18', 'line' => 1.5, 'outcomes' => ['over_1_5' => '12', 'under_1_5' => '13']],
         'over_under_2_5' => ['market' => '18', 'line' => 2.5, 'outcomes' => ['over_2_5' => '12', 'under_2_5' => '13']],
         'over_under_3_5' => ['market' => '18', 'line' => 3.5, 'outcomes' => ['over_3_5' => '12', 'under_3_5' => '13']],
+        'ht_over_under_0_5' => ['market' => '68', 'line' => 0.5, 'outcomes' => ['over_0_5' => '12', 'under_0_5' => '13']],
+        'ht_over_under_1_5' => ['market' => '68', 'line' => 1.5, 'outcomes' => ['over_1_5' => '12', 'under_1_5' => '13']],
+        'ht_over_under_2_5' => ['market' => '68', 'line' => 2.5, 'outcomes' => ['over_2_5' => '12', 'under_2_5' => '13']],
+        // Basketball lines are dynamic: legFor() builds the specifier from
+        // the stored prediction line. Market ids: 223 handicap, 225 total,
+        // 227 home team total.
+        'point_spread' => ['market' => '223', 'line' => null, 'outcomes' => ['home' => '1714', 'away' => '1715']],
+        'total_points' => ['market' => '225', 'line' => null, 'outcomes' => ['over' => '12', 'under' => '13']],
+        'team_points' => ['market' => '227', 'line' => null, 'outcomes' => ['over' => '12', 'under' => '13']],
+        'total_free_throws' => ['market' => '900974', 'line' => null, 'outcomes' => ['over' => '12', 'under' => '13']],
+        'first_game_total_points' => ['market' => '247', 'line' => null, 'outcomes' => ['over' => '12', 'under' => '13']],
     ];
 
     /**
@@ -79,6 +92,18 @@ class SportyBetBooker
         'Total Goals 1.5' => 'over_under_1_5',
         'Total Goals 2.5' => 'over_under_2_5',
         'Total Goals 3.5' => 'over_under_3_5',
+        'Half-time Goals 0.5' => 'ht_over_under_0_5',
+        'Half-time Goals 1.5' => 'ht_over_under_1_5',
+        'Half-time Goals 2.5' => 'ht_over_under_2_5',
+        'Point Spread' => 'point_spread',
+        'Total Points' => 'total_points',
+        'Team Points' => 'team_points',
+        'Total Free Throws' => 'total_free_throws',
+        'Total Free Throws Scored' => 'total_free_throws',
+        'Winner' => 'match_result',
+        'Point Handicap' => 'point_spread',
+        '1st game - total points' => 'first_game_total_points',
+        '1st Game Total Points' => 'first_game_total_points',
     ];
 
     public function book(BettingSlip $slip): BookingResult
@@ -98,24 +123,50 @@ class SportyBetBooker
                 ->map(fn (BettingSlipSelection $selection): string => $selection->market_name)
                 ->unique()
                 ->values();
+            $marketCodes = $unsupported
+                ->map(fn (BettingSlipSelection $selection): ?string => $this->marketCode($selection))
+                ->filter()
+                ->unique()
+                ->values();
+
+            $alternatives = [];
+
+            foreach (['bet9ja', 'betking'] as $slug) {
+                $supported = match ($slug) {
+                    'bet9ja' => app(Bet9jaBooker::class)->supportedMarketCodes(),
+                    'betking' => app(BetKingBooker::class)->supportedMarketCodes(),
+                };
+                $label = $slug === 'bet9ja' ? 'Bet9ja' : 'BetKing';
+
+                if ($marketCodes->every(fn (string $code): bool => in_array($code, $supported, true))) {
+                    $alternatives[] = $label;
+                }
+            }
+
+            $alternativeText = $alternatives !== []
+                ? 'Create this slip with '.implode(' or ', $alternatives).' instead, or remove '
+                : 'No enabled bookmaker offers that market — remove ';
 
             return BookingResult::failed(
                 'SportyBet does not list '.$this->listWords($markets->all()).' — its coupons have no market there. '
-                .'Create this slip with Bet9ja instead, or remove '.($markets->count() === 1 ? 'that market' : 'those markets').'. Nothing was created.',
+                .$alternativeText.($markets->count() === 1 ? 'that market' : 'those markets').'. Nothing was created.',
                 [],
                 ['unsupported_markets' => $markets->all()],
             );
         }
 
         try {
-            // One feed load covers every leg, even when the slip spans days.
-            $feed = $this->events($this->hoursAhead($slip));
-
+            // One feed load per sport covers every leg, even when the slip
+            // spans days or mixes tennis with football.
+            $hours = $this->hoursAhead($slip);
+            $feeds = [];
             $events = [];
 
             foreach ($slip->selections as $selection) {
+                $sport = strtolower((string) ($selection->fixture?->sport ?: 'football'));
+                $feeds[$sport] ??= $this->events($hours, $sport);
                 $event = $this->matchEvent(
-                    $feed,
+                    $feeds[$sport],
                     (string) $selection->home_team_name,
                     (string) $selection->away_team_name,
                     $selection->kickoff_at,
@@ -207,6 +258,124 @@ class SportyBetBooker
     public function supportedMarketCodes(): array
     {
         return array_keys(self::MARKETS);
+    }
+
+    /**
+     * Full basketball market lines for one fixture, used for prediction inputs
+     * and exact-line booking.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function basketballOddsFor(Fixture $fixture): ?array
+    {
+        $fixture->loadMissing(['homeTeam', 'awayTeam']);
+
+        if (! $fixture->homeTeam || ! $fixture->awayTeam || ! $fixture->kickoff_at) {
+            return null;
+        }
+
+        try {
+            $event = $this->matchEvent(
+                $this->events($this->hoursAheadFor($fixture->kickoff_at), 'basketball'),
+                (string) $fixture->homeTeam->name,
+                (string) $fixture->awayTeam->name,
+                $fixture->kickoff_at,
+            );
+
+            if (! $event || empty($event['eventId'])) {
+                return null;
+            }
+
+            $detail = $this->getJson(self::EVENT, ['eventId' => (string) $event['eventId']]);
+            $markets = data_get($detail, 'data.markets');
+
+            if (! is_array($markets)) {
+                return null;
+            }
+
+            $spread = $this->balancedBasketballMarket($markets, '223', '/hcp=(-?[0-9.]+)/', ['home' => '1714', 'away' => '1715']);
+            $total = $this->balancedBasketballMarket($markets, '225', '/total=([0-9.]+)/', ['over' => '12', 'under' => '13']);
+            $homeTotal = $this->balancedBasketballMarket($markets, '227', '/total=([0-9.]+)/', ['over' => '12', 'under' => '13']);
+            $awayTotal = $this->balancedBasketballMarket($markets, '228', '/total=([0-9.]+)/', ['over' => '12', 'under' => '13']);
+            $freeThrows = $this->balancedBasketballMarket($markets, '900974', '/total=([0-9.]+)/', ['over' => '12', 'under' => '13']);
+
+            if ($spread === null && $total === null && $homeTotal === null && $awayTotal === null && $freeThrows === null) {
+                return null;
+            }
+
+            $result = [
+                'source' => 'sportybet',
+                'event_id' => (string) $event['eventId'],
+                'point_spread_line' => $spread !== null ? -1.0 * (float) $spread['line'] : null,
+                'home_handicap' => $spread['line'] ?? null,
+                'point_spread_odds' => $spread['odds'] ?? null,
+                'points_total_line' => $total['line'] ?? null,
+                'total_points_odds' => $total['odds'] ?? null,
+                'home_team_points_line' => $homeTotal['line'] ?? null,
+                'home_team_points_odds' => $homeTotal['odds'] ?? null,
+                'away_team_points_line' => $awayTotal['line'] ?? null,
+                'away_team_points_odds' => $awayTotal['odds'] ?? null,
+                'free_throws_total_line' => $freeThrows['line'] ?? null,
+                'free_throws_odds' => $freeThrows['odds'] ?? null,
+            ];
+
+            return array_filter($result, fn (mixed $value): bool => $value !== null);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $markets
+     * @param  array<string, string>  $outcomeIds
+     * @return array{line: float, odds: array<string, float>}|null
+     */
+    private function balancedBasketballMarket(array $markets, string $marketId, string $linePattern, array $outcomeIds): ?array
+    {
+        $best = null;
+        $bestGap = INF;
+
+        foreach ($markets as $market) {
+            if (! is_array($market) || (string) ($market['id'] ?? '') !== $marketId) {
+                continue;
+            }
+
+            $specifier = (string) ($market['specifier'] ?? '');
+
+            if (! preg_match($linePattern, $specifier, $matches) || ! is_numeric($matches[1])) {
+                continue;
+            }
+
+            $oddsById = [];
+
+            foreach ((array) ($market['outcomes'] ?? []) as $outcome) {
+                if (! is_array($outcome) || ! is_numeric($outcome['odds'] ?? null)) {
+                    continue;
+                }
+
+                $oddsById[(string) ($outcome['id'] ?? '')] = (float) $outcome['odds'];
+            }
+
+            $picked = [];
+
+            foreach ($outcomeIds as $code => $outcomeId) {
+                if (! isset($oddsById[$outcomeId]) || $oddsById[$outcomeId] <= 1.0) {
+                    continue 2;
+                }
+
+                $picked[$code] = $oddsById[$outcomeId];
+            }
+
+            $values = array_values($picked);
+            $gap = abs((1 / $values[0]) - (1 / $values[1]));
+
+            if ($gap < $bestGap) {
+                $bestGap = $gap;
+                $best = ['line' => (float) $matches[1], 'odds' => $picked];
+            }
+        }
+
+        return $best;
     }
 
     /**
@@ -406,10 +575,104 @@ class SportyBetBooker
     private function legFor(BettingSlipSelection $selection, ?array $event): ?array
     {
         $market = self::MARKETS[$this->marketCode($selection) ?? ''] ?? null;
-        $outcome = $market['outcomes'][$this->outcomeCode($selection) ?? ''] ?? null;
+        $marketCode = $this->marketCode($selection) ?? '';
+        $outcomes = $market['outcomes'] ?? [];
+
+        if ($marketCode === 'match_result' && strtolower((string) ($selection->fixture?->sport ?: 'football')) === 'tennis') {
+            // Tennis match-winner is a two-way market: 1 home, 2 away.
+            $outcomes = ['home' => '1', 'away' => '2'];
+        }
+
+        if ($marketCode === 'match_result' && strtolower((string) ($selection->fixture?->sport ?: '')) === 'table_tennis') {
+            // Table-tennis winner market uses outcomes 4 (Home) and 5 (Away).
+            $outcomes = ['home' => '4', 'away' => '5'];
+        }
+
+        if ($marketCode === 'match_result' && strtolower((string) ($selection->fixture?->sport ?: '')) === 'boxing') {
+            $outcomes = ['home' => '4', 'away' => '5'];
+        }
+
+        $outcome = $outcomes[$this->outcomeCode($selection) ?? ''] ?? null;
 
         if ($market === null || $outcome === null || ! $selection->kickoff_at || $event === null) {
             return null;
+        }
+
+        if (strtolower((string) ($selection->fixture?->sport ?: '')) === 'boxing'
+            && $marketCode === 'match_result') {
+            return [
+                'eventId' => (string) $event['eventId'],
+                'marketId' => '186',
+                'specifier' => null,
+                'outcomeId' => $outcome,
+            ];
+        }
+
+        if (strtolower((string) ($selection->fixture?->sport ?: '')) === 'table_tennis'
+            && in_array($marketCode, ['match_result', 'total_points', 'point_spread', 'first_game_total_points'], true)) {
+            $line = $selection->prediction?->line;
+
+            if ($marketCode === 'match_result') {
+                return [
+                    'eventId' => (string) $event['eventId'],
+                    'marketId' => '186',
+                    'specifier' => null,
+                    'outcomeId' => $outcome,
+                ];
+            }
+
+            if ($line === null) {
+                return null;
+            }
+
+            $specifier = match ($marketCode) {
+                'total_points' => 'total='.self::formatLine((float) $line),
+                'first_game_total_points' => 'total='.self::formatLine((float) $line).'|gamenr=1',
+                default => 'hcp='.self::formatLine(-1.0 * (float) $line),
+            };
+
+            return [
+                'eventId' => (string) $event['eventId'],
+                'marketId' => match ($marketCode) {
+                    'total_points' => '238',
+                    'first_game_total_points' => '247',
+                    default => '237',
+                },
+                'specifier' => $specifier,
+                'outcomeId' => $outcome,
+            ];
+        }
+
+        if (in_array($marketCode, ['point_spread', 'total_points', 'team_points', 'total_free_throws'], true)) {
+            if (strtolower((string) ($selection->fixture?->sport ?: '')) !== 'basketball') {
+                return null;
+            }
+
+            $line = $selection->prediction?->line;
+
+            if ($line === null) {
+                return null;
+            }
+
+            $specifier = $marketCode === 'point_spread'
+                ? 'hcp='.self::formatLine(-1.0 * (float) $line)
+                : 'total='.self::formatLine((float) $line);
+            $marketId = match ($marketCode) {
+                'point_spread' => '223',
+                'total_points' => '225',
+                'team_points' => '227',
+                'total_free_throws' => '900974',
+            };
+
+            // SportyBet validates the market and outcome when the coupon is shared,
+            // so betting is never blocked by a market-detail lookup that the rate
+            // limiter can refuse on a large slip.
+            return [
+                'eventId' => (string) $event['eventId'],
+                'marketId' => $marketId,
+                'specifier' => $specifier,
+                'outcomeId' => $outcome,
+            ];
         }
 
         // SportyBet validates the market and outcome when the coupon is shared,
@@ -421,6 +684,13 @@ class SportyBetBooker
             'specifier' => $market['line'] !== null ? 'total='.$market['line'] : null,
             'outcomeId' => $outcome,
         ];
+    }
+
+    public static function formatLine(float $line): string
+    {
+        $formatted = number_format($line, 2, '.', '');
+
+        return rtrim(rtrim($formatted, '0'), '.');
     }
 
     /**
@@ -436,12 +706,18 @@ class SportyBetBooker
         $best = null;
         $bestGap = null;
 
+        $home = $this->normalizedCompetitorName($home);
+        $away = $this->normalizedCompetitorName($away);
+
         foreach ($feed as $event) {
             if (! is_array($event) || ! isset($event['homeTeamName'], $event['awayTeamName'])) {
                 continue;
             }
 
-            if (! $this->teamMatches((string) $event['homeTeamName'], $home) || ! $this->teamMatches((string) $event['awayTeamName'], $away)) {
+            $eventHome = $this->normalizedCompetitorName((string) $event['homeTeamName']);
+            $eventAway = $this->normalizedCompetitorName((string) $event['awayTeamName']);
+
+            if (! $this->teamMatches($eventHome, $home) || ! $this->teamMatches($eventAway, $away)) {
                 continue;
             }
 
@@ -484,12 +760,26 @@ class SportyBetBooker
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function events(int $hours): array
+    private function events(int $hours, string $sport = 'football'): array
     {
         // Round up to whole days so nearby slips share one cached feed instead
         // of creating a new cache entry for every hour difference.
         $timeline = min(24 * 45, max(24, (int) (ceil($hours / 24) * 24)));
-        $key = 'sportybet:feed:'.$timeline;
+        $sportKey = match (strtolower($sport)) {
+            'tennis' => 'sr:sport:5',
+            'basketball' => 'sr:sport:2',
+            'table_tennis' => 'sr:sport:20',
+            'boxing' => 'sr:sport:10',
+            default => 'sr:sport:1',
+        };
+        $cachePrefix = match (strtolower($sport)) {
+            'tennis' => 'sportybet:tennis-feed:',
+            'basketball' => 'sportybet:basketball-feed:',
+            'table_tennis' => 'sportybet:table-tennis-feed:',
+            'boxing' => 'sportybet:boxing-feed:',
+            default => 'sportybet:feed:',
+        };
+        $key = $cachePrefix.$timeline;
 
         $cached = Cache::get($key);
 
@@ -498,7 +788,7 @@ class SportyBetBooker
         }
 
         $query = [
-            'sportId' => 'sr:sport:1',
+            'sportId' => $sportKey,
             'marketId' => self::SCAN_MARKET_IDS,
             'pageSize' => 100,
             'option' => 1,
@@ -574,6 +864,21 @@ class SportyBetBooker
         }
 
         return $events;
+    }
+
+    private function normalizedCompetitorName(string $name): string
+    {
+        $name = trim(preg_replace('/\s+/', ' ', $name) ?? $name);
+
+        if (str_contains($name, ',')) {
+            $parts = array_map('trim', explode(',', $name, 2));
+
+            if (count($parts) === 2 && $parts[0] !== '' && $parts[1] !== '') {
+                return trim($parts[1].' '.$parts[0]);
+            }
+        }
+
+        return $name;
     }
 
     private function teamMatches(string $sportyBet, string $ours): bool

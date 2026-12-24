@@ -5,6 +5,7 @@ namespace App\Services\Bookmakers;
 use App\Models\BettingSlip;
 use App\Models\BookmakerBookingCode;
 use App\Models\BookmakerIntegration;
+use App\Services\Football\TeamNameKey;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -403,7 +404,8 @@ class BookingCodeResolver
                     continue;
                 }
 
-                [$marketCode, $outcomeCode] = $this->canonical((string) $marketName, (string) $outcomeName, $market['specifier'] ?? null);
+                [$marketCode, $outcomeCode] = $this->canonicalSelectionCodes((string) $marketName, (string) $outcomeName, (string) $home, (string) $away);
+                $line = $this->canonicalLine((string) $marketName, (string) $outcomeName, $market['specifier'] ?? null);
 
                 $selections[] = [
                     'home' => (string) $home,
@@ -412,6 +414,7 @@ class BookingCodeResolver
                     'outcome' => (string) $outcomeName,
                     'market_code' => $marketCode,
                     'outcome_code' => $outcomeCode,
+                    'line' => $line,
                     'odds' => $odds,
                     'league' => $league,
                     'probability' => null,
@@ -451,12 +454,13 @@ class BookingCodeResolver
             }
 
             $oddsValue = $odd['OddValue'] ?? $odd['oddValue'] ?? null;
-            [$marketCode, $outcomeCode] = $this->canonical(
+            [$marketCode, $outcomeCode] = $this->canonicalSelectionCodes(
                 (string) $market,
                 (string) $outcome,
-                (string) ($odd['SpecialValue'] ?? ''),
-                $odd['Spread'] ?? null,
+                (string) $home,
+                (string) $away,
             );
+            $line = $this->canonicalLine((string) $market, (string) $outcome, (string) ($odd['SpecialValue'] ?? ''));
 
             $selections[] = [
                 'home' => $home,
@@ -465,6 +469,7 @@ class BookingCodeResolver
                 'outcome' => (string) $outcome,
                 'market_code' => $marketCode,
                 'outcome_code' => $outcomeCode,
+                'line' => $line,
                 'odds' => is_numeric($oddsValue) ? (float) $oddsValue : null,
                 'league' => $odd['TournamentName'] ?? $odd['Championship'] ?? $odd['CategoryName'] ?? null,
                 'probability' => null,
@@ -530,7 +535,8 @@ class BookingCodeResolver
             }
 
             $oddsValue = $row['V'] ?? null;
-            [$marketCode, $outcomeCode] = $this->canonical($market, $selection);
+            [$marketCode, $outcomeCode] = $this->canonicalSelectionCodes($market, $selection, (string) $home, (string) $away);
+            $line = $this->canonicalLine($market, $selection, (string) ($row['HND'] ?? ''));
 
             $selections[] = [
                 'home' => $home,
@@ -539,6 +545,7 @@ class BookingCodeResolver
                 'outcome' => $selection,
                 'market_code' => $marketCode,
                 'outcome_code' => $outcomeCode,
+                'line' => $line,
                 'odds' => is_numeric($oddsValue) ? (float) $oddsValue : null,
                 'league' => $league,
                 'kickoff' => $row['STARTDATEUTC'] ?? $row['STARTDATE'] ?? null,
@@ -616,6 +623,113 @@ class BookingCodeResolver
     }
 
     /**
+     * Canonical codes with team context for team-total markets whose home/away
+     * side is named in the market label (e.g. "Wydad AC Over/Under").
+     *
+     * @return array{0: ?string, 1: ?string}
+     */
+    public function canonicalSelectionCodes(string $market, string $outcome, string $home, string $away): array
+    {
+        [$marketCode, $outcomeCode] = $this->canonical($market, $outcome);
+
+        if ($marketCode !== 'team_total_goals') {
+            return [$marketCode, $outcomeCode];
+        }
+
+        $normalized = $this->norm($market);
+        $prefix = trim(preg_replace('/\s+(?:over under|o u)$/', '', $normalized) ?? '');
+        $prefixTokens = TeamNameKey::tokens($prefix);
+        $homeTokens = TeamNameKey::tokens($home);
+        $awayTokens = TeamNameKey::tokens($away);
+
+        if ($prefixTokens === [] || ($homeTokens === [] && $awayTokens === [])) {
+            return [null, null];
+        }
+
+        $homeShared = count(array_intersect($prefixTokens, $homeTokens));
+        $awayShared = count(array_intersect($prefixTokens, $awayTokens));
+
+        if ($homeShared === 0 && $awayShared === 0) {
+            return [null, null];
+        }
+
+        return $homeShared >= $awayShared
+            ? ['home_team_goals', $outcomeCode]
+            : ['away_team_goals', $outcomeCode];
+    }
+
+    /**
+     * The exact line a selection refers to when the outcome carries its own
+     * handicap/total (e.g. "Away (-2.5)" or "Over 207.5").
+     */
+    public function canonicalLine(string $market, string $outcome, ?string $specifier = null): ?float
+    {
+        $rawOutcome = trim($outcome);
+        $marketNorm = $this->norm($market);
+
+        if (str_contains($marketNorm, 'goal bound') && preg_match('/^1\s+3$/', $this->norm($outcome)) === 1) {
+            return 0.5;
+        }
+
+        if (preg_match('/^(home|away)\s*\(\s*([0-9]+):([0-9]+)\s*\)$/i', $rawOutcome, $scoreLine)) {
+            // European/score handicap notation "(0:2)" adds the second score to
+            // the away side, so the home margin threshold is b - a.
+            return (float) ((int) $scoreLine[3] - (int) $scoreLine[2]);
+        }
+
+        if (preg_match('/^(home|away)\s*\(\s*([+-]?[0-9]+(?:\.[0-9]+)?)\s*\)$/i', $rawOutcome, $matches)) {
+            $value = (float) $matches[2];
+
+            // Betly stores spreads as the home-margin threshold: Home (-9.5)
+            // means the home side must win by more than 9.5 (line +9.5), while
+            // Away (-2.5) means home +2.5 (line -2.5).
+            return strtolower($matches[1]) === 'home' ? -$value : $value;
+        }
+
+        [$marketCode] = $this->canonical($market, $outcome, $specifier);
+
+        if (in_array($marketCode, ['total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'team_total_goals', 'home_team_goals', 'away_team_goals'], true)) {
+            $line = $this->totalLine($specifier, $outcome);
+
+            return $line !== null ? (float) $line : null;
+        }
+
+        if ($marketCode === 'point_spread') {
+            $marketNorm = $this->norm($market);
+            $line = $this->totalLine($specifier, $outcome) ?? $this->totalLine($marketNorm, null);
+
+            if ($line !== null) {
+                $signed = preg_match('/-\s*([0-9]+(?:\.[0-9]+)?)/', (string) $specifier, $negative)
+                    ? -1.0 * (float) $negative[1]
+                    : (float) $line;
+
+                return -1.0 * $signed;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{0: string, 1: float}|null
+     */
+    private function basketballSpreadOutcome(string $rawOutcome): ?array
+    {
+        if (preg_match('/^(home|away)\s*\(\s*([0-9]+):([0-9]+)\s*\)$/i', trim($rawOutcome), $scoreLine)) {
+            return [strtolower($scoreLine[1]), (float) ((int) $scoreLine[3] - (int) $scoreLine[2])];
+        }
+
+        if (! preg_match('/^(home|away)\s*\(\s*([+-]?[0-9]+(?:\.[0-9]+)?)\s*\)$/i', trim($rawOutcome), $matches)) {
+            return null;
+        }
+
+        $side = strtolower($matches[1]);
+        $value = (float) $matches[2];
+
+        return [$side, $side === 'home' ? -$value : $value];
+    }
+
+    /**
      * Translate a bookmaker market/outcome pair into Betly's canonical codes.
      *
      * @return array{0: ?string, 1: ?string}
@@ -626,15 +740,203 @@ class BookingCodeResolver
         $o = $this->norm($outcome);
         $rawOutcome = trim($outcome);
 
+        // Result-or-over 2.5 combos ("Draw or Over 2.5", "Away or Over 2.5").
+        if (str_contains($m, 'or over 2 5')) {
+            $side = match (true) {
+                str_contains($m, 'draw') => 'draw',
+                str_contains($m, 'away') => 'away',
+                str_contains($m, 'home') => 'home',
+                default => null,
+            };
+            $answer = str_contains($o, 'yes') ? 'yes' : (str_contains($o, 'no') ? 'no' : null);
+
+            if ($side !== null && $answer !== null) {
+                return [$side.'_or_over_2_5', $answer];
+            }
+
+            return [null, null];
+        }
+
+        // Double Chance combined with a total-goals line.
+        if (str_contains($m, 'double chance')
+            && (str_contains($m, 'over under') || str_contains($m, 'under') || str_contains($m, 'over'))) {
+            $line = $this->totalLine($specifier, $outcome);
+            $wantUnder = str_contains($o, 'under') ? true : (str_contains($o, 'over') ? false : null);
+            $dcCode = match (true) {
+                str_contains($o, 'draw away') || str_contains($o, 'draw or away') || str_contains($o, 'x2') => 'draw_or_away',
+                str_contains($o, 'home away') || str_contains($o, 'home or away') || str_contains($o, '12') => 'home_or_away',
+                str_contains($o, 'home draw') || str_contains($o, 'home or draw') || str_contains($o, '1x') => 'home_or_draw',
+                default => null,
+            };
+
+            if ($line !== null && abs((float) $line - 4.5) < 0.001 && $wantUnder !== null && $dcCode !== null) {
+                return [($wantUnder ? 'double_chance_under_4_5' : 'double_chance_over_4_5'), $dcCode];
+            }
+
+            return [null, null];
+        }
+
+        // Goal Bounds team ranges ("Goal Bounds - Away" 1-3+ needs 1+ goals).
+        if (str_contains($m, 'goal bound')) {
+            $side = str_contains($m, 'away') ? 'away' : (str_contains($m, 'home') ? 'home' : null);
+
+            if ($side !== null && preg_match('/^1\s+3$/', $o) === 1) {
+                return [$side.'_team_goals', 'over'];
+            }
+
+            return [null, null];
+        }
+
+        if (str_contains($m, 'multigoal') || str_contains($m, 'multi goal')) {
+            $marketCode = match (true) {
+                str_contains($m, '2nd half'), str_contains($m, 'second half') => 'second_half_multigoals',
+                str_contains($m, 'home') => 'home_multigoals',
+                str_contains($m, 'away') => 'away_multigoals',
+                default => 'multigoals',
+            };
+
+            if (preg_match('/^(\d+)\s+(\d+)$/', $o, $range) === 1) {
+                return [$marketCode, $range[1].'_'.$range[2]];
+            }
+
+            return [null, null];
+        }
+
+        if (str_contains($m, 'lead by 1 goal') || str_contains($m, 'lead by one goal')) {
+            $side = str_contains($m, 'away') ? 'away' : (str_contains($m, 'home') ? 'home' : null);
+            $answer = str_contains($o, 'yes') ? 'yes' : (str_contains($o, 'no') ? 'no' : null);
+
+            return $side !== null && $answer !== null ? [$side.'_lead_by_one', $answer] : [null, null];
+        }
+
         // Combination markets cannot be reduced to a single Betly market.
         if (str_contains($market, '&') || str_contains($m, 'combo')) {
             return [null, null];
+        }
+
+        if (str_contains($m, 'clean sheet')) {
+            $side = str_contains($o, 'yes') ? 'yes' : (str_contains($o, 'no') ? 'no' : null);
+
+            if ($side !== null && str_contains($m, 'home')) {
+                return ['home_clean_sheet', $side];
+            }
+        }
+
+        // Penalty-shootout and 1UP/2UP outcomes cannot be reduced to a single 1X2 pick.
+        if (str_contains($m, '1up') || str_contains($m, '1 up')
+            || str_contains($m, '2up') || str_contains($m, '2 up')) {
+            return [null, null];
+        }
+
+        // SportyBet team totals ("Modern Sport FC Over/Under"). The home/away
+        // side is resolved from the team name by canonicalSelectionCodes().
+        if (preg_match('/^(.+?)\s+(?:over under|o u)$/', $m, $teamTotalMatch) !== 0
+            && trim($teamTotalMatch[1]) !== ''
+            && ! preg_match('/\b(1st|first|2nd|second|half|game|set|period|quarter|total|goals|match)\b/', $teamTotalMatch[1])) {
+            $side = str_contains($o, 'under') ? 'under' : (str_contains($o, 'over') ? 'over' : null);
+
+            if ($side !== null) {
+                return ['team_total_goals', $side];
+            }
+        }
+
+        // Basketball handicap selections carry their signed line in the
+        // outcome itself: "Away (-2.5)", "Home (+11.5)".
+        if (($spread = $this->basketballSpreadOutcome($rawOutcome)) !== null) {
+            return ['point_spread', $spread[0]];
+        }
+
+        if (str_contains($m, 'point spread') || str_contains($m, 'run line') || str_contains($m, 'point handicap')) {
+            $side = null;
+
+            if (preg_match('/^(home|away)\b/i', $rawOutcome, $sideMatch)) {
+                $side = strtolower($sideMatch[1]);
+            } else {
+                $side = $this->resultCode($o);
+            }
+
+            return $side !== null ? ['point_spread', $side] : [null, null];
+        }
+
+        // Basketball team totals ("Home O/U (incl. overtime)"), checked before
+        // total points because the wording also contains "over/under".
+        if ((str_contains($m, 'home o/u') || str_contains($m, 'home team total') || str_contains($m, 'over/under home'))
+            && (str_contains($o, 'over') || str_contains($o, 'under'))) {
+            return ['team_points', str_contains($o, 'under') ? 'under' : 'over'];
+        }
+
+        // Table-tennis first-game total ("1st game - total points").
+        if ((str_contains($m, '1st game') || str_contains($m, 'first game') || str_contains($m, '1st set') || str_contains($m, 'first set'))
+            && (str_contains($m, 'total') || str_contains($m, 'over under') || str_contains($m, 'o u'))) {
+            $line = $this->totalLine($specifier, $outcome);
+            $side = str_contains($o, 'under') ? 'under' : (str_contains($o, 'over') ? 'over' : null);
+
+            if ($line !== null && $side !== null) {
+                return ['first_game_total_points', $side];
+            }
+        }
+
+        // Basketball first-half totals ("1st Half - Over/Under"). Checked before
+        // generic totals because the wording also contains "over/under".
+        // Team goal streak market ("Home Team To Score 3 or More Goals in a Row").
+        if (str_contains($m, 'goals in a row') || str_contains($m, 'goal in a row')) {
+            $answer = str_contains($o, 'yes') ? 'yes' : (str_contains($o, 'no') ? 'no' : null);
+
+            if ($answer === null) {
+                return [null, null];
+            }
+
+            if (str_contains($m, 'any team')) {
+                return ['any_team_streak_3', $answer];
+            }
+
+            $side = str_contains($m, 'away') ? 'away' : (str_contains($m, 'home') ? 'home' : null);
+
+            if ($side !== null) {
+                return [$side.'_team_streak_3', $answer];
+            }
+
+            return [null, null];
+        }
+
+        if ((str_contains($m, '1st half') || str_contains($m, 'first half'))
+            && (str_contains($m, 'over under') || str_contains($m, 'o u') || str_contains($m, 'total') || str_contains($m, 'points'))) {
+            $line = $this->totalLine($specifier, $outcome);
+            $side = str_contains($o, 'under') ? 'under' : (str_contains($o, 'over') ? 'over' : null);
+
+            if ($line !== null && $side !== null) {
+                if ((float) $line > 10.0) {
+                    return ['ht_total_points', $side];
+                }
+
+                $sideRaw = $side.'_';
+                $suffix = $this->canonicalGoalLine($sideRaw, $line);
+
+                return ['ht_over_under_'.$suffix, $sideRaw.$suffix];
+            }
+        }
+
+        // Basketball free-throw totals ("Total Free Throws Scored (incl. OT)").
+        // Checked before generic over/under because "Scored" and "OT" also
+        // appear on other basketball totals.
+        if (str_contains($m, 'free throw') || str_contains($o, 'free throw')) {
+            $side = str_contains($o, 'under')
+                ? 'under'
+                : (str_contains($o, 'over')
+                    ? 'over'
+                    : (preg_match('/^([OU])@/', $rawOutcome, $ouMatch) ? (strtoupper($ouMatch[1]) === 'O' ? 'over' : 'under') : null));
+
+            return $side !== null ? ['total_free_throws', $side] : [null, null];
         }
 
         // Bet9ja-style O@2.5 / U@2.5 selections.
         if (preg_match('/^([OU])@([0-9]+(?:\.[0-9]+)?)$/i', $rawOutcome, $matches)) {
             $line = str_replace('.', '_', $matches[2]);
             $side = strtoupper($matches[1]) === 'O' ? 'over_' : 'under_';
+
+            if (str_contains($m, 'free throw')) {
+                return ['total_free_throws', trim($side, '_')];
+            }
 
             if (str_contains($m, 'corner')) {
                 return ['corners_over_under', $side.$line];
@@ -653,6 +955,25 @@ class BookingCodeResolver
             return ['over_under_'.$suffix, $side.$suffix];
         }
 
+        // Highest-scoring half must be checked before the generic half-time
+        // result branches.
+        if (str_contains($m, 'highest scoring half')) {
+            $outcome = match (true) {
+                str_contains($o, '1st') || str_contains($o, 'first') => 'first_half',
+                str_contains($o, '2nd') || str_contains($o, 'second') => 'second_half',
+                str_contains($o, 'tie') || str_contains($o, 'equal') || str_contains($o, 'draw') => 'tie',
+                default => null,
+            };
+
+            return ['highest_scoring_half', $outcome];
+        }
+
+        // Second-half result must be checked before the generic 1X2 branch.
+        if ((str_contains($m, '2nd half') || str_contains($m, 'second half'))
+            && (str_contains($m, '1x2') || str_contains($m, 'result') || str_contains($m, 'winner'))) {
+            return ['second_half_result', $this->resultCode($o)];
+        }
+
         // Half-time markets must be checked before the generic 1X2 branch.
         if ((str_contains($m, 'half time') && str_contains($m, 'full time')) || str_contains($m, 'ht ft') || str_contains($m, 'htft')) {
             return ['htft', $this->htftCode($outcome)];
@@ -662,7 +983,7 @@ class BookingCodeResolver
             return ['ht_result', $this->resultCode($o)];
         }
 
-        if (str_contains($m, '1x2') || str_contains($m, 'match result') || str_contains($m, 'match winner') || str_contains($m, '1up')) {
+        if (str_contains($m, '1x2') || str_contains($m, 'match result') || str_contains($m, 'match winner') || str_contains($m, 'winner') || str_contains($m, 'moneyline')) {
             return ['match_result', $this->resultCode($o)];
         }
 
@@ -673,6 +994,14 @@ class BookingCodeResolver
                 in_array($o, ['x2', 'draw or away', 'draw away'], true) => 'draw_or_away',
                 default => null,
             };
+
+            if (str_contains($m, '1st half') || str_contains($m, 'first half')) {
+                return ['ht_double_chance', $code];
+            }
+
+            if (str_contains($m, '2nd half') || str_contains($m, 'second half')) {
+                return ['second_half_double_chance', $code];
+            }
 
             return ['double_chance', $code];
         }
@@ -687,19 +1016,33 @@ class BookingCodeResolver
             return ['btts', $code];
         }
 
-        if (str_contains($m, 'over') || str_contains($m, 'under') || str_contains($m, 'total goals') || $m === 'total') {
+        if (str_contains($m, 'over') || str_contains($m, 'under') || str_contains($m, 'total goals') || str_contains($m, 'total points') || $m === 'total') {
             $line = $this->totalLine($specifier, $outcome);
 
             if ($line !== null) {
-                $side = str_contains($o, 'over') ? 'over_' : (str_contains($o, 'under') ? 'under_' : null);
+                $sideRaw = str_contains($o, 'over') ? 'over_' : (str_contains($o, 'under') ? 'under_' : null);
+                $side = str_contains($o, 'over') ? 'over' : (str_contains($o, 'under') ? 'under' : null);
 
-                if ($side === null) {
+                if ($sideRaw === null || $side === null) {
                     return ['over_under_'.str_replace('.', '_', $line), null];
                 }
 
-                $suffix = $this->canonicalGoalLine($side, $line);
+                $isBasketballTotal = str_contains($m, 'overtime')
+                    || str_contains($m, 'total points')
+                    || str_contains($m, 'points')
+                    || (float) $line > 10.0;
 
-                return ['over_under_'.$suffix, $side.$suffix];
+                if ($isBasketballTotal) {
+                    if (str_contains($m, 'away o/u') || str_contains($m, 'away team total') || str_contains($m, 'over/under away')) {
+                        return [null, null];
+                    }
+
+                    return ['total_points', $side];
+                }
+
+                $suffix = $this->canonicalGoalLine($sideRaw, $line);
+
+                return ['over_under_'.$suffix, $sideRaw.$suffix];
             }
         }
 
@@ -841,7 +1184,8 @@ class BookingCodeResolver
             return null;
         }
 
-        [$marketCode, $outcomeCode] = $this->canonical((string) $market, (string) $outcome);
+        [$marketCode, $outcomeCode] = $this->canonicalSelectionCodes((string) $market, (string) $outcome, (string) $home, (string) $away);
+        $line = $this->canonicalLine((string) $market, (string) $outcome);
 
         return [
             'home' => (string) $home,
@@ -850,8 +1194,10 @@ class BookingCodeResolver
             'outcome' => (string) $outcome,
             'market_code' => $marketCode,
             'outcome_code' => $outcomeCode,
+            'line' => $line,
             'league' => $this->firstValue($selection, ['league', 'league_name', 'leagueName']),
             'kickoff' => $this->firstValue($selection, ['kickoff', 'kickoff_at', 'start_time', 'startTime']),
+            'odds' => isset($selection['odds']) && is_numeric($selection['odds']) ? (float) $selection['odds'] : null,
             'probability' => null,
         ];
     }

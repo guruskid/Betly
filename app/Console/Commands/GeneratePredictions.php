@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Throwable;
 
-#[Signature('betly:generate-predictions {--limit=48 : Maximum number of fixtures} {--force : Regenerate predictions that already exist}')]
+#[Signature('betly:generate-predictions {--limit=48 : Maximum number of fixtures} {--force : Regenerate predictions that already exist} {--sport= : Only generate predictions for one sport}')]
 #[Description('Ask the Python AI engine for predictions and persist every supported market.')]
 class GeneratePredictions extends Command
 {
@@ -16,11 +16,12 @@ class GeneratePredictions extends Command
     {
         $limit = max(1, (int) $this->option('limit'));
         $force = (bool) $this->option('force');
+        $sport = trim((string) $this->option('sport'));
 
         $this->info("Generating predictions for up to {$limit} upcoming fixtures...");
 
         try {
-            $result = $predictions->generateForUpcoming($limit, $force);
+            $result = $predictions->generateForUpcoming($limit, $force, $sport !== '' ? $sport : null);
         } catch (Throwable $exception) {
             $this->error($exception->getMessage());
 

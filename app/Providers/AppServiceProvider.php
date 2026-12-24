@@ -13,6 +13,13 @@ use App\Services\Football\FootballProvider;
 use App\Services\Football\SportApiClient;
 use App\Services\Football\SportApiProvider;
 use App\Services\Football\TheSportsDbProvider;
+use App\Services\MultiSport\ApiBasketballClient;
+use App\Services\MultiSport\ApiRugbyClient;
+use App\Services\MultiSport\EspnMultiSportClient;
+use App\Services\MultiSport\SportyBetBasketballClient;
+use App\Services\MultiSport\SportyBetTableTennisClient;
+use App\Services\MultiSport\SportyBetTennisClient;
+use App\Services\MultiSport\TheSportsDbMultiSportClient;
 use App\Services\Prediction\PredictionEngineClient;
 use App\Services\ProviderCircuitBreaker;
 use Illuminate\Auth\Notifications\ResetPassword;
@@ -86,6 +93,31 @@ class AppServiceProvider extends ServiceProvider
             enabled: (bool) config('betly.enabled'),
             circuitBreaker: $this->app->make(ProviderCircuitBreaker::class),
         ));
+
+        $this->app->singleton(EspnMultiSportClient::class, fn (): EspnMultiSportClient => new EspnMultiSportClient(
+            baseUrl: (string) config('betly.multi_sport.espn.base_url'),
+        ));
+
+        $this->app->singleton(TheSportsDbMultiSportClient::class, fn (): TheSportsDbMultiSportClient => new TheSportsDbMultiSportClient(
+            apiKey: config('betly.multi_sport.thesportsdb.key'),
+            baseUrl: (string) config('betly.multi_sport.thesportsdb.base_url'),
+        ));
+
+        $this->app->singleton(ApiRugbyClient::class, fn (): ApiRugbyClient => new ApiRugbyClient(
+            apiKey: config('betly.multi_sport.api_rugby.key'),
+            baseUrl: (string) config('betly.multi_sport.api_rugby.base_url'),
+        ));
+
+        $this->app->singleton(ApiBasketballClient::class, fn (): ApiBasketballClient => new ApiBasketballClient(
+            apiKey: config('betly.multi_sport.api_basketball.key'),
+            baseUrl: (string) config('betly.multi_sport.api_basketball.base_url'),
+        ));
+
+        $this->app->singleton(SportyBetTennisClient::class, fn (): SportyBetTennisClient => new SportyBetTennisClient);
+
+        $this->app->singleton(SportyBetBasketballClient::class, fn (): SportyBetBasketballClient => new SportyBetBasketballClient);
+
+        $this->app->singleton(SportyBetTableTennisClient::class, fn (): SportyBetTableTennisClient => new SportyBetTableTennisClient);
 
         $this->app->singleton(PaystackService::class, fn (): PaystackService => new PaystackService(
             secretKey: config('plans.paystack.secret_key'),

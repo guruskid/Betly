@@ -117,9 +117,7 @@ class TeamNameResolver
         $clean = $this->clean($name);
         $slug = $this->aliases[Str::slug($clean)] ?? Str::slug($clean);
 
-        // Exact slug/name always wins so providers that disagree about a
-        // team's country still reuse the existing record.
-        $team = Team::query()->where('slug', $slug)->first();
+        $team = Team::query()->where('sport', 'football')->where('slug', $slug)->first();
 
         if ($team) {
             if ($logo && blank($team->logo_url)) {
@@ -129,7 +127,7 @@ class TeamNameResolver
             return $team;
         }
 
-        $team = Team::query()->where('name', $clean)->first();
+        $team = Team::query()->where('sport', 'football')->where('name', $clean)->first();
 
         if ($team) {
             if ($logo && blank($team->logo_url)) {
@@ -161,6 +159,7 @@ class TeamNameResolver
             'short_name' => Str::limit($clean, 30, ''),
             'slug' => $this->uniqueSlug($slug),
             'country' => $country,
+            'sport' => 'football',
             'logo_url' => $logo,
             'is_active' => true,
         ]);
@@ -178,7 +177,7 @@ class TeamNameResolver
             return null;
         }
 
-        $this->knownTeams ??= Team::query()->get(['id', 'name', 'slug', 'logo_url', 'country']);
+        $this->knownTeams ??= Team::query()->where('sport', 'football')->get(['id', 'name', 'slug', 'logo_url', 'country']);
 
         $matches = $this->knownTeams->filter(
             fn (Team $team): bool => TeamNameKey::matchesKey($key, TeamNameKey::for($team->name)),
@@ -200,6 +199,7 @@ class TeamNameResolver
         $countries = $this->compatibleCountries($country);
 
         $team = Team::query()
+            ->where('sport', 'football')
             ->where('slug', $slug)
             ->when($countries !== [], fn ($query) => $query->where(fn ($inner) => $inner
                 ->whereIn('country', $countries)
@@ -209,6 +209,7 @@ class TeamNameResolver
 
         if (! $team) {
             $team = Team::query()
+                ->where('sport', 'football')
                 ->where('name', $clean)
                 ->when($countries !== [], fn ($query) => $query->where(fn ($inner) => $inner
                     ->whereIn('country', $countries)
@@ -234,6 +235,7 @@ class TeamNameResolver
             'short_name' => Str::limit($clean, 30, ''),
             'slug' => $this->uniqueSlug($slug),
             'country' => $country,
+            'sport' => 'football',
             'logo_url' => $logo,
             'is_active' => true,
         ]);
@@ -254,7 +256,7 @@ class TeamNameResolver
             return null;
         }
 
-        $this->knownTeams ??= Team::query()->get(['id', 'name', 'slug', 'logo_url', 'country']);
+        $this->knownTeams ??= Team::query()->where('sport', 'football')->get(['id', 'name', 'slug', 'logo_url', 'country']);
 
         $matches = $this->knownTeams
             ->filter(fn (Team $team): bool => $countries === []
@@ -313,6 +315,7 @@ class TeamNameResolver
 
         return match (mb_strtolower($country)) {
             'south-korea', 'korea republic', 'republic of korea' => 'South Korea',
+            'saudi-arabia' => 'Saudi Arabia',
             'czech-republic', 'czech republic' => 'Czechia',
             'united-arab-emirates', 'uae', 'u.a.e.' => 'United Arab Emirates',
             'usa', 'united-states' => 'USA',

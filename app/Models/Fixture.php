@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\FixtureStatus;
-use App\Enums\PredictionConfidence;
 use App\Services\Football\TeamNameKey;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,6 +36,19 @@ class Fixture extends Model
      * @var array<int, Collection<int, int>>
      */
     private array $teamIdentityCache = [];
+
+    /**
+     * Process-wide identity lookup, invalidated by a cheap team-table
+     * fingerprint. Historical dataset building resolves the same clubs
+     * thousands of times; rebuilding the full name pool for every fixture made
+     * training take minutes instead of seconds.
+     *
+     * @var array<string, array<int, array<int, int>>>
+     */
+    private static array $teamIdentityStatic = [];
+
+    /** @var array<string, string> */
+    private static array $teamIdentityFingerprints = [];
 
     /**
      * @return array<string, string>
@@ -326,10 +338,27 @@ class Fixture extends Model
             return $this->teamIdentityCache[$team->id];
         }
 
+        $sport = (string) ($this->sport ?: 'football');
+        $fingerprint = Team::query()
+            ->where('sport', $sport)
+            ->selectRaw('COUNT(*) as team_count, MAX(updated_at) as latest_update')
+            ->first();
+        $token = (int) ($fingerprint->team_count ?? 0).'|'.(string) ($fingerprint->latest_update ?? '');
+
+        if ((self::$teamIdentityFingerprints[$sport] ?? null) !== $token) {
+            self::$teamIdentityFingerprints[$sport] = $token;
+            self::$teamIdentityStatic[$sport] = [];
+        }
+
+        if (isset(self::$teamIdentityStatic[$sport][$team->id])) {
+            return $this->teamIdentityCache[$team->id] = collect(self::$teamIdentityStatic[$sport][$team->id]);
+        }
+
         $country = trim((string) $team->country);
         $key = TeamNameKey::for($team->name);
 
         $candidates = Team::query()
+            ->where('sport', $sport)
             ->when($country !== '', fn (Builder $query) => $query->where(
                 fn (Builder $inner) => $inner->where('country', $country)
                     ->orWhereNull('country')
@@ -354,10 +383,15 @@ class Fixture extends Model
             );
         }
 
-        return $this->teamIdentityCache[$team->id] = $candidates
+        $ids = $candidates
             ->pluck('id')
             ->unique()
-            ->values();
+            ->values()
+            ->all();
+
+        self::$teamIdentityStatic[$sport][$team->id] = $ids;
+
+        return $this->teamIdentityCache[$team->id] = collect($ids);
     }
 
     /**
@@ -427,7 +461,19 @@ class Fixture extends Model
 
     private const INSIGHTFUL_MARKETS = [
         'match_result', 'double_chance', 'btts',
-        'over_under_2_5', 'over_under_3_5', 'ht_result', 'htft',
+        'over_under_1_5', 'over_under_2_5', 'over_under_3_5',
+        'ht_result', 'htft',
+    ];
+
+    /**
+     * Near-certain novelty lines that should not headline a fixture card.
+     *
+     * @var array<int, string>
+     */
+    private const NOVELTY_MARKETS = [
+        'over_under_0_5',
+        'correct_score',
+        'htft',
     ];
 
     /**
@@ -447,14 +493,16 @@ class Fixture extends Model
             : $this->recommendedPredictions()->with('market')->get();
 
         $active = $predictions->filter(fn (Prediction $prediction): bool => $prediction->market?->is_active ?? true);
-        $insightful = $active->filter(fn (Prediction $prediction): bool => in_array($prediction->market?->code, self::INSIGHTFUL_MARKETS, true));
-        $minimum = (float) SystemSetting::get('ai.minimum_probability', 40);
-        $aboveMinimum = $insightful->filter(fn (Prediction $prediction): bool => (float) $prediction->probability >= $minimum);
+        $eligible = $active->reject(
+            fn (Prediction $prediction): bool => in_array($prediction->market?->code, self::NOVELTY_MARKETS, true)
+        );
+        $pool = $eligible->isNotEmpty() ? $eligible : $active;
 
-        $pool = $aboveMinimum->isNotEmpty() ? $aboveMinimum : ($insightful->isNotEmpty() ? $insightful : $active);
-
+        // The headline pick is simply the highest-probability model call.
+        // Match-result/double-chance bonuses and extremity penalties used to
+        // promote a 52% Away Win ahead of an 87% Over 1.5 Goals selection.
         return $pool
-            ->sortByDesc(fn (Prediction $prediction): float => $this->predictionWeight($prediction))
+            ->sortByDesc(fn (Prediction $prediction): float => (float) $prediction->probability)
             ->first();
     }
 
@@ -467,28 +515,6 @@ class Fixture extends Model
 
     private function predictionWeight(Prediction $prediction): float
     {
-        $probability = (float) $prediction->probability;
-
-        // Trim over-confident novelty lines (e.g. 98% over 0.5) so the card
-        // surfaces a market that is actually useful to analyse.
-        $extremityPenalty = $probability > 85 ? (($probability - 85) / 15) * 20 : 0;
-        $lowPenalty = $probability < 30 ? ((30 - $probability) / 30) * 5 : 0;
-        $marketBonus = match ($prediction->market?->code) {
-            'match_result' => 1.0,
-            'btts' => 0.4,
-            'double_chance' => 0.2,
-            default => 0.0,
-        };
-
-        return $this->confidenceWeight($prediction->confidence) + ($probability / 100) + $marketBonus - $extremityPenalty - $lowPenalty;
-    }
-
-    private function confidenceWeight(?PredictionConfidence $confidence): float
-    {
-        return match ($confidence) {
-            PredictionConfidence::High => 100.0,
-            PredictionConfidence::Medium => 10.0,
-            default => 0.1,
-        };
+        return (float) $prediction->probability;
     }
 }

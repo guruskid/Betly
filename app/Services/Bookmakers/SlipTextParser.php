@@ -52,7 +52,8 @@ class SlipTextParser
                 continue;
             }
 
-            [$marketCode, $outcomeCode] = $this->resolver->canonicalCodes($market, $outcome);
+            [$marketCode, $outcomeCode] = $this->resolver->canonicalSelectionCodes($market, $outcome, trim($teams[0]), trim($teams[1]));
+            $line = $this->resolver->canonicalLine($market, $outcome);
 
             $selections[] = [
                 'home' => trim($teams[0]),
@@ -61,6 +62,7 @@ class SlipTextParser
                 'outcome' => $outcome,
                 'market_code' => $marketCode,
                 'outcome_code' => $outcomeCode,
+                'line' => $line,
                 'probability' => null,
             ];
         }

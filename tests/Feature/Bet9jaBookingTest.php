@@ -60,6 +60,37 @@ class Bet9jaBookingTest extends TestCase
         $this->assertSame('TEST9JA', $result->code);
     }
 
+    public function test_bet9ja_creates_a_half_time_goal_line_code(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            'Dinamo Tirana',
+            'KF Tirana',
+            'ht_over_under_2_5',
+            'under_2_5',
+            'Under 2.5 First-Half Goals',
+        );
+
+        $this->fakeBet9ja(['odds' => [
+            'S_1X2_1' => '1.7',
+            'S_OU1T@2.5_U' => '1.12',
+        ]]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('TEST9JA', $result->code);
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_contains($request->url(), '/placebet/BookABetV2')) {
+                return false;
+            }
+
+            $betslip = json_decode((string) ($request->data()['BETSLIP'] ?? ''), true);
+
+            return array_key_exists('875883144$S_OU1T@2.5_U', $betslip['BETS'][0]['ODDS'] ?? []);
+        });
+    }
+
     public function test_bet9ja_loads_event_detail_when_the_list_omits_btts(): void
     {
         [$slip] = $this->slipWithSelection('Elche', 'Sevilla', 'btts', 'yes', 'Both Teams To Score — Yes');

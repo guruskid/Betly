@@ -11,6 +11,7 @@ use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Services\PredictionNotificationDispatcher;
+use App\Support\SportCatalog;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -33,7 +34,7 @@ class PredictionService
      *
      * @return array{fixtures: int, predictions: int, errors: array<int, string>}
      */
-    public function generateForUpcoming(int $limit = 24, bool $force = false): array
+    public function generateForUpcoming(int $limit = 24, bool $force = false, ?string $sport = null): array
     {
         $fixtures = Fixture::query()
             // Scope this to fixtures that are genuinely open for predictions.
@@ -44,7 +45,9 @@ class PredictionService
             // keep selecting the same unscoreable fixtures and return zero.
             ->where('status', FixtureStatus::Scheduled->value)
             ->where('kickoff_at', '>', now())
+            ->whereIn('sport', SportCatalog::keys())
             ->real()
+            ->when($sport !== null && trim($sport) !== '', fn ($query) => $query->where('sport', strtolower(trim((string) $sport))))
             ->with(['league', 'homeTeam', 'awayTeam'])
             ->when(! $force, function ($query): void {
                 $refreshBefore = now()->subMinutes((int) config('betly.prediction_refresh_minutes', 25));
@@ -71,7 +74,7 @@ class PredictionService
      * @param  Collection<int, Fixture>|array<int, Fixture>  $fixtures
      * @return array{fixtures: int, predictions: int, errors: array<int, string>}
      */
-    public function generateForFixtures(Collection|array $fixtures): array
+    public function generateForFixtures(Collection|array $fixtures, bool $allowClosed = false): array
     {
         $fixtures = collect($fixtures);
         $stored = 0;
@@ -95,7 +98,7 @@ class PredictionService
             $payloads = [];
 
             foreach ($chunk as $fixture) {
-                if (! $fixture->isPredictionOpen()) {
+                if (! $allowClosed && ! $fixture->isPredictionOpen()) {
                     continue;
                 }
 
@@ -150,7 +153,7 @@ class PredictionService
                     $storedBefore = $stored;
                     $stored += $this->storePrediction($fixture, $predictionPayload);
 
-                    if ($stored > $storedBefore) {
+                    if ($stored > $storedBefore && ($fixture->sport ?: $fixture->league?->sport ?: 'football') === 'football') {
                         $analysisQueue[$fixture->id] = true;
                     }
                 } catch (Throwable $exception) {
@@ -208,6 +211,76 @@ class PredictionService
                     }
                 }
             }
+        }
+
+        return [
+            'fixtures' => $fixtures->count(),
+            'predictions' => $stored,
+            'errors' => $errors,
+        ];
+    }
+
+    /**
+     * Backfill newly supported markets for recently finished fixtures without
+     * rewriting any prediction market that already exists for the fixture.
+     *
+     * @param  Collection<int, Fixture>|array<int, Fixture>  $fixtures
+     * @return array{fixtures: int, predictions: int, errors: array<int, string>}
+     */
+    public function generateMissingMarketsForHistoricalFixtures(Collection|array $fixtures): array
+    {
+        $fixtures = collect($fixtures);
+        $stored = 0;
+        $errors = [];
+
+        foreach ($fixtures->chunk(config('betly.batch_size', 12)) as $chunk) {
+            $payloads = [];
+
+            foreach ($chunk as $fixture) {
+                try {
+                    // Standings/features strictly before kick-off; historical
+                    // results must not leak current league tables backwards.
+                    $payloads[$fixture->id] = $this->features->build($fixture, null, null, false);
+                } catch (Throwable $exception) {
+                    $errors[$fixture->id] = $exception->getMessage();
+                }
+            }
+
+            if ($payloads === []) {
+                continue;
+            }
+
+            try {
+                $response = $this->client->predict(array_values($payloads));
+            } catch (PredictionEngineException $exception) {
+                foreach (array_keys($payloads) as $fixtureId) {
+                    $errors[$fixtureId] = $exception->getMessage();
+                }
+
+                continue;
+            }
+
+            foreach ($response['predictions'] ?? [] as $predictionPayload) {
+                $fixture = $chunk->firstWhere('id', (int) ($predictionPayload['fixture_id'] ?? 0));
+
+                if (! $fixture) {
+                    continue;
+                }
+
+                try {
+                    $stored += $this->storePrediction($fixture, $predictionPayload, skipExistingMarkets: true);
+                } catch (Throwable $exception) {
+                    $errors[$fixture->id] = $exception->getMessage();
+                    Log::error('Unable to backfill historical markets', [
+                        'fixture_id' => $fixture->id,
+                        'error' => $exception->getMessage(),
+                    ]);
+                }
+            }
+        }
+
+        if ($stored > 0) {
+            $this->analytics->clearCache();
         }
 
         return [
@@ -337,9 +410,15 @@ class PredictionService
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function storePrediction(Fixture $fixture, array $payload): int
+    private function storePrediction(Fixture $fixture, array $payload, bool $skipExistingMarkets = false): int
     {
-        return DB::transaction(function () use ($fixture, $payload): int {
+        return DB::transaction(function () use ($fixture, $payload, $skipExistingMarkets): int {
+            $existingMarketIds = $skipExistingMarkets
+                ? Prediction::query()
+                    ->where('fixture_id', $fixture->id)
+                    ->pluck('prediction_market_id')
+                    ->unique()
+                : collect();
             $stored = 0;
             $fixturePayload = $fixture->external_payload ?? [];
             $requireOdds = (bool) config('betly.require_odds_for_picks', false);
@@ -356,6 +435,10 @@ class PredictionService
                 $market = PredictionMarket::where('code', $marketPayload['code'] ?? '')->first();
 
                 if (! $market || ! $market->is_active) {
+                    continue;
+                }
+
+                if ($skipExistingMarkets && $existingMarketIds->contains($market->id)) {
                     continue;
                 }
 
@@ -427,6 +510,9 @@ class PredictionService
                             'model_version' => $modelVersion,
                             'outcome_label' => (string) $outcome['label'],
                             'probability' => $probability,
+                            'line' => isset($outcome['line']) && is_numeric($outcome['line']) ? round((float) $outcome['line'], 2) : null,
+                            'predicted_value' => isset($outcome['predicted_value']) && is_numeric($outcome['predicted_value']) ? round((float) $outcome['predicted_value'], 4) : null,
+                            'residual_std' => isset($outcome['residual_std']) && is_numeric($outcome['residual_std']) ? round((float) $outcome['residual_std'], 4) : null,
                             'confidence' => $confidence,
                             ...(Prediction::hasDataQualityColumn() ? ['data_quality' => $dataQuality] : []),
                             'explanation' => (string) ($outcome['explanation'] ?? 'Statistical model output.'),
@@ -442,7 +528,7 @@ class PredictionService
                     if ($prediction->is_recommended) {
                         $this->archivePendingHistory($prediction, $fixture);
 
-                        if ($prediction->wasRecentlyCreated) {
+                        if ($prediction->wasRecentlyCreated && ! $skipExistingMarkets) {
                             DB::afterCommit(fn () => $this->notifications->published($prediction));
                         }
                     }
@@ -531,6 +617,9 @@ class PredictionService
                 'prediction' => $prediction->outcome_label,
                 'outcome_code' => $prediction->outcome_code,
                 'probability' => (float) $prediction->probability,
+                'line' => $prediction->line !== null ? (float) $prediction->line : null,
+                'predicted_value' => $prediction->predicted_value !== null ? (float) $prediction->predicted_value : null,
+                'residual_std' => $prediction->residual_std !== null ? (float) $prediction->residual_std : null,
                 'confidence' => $prediction->confidence->value,
                 'model_version' => $prediction->model_version,
                 'odds' => $prediction->odds !== null ? (float) $prediction->odds : null,

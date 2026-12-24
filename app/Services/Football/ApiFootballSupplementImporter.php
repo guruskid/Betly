@@ -307,6 +307,7 @@ class ApiFootballSupplementImporter
         if ($data['owned']) {
             $updates = [
                 'status' => $status,
+                'kickoff_at' => $data['kickoff_at'],
                 'minute' => $this->integer($row['minute'] ?? null),
                 'venue' => ($row['venue'] ?? null) ?: $fixture->venue,
                 'round' => $row['league']['round'] ?? $fixture->round,

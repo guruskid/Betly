@@ -40,14 +40,12 @@ class PredictionHistory extends Model
 
     public static function markPrimaryForFixture(Fixture $fixture, bool $isBacktest = false): void
     {
-        $freeMarkets = config('plans.free_markets', []);
-        $fixture->loadMissing(['predictions.market']);
+        $fixture->loadMissing(['predictions.market', 'recommendedPredictions.market']);
         $best = $fixture->bestPrediction();
 
-        if ($best === null || ! in_array($best->market?->code, $freeMarkets, true)) {
+        if ($best === null) {
             $best = $fixture->predictions
-                ->filter(fn ($prediction): bool => $prediction->is_recommended
-                    && in_array($prediction->market?->code, $freeMarkets, true))
+                ->filter(fn ($prediction): bool => $prediction->is_recommended && $prediction->hasReliableData())
                 ->sortByDesc('probability')
                 ->first();
         }

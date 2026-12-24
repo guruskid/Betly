@@ -367,6 +367,19 @@ class BetAnalyzerTest extends TestCase
             ->assertSee('Home Win');
     }
 
+    public function test_analyzer_explains_that_betbuilder_legs_need_component_selections(): void
+    {
+        $fixture = $this->fixtureWithPrediction();
+
+        $this->post('/analyzer', [
+            'slip_text' => $fixture->homeTeam->name.' vs '.$fixture->awayTeam->name.' | BetBuilder | BetBuilder',
+        ])
+            ->assertOk()
+            ->assertSee('components needed')
+            ->assertSee('individual selections inside the builder')
+            ->assertSee('1 games');
+    }
+
     public function test_analyzer_prefers_the_exact_club_when_a_short_name_is_a_prefix(): void
     {
         $dundee = Team::factory()->create(['name' => 'Dundee']);
@@ -448,6 +461,39 @@ class BetAnalyzerTest extends TestCase
         ]);
 
         return $fixture->load(['homeTeam', 'awayTeam']);
+    }
+
+    public function test_analyzer_resolves_a_bookmaker_club_alias_to_the_official_name(): void
+    {
+        $zamalek = Team::factory()->create(['name' => 'Zamalek']);
+        $geish = Team::factory()->create(['name' => 'El Geish']);
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => $zamalek->id,
+            'away_team_id' => $geish->id,
+            'kickoff_at' => now()->addDay(),
+        ]);
+
+        $market = PredictionMarket::factory()->create([
+            'name' => 'Match Result',
+            'code' => 'match_result',
+            'is_active' => true,
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 57.5,
+        ]);
+
+        // Bookmakers use "Zamalek SC" and "Talaea El Gaish"; Betly stores
+        // "Zamalek" and "El Geish". The alias map must resolve the leg.
+        $this->post('/analyzer', [
+            'slip_text' => 'Zamalek SC vs Talaea El Gaish | 1X2 | Home',
+        ])
+            ->assertOk()
+            ->assertSee('57.5%')
+            ->assertDontSee('Not covered');
     }
 
     public function test_analyzer_maps_whole_number_goal_lines_onto_the_modelled_line(): void

@@ -36,6 +36,37 @@ class SyncMarketOdds extends Command
         $missing = 0;
 
         foreach ($fixtures as $fixture) {
+            if (strtolower((string) $fixture->sport) === 'boxing') {
+                // Boxing winner odds are refreshed by betly:import-boxing-fixtures.
+                continue;
+            }
+
+            if (strtolower((string) $fixture->sport) === 'basketball') {
+                // Basketball lines are sport-specific: SportyBet exposes them
+                // on its event detail endpoint and Bet9ja uses B_* keys.
+                $sportyBetBasketball = $this->safe(fn () => $sportyBet->basketballOddsFor($fixture));
+                $bet9jaBasketball = $this->safe(fn () => $bet9ja->basketballOddsFor($fixture));
+                $basketball = array_filter([
+                    'sportybet' => $sportyBetBasketball,
+                    'bet9ja' => $bet9jaBasketball,
+                ]);
+
+                if ($basketball === []) {
+                    $missing++;
+
+                    continue;
+                }
+
+                $payload = $fixture->external_payload ?? [];
+                $payload['basketball_odds'] = $basketball;
+                $payload['odds_source'] = array_key_first($basketball);
+                $payload['odds_updated_at'] = now()->toIso8601String();
+                $fixture->forceFill(['external_payload' => $payload])->save();
+                $updated++;
+
+                continue;
+            }
+
             // Verify all three bookmakers: a line only one of them hides is
             // still playable elsewhere, but knowing who offers what is what
             // keeps Keystone honest.

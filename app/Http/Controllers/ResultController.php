@@ -100,7 +100,39 @@ class ResultController extends Controller
             ->when($source === 'live', fn ($query) => $query->where('is_backtest', false))
             ->when($status, fn ($query) => $query->where('status', $status))
             ->when(! $status, fn ($query) => $query->whereIn('status', ['won', 'lost', 'void']))
-            ->where('is_primary', true)
+            ->when($marketCodes === null, fn ($query) => $query->where('is_primary', true))
+            ->when($marketCodes !== null, function ($query) use ($marketCodes, $marketNames, $status, $filters): void {
+                // Free visitors still see one row per fixture: the highest
+                // probability free-market pick, even when the overall model
+                // top pick is a premium market. The comparison respects sport,
+                // source, status and market filters.
+                $query->whereNotExists(function ($sub) use ($marketCodes, $marketNames, $status, $filters): void {
+                    $sub->selectRaw('1')
+                        ->from('prediction_history as better')
+                        ->whereColumn('better.fixture_id', 'prediction_history.fixture_id')
+                        ->whereColumn('better.sport', 'prediction_history.sport')
+                        ->whereColumn('better.is_backtest', 'prediction_history.is_backtest')
+                        ->when($status, fn ($inner) => $inner->where('better.status', $status), fn ($inner) => $inner->whereIn('better.status', ['won', 'lost', 'void']))
+                        ->when($filters['market'] ?? null, function ($inner, string $market): void {
+                            if (in_array($market, self::MARKET_CATEGORIES, true)) {
+                                $inner->where('better.market_category', $market);
+                            } else {
+                                $inner->where('better.market_name', $market);
+                            }
+                        })
+                        ->where(function ($market) use ($marketCodes, $marketNames): void {
+                            $market->whereIn('better.snapshot->market_code', $marketCodes)
+                                ->orWhereIn('better.market_name', $marketNames);
+                        })
+                        ->where(function ($higher): void {
+                            $higher->whereColumn('better.probability', '>', 'prediction_history.probability')
+                                ->orWhere(function ($tie): void {
+                                    $tie->whereColumn('better.probability', 'prediction_history.probability')
+                                        ->whereColumn('better.id', '>', 'prediction_history.id');
+                                });
+                        });
+                });
+            })
             ->orderByDesc('kickoff_at')
             // The archive is ~125k rows; counting it on every page view cost
             // more than it was worth, and the UI only needs prev/next.

@@ -29,3 +29,7 @@ Thumbs.db
 **/__pycache__/
 *.py[cod]
 ai-engine/artifacts/model.tmp
+ai-engine/artifacts/registry.json
+ai-engine/artifacts/registry.lock
+ai-engine/artifacts/monitoring/
+ai-engine/artifacts/models/

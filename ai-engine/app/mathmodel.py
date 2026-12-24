@@ -416,7 +416,7 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
     markets.append(_market("draw_no_bet", "Draw No Bet", "result", dnb))
 
     # Total goals
-    for line, code in ((0.5, "over_under_0_5"), (1.5, "over_under_1_5"), (2.5, "over_under_2_5"), (3.5, "over_under_3_5")):
+    for line, code in ((0.5, "over_under_0_5"), (1.5, "over_under_1_5"), (2.5, "over_under_2_5"), (3.5, "over_under_3_5"), (4.5, "over_under_4_5")):
         over = _goal_probabilities(matrix, line, True) * 100
         under = 100 - over
         outcomes = [
@@ -426,6 +426,69 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
         for outcome in outcomes:
             outcome.explanation = _explain(features, code, outcome.label, outcome.probability, model, line)
         markets.append(_market(code, f"Total Goals {line}", "goals", outcomes))
+
+    # Result-or-total combos: the leg wins if the selected result lands or the
+    # match clears 2.5 goals, whichever happens first.
+    for combo_code, combo_name, side in (
+        ("home_or_over_2_5", "Home or Over 2.5", "home"),
+        ("draw_or_over_2_5", "Draw or Over 2.5", "draw"),
+        ("away_or_over_2_5", "Away or Over 2.5", "away"),
+    ):
+        yes_probability = 0.0
+        for home_goals in range(matrix.shape[0]):
+            for away_goals in range(matrix.shape[1]):
+                result = "home" if home_goals > away_goals else ("draw" if home_goals == away_goals else "away")
+                if result == side or home_goals + away_goals >= 3:
+                    yes_probability += float(matrix[home_goals, away_goals])
+        yes_pct = round(min(99.9, max(0.1, yes_probability * 100.0)), 2)
+        combo_outcomes = [
+            _outcome("yes", "Yes", yes_pct, quality, 2),
+            _outcome("no", "No", round(100.0 - yes_pct, 2), quality, 2),
+        ]
+        side_phrase = "ends in a draw" if side == "draw" else f"is won by the {side} team"
+        for outcome in combo_outcomes:
+            outcome.explanation = (
+                f"{combo_name} covers when the match {side_phrase} or at least 3 goals are scored; "
+                f"model probability {yes_pct:.1f}%."
+            )
+        markets.append(_market(combo_code, combo_name, "goals", combo_outcomes))
+
+    # Double chance combined with the 4.5 total-goals line.
+    for combo_code, combo_name, want_under in (
+        ("double_chance_under_4_5", "Double Chance & Under 4.5", True),
+        ("double_chance_over_4_5", "Double Chance & Over 4.5", False),
+    ):
+        probabilities = {"home_or_draw": 0.0, "home_or_away": 0.0, "draw_or_away": 0.0}
+        for home_goals in range(matrix.shape[0]):
+            for away_goals in range(matrix.shape[1]):
+                total_goals = home_goals + away_goals
+                total_matches = total_goals <= 4 if want_under else total_goals >= 5
+                if not total_matches:
+                    continue
+                weight = float(matrix[home_goals, away_goals])
+                result = "home" if home_goals > away_goals else ("draw" if home_goals == away_goals else "away")
+                if result in ("home", "draw"):
+                    probabilities["home_or_draw"] += weight
+                if result in ("home", "away"):
+                    probabilities["home_or_away"] += weight
+                if result in ("draw", "away"):
+                    probabilities["draw_or_away"] += weight
+        suffix = "& Under 4.5" if want_under else "& Over 4.5"
+        labels = {
+            "home_or_draw": f"Home or Draw {suffix}",
+            "home_or_away": f"Home or Away {suffix}",
+            "draw_or_away": f"Draw or Away {suffix}",
+        }
+        combo_outcomes = [
+            _outcome(code, labels[code], round(min(99.9, max(0.1, probabilities[code] * 100.0)), 2), quality, 3)
+            for code in ("home_or_draw", "home_or_away", "draw_or_away")
+        ]
+        for outcome in combo_outcomes:
+            outcome.explanation = (
+                f"{outcome.label} probability {outcome.probability:.1f}% from the Dixon-Coles score matrix "
+                "and the 4.5 total-goals cutoff."
+            )
+        markets.append(_market(combo_code, combo_name, "result", combo_outcomes))
 
     # Both teams to score
     btts_yes = sum(
@@ -457,14 +520,33 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
         outcome.explanation = _explain(features, "ht_result", outcome.label, outcome.probability, model)
     markets.append(_market("ht_result", "Half-time Result", "halftime", ht_outcomes))
 
-    ht_over = _goal_probabilities(ht_matrix, 1.5, True) * 100
-    ht_ou = [
-        _outcome("over_1_5", "Over 1.5 First-Half Goals", ht_over, quality, 2),
-        _outcome("under_1_5", "Under 1.5 First-Half Goals", 100 - ht_over, quality, 2),
+    ht_dc_outcomes = [
+        _outcome("home_or_draw", "Home or Draw", round(ht_home + ht_draw, 2), quality, 3),
+        _outcome("home_or_away", "Home or Away", round(ht_home + ht_away, 2), quality, 3),
+        _outcome("draw_or_away", "Draw or Away", round(ht_draw + ht_away, 2), quality, 3),
     ]
-    for outcome in ht_ou:
-        outcome.explanation = _explain(features, "ht_over_under_1_5", outcome.label, outcome.probability, model, 1.5)
-    markets.append(_market("ht_over_under_1_5", "Half-time Goals 1.5", "halftime", ht_ou))
+    for outcome in ht_dc_outcomes:
+        outcome.explanation = (
+            f"First-half goal expectancy gives home {ht_home:.1f}%, draw {ht_draw:.1f}% and away {ht_away:.1f}%; "
+            f"{outcome.label} covers {outcome.probability:.1f}%."
+        )
+    markets.append(_market("ht_double_chance", "1st Half - Double Chance", "halftime", ht_dc_outcomes))
+
+    # Half-time totals across the common goal lines.
+    for ht_line, ht_code in (
+        (0.5, "ht_over_under_0_5"),
+        (1.5, "ht_over_under_1_5"),
+        (2.5, "ht_over_under_2_5"),
+        (3.5, "ht_over_under_3_5"),
+    ):
+        ht_over = _goal_probabilities(ht_matrix, ht_line, True) * 100
+        ht_outcomes = [
+            _outcome(f"over_{str(ht_line).replace('.', '_')}", f"Over {ht_line} First-Half Goals", ht_over, quality, 2),
+            _outcome(f"under_{str(ht_line).replace('.', '_')}", f"Under {ht_line} First-Half Goals", 100 - ht_over, quality, 2),
+        ]
+        for outcome in ht_outcomes:
+            outcome.explanation = _explain(features, ht_code, outcome.label, outcome.probability, model, ht_line)
+        markets.append(_market(ht_code, f"Half-time Goals {ht_line}", "halftime", ht_outcomes))
 
     # Half-time / full-time
     second_half = score_matrix(model.expected_home * 0.56, model.expected_away * 0.56, maximum=6, rho=-0.04)
@@ -499,6 +581,258 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
     for outcome in htft_outcomes:
         outcome.explanation = _explain(features, "htft", outcome.label, outcome.probability, model)
     markets.append(_market("htft", "Half-time / Full-time", "halftime", htft_outcomes))
+
+    # Second-half 1X2 — separate from the half-time and full-time result.
+    sh_home = float(np.tril(second_half, -1).sum()) * 100
+    sh_draw = float(np.trace(second_half)) * 100
+    sh_away = float(np.triu(second_half, 1).sum()) * 100
+    sh_values = _fix_rounding(percentage_list([sh_home, sh_draw, sh_away]))
+    sh_outcomes = [
+        _outcome("home", "Home Win 2nd Half", sh_values[0], quality, 3),
+        _outcome("draw", "Draw 2nd Half", sh_values[1], quality, 3),
+        _outcome("away", "Away Win 2nd Half", sh_values[2], quality, 3),
+    ]
+    for outcome in sh_outcomes:
+        outcome.explanation = (
+            f"Second-half goal expectancy is {model.expected_home * 0.56:.2f} for the home side and "
+            f"{model.expected_away * 0.56:.2f} for the away side; {outcome.label} is {outcome.probability:.1f}%."
+        )
+    markets.append(_market("second_half_result", "2nd Half Result", "halftime", sh_outcomes))
+
+    sh_dc_outcomes = [
+        _outcome("home_or_draw", "Home or Draw", round(sh_home + sh_draw, 2), quality, 3),
+        _outcome("home_or_away", "Home or Away", round(sh_home + sh_away, 2), quality, 3),
+        _outcome("draw_or_away", "Draw or Away", round(sh_draw + sh_away, 2), quality, 3),
+    ]
+    for outcome in sh_dc_outcomes:
+        outcome.explanation = (
+            f"Second-half goal expectancy gives home {sh_home:.1f}%, draw {sh_draw:.1f}% and away {sh_away:.1f}%; "
+            f"{outcome.label} covers {outcome.probability:.1f}%."
+        )
+    markets.append(_market("second_half_double_chance", "2nd Half - Double Chance", "halftime", sh_dc_outcomes))
+
+    # Multigoal range markets (full time, second half, and each team's goals).
+    for market_code, market_name, source_matrix, team_scope in (
+        ("multigoals", "Multigoals", matrix, None),
+        ("second_half_multigoals", "2nd Half - Multigoals", second_half, None),
+        ("home_multigoals", "Home Multigoals", matrix, "home"),
+        ("away_multigoals", "Away Multigoals", matrix, "away"),
+    ):
+        range_outcomes = []
+        for low, high in ((1, 3), (2, 4), (2, 5)):
+            probability = round(
+                min(99.9, max(0.1, _goal_range_probability(source_matrix, low, high, team_scope) * 100.0)),
+                2,
+            )
+            range_outcomes.append(_outcome(f"{low}_{high}", f"{low}-{high}", probability, quality, 2))
+        for outcome in range_outcomes:
+            outcome.explanation = (
+                f"{market_name} {outcome.label} probability {outcome.probability:.1f}% from the "
+                f"{'second-half' if source_matrix is second_half else 'full-time'} scoring distribution"
+                f"{' for the ' + team_scope + ' side' if team_scope else ''}."
+            )
+        markets.append(_market(market_code, market_name, "goals", range_outcomes))
+
+    # Lead-by-one-at-any-time markets: a side ever moves ahead during the match.
+    for lead_code, lead_name, target_rate, other_rate in (
+        (
+            "home_lead_by_one",
+            "Home Team To Lead By 1 Goal At Any Time",
+            float(model.expected_home),
+            float(model.expected_away),
+        ),
+        (
+            "away_lead_by_one",
+            "Away Team To Lead By 1 Goal At Any Time",
+            float(model.expected_away),
+            float(model.expected_home),
+        ),
+    ):
+        lead_yes = _team_ever_leads_probability(target_rate, other_rate) * 100.0
+        lead_yes = round(min(99.9, max(0.1, lead_yes)), 2)
+        lead_outcomes = [
+            _outcome("yes", "Yes", lead_yes, quality, 2),
+            _outcome("no", "No", round(100.0 - lead_yes, 2), quality, 2),
+        ]
+        for outcome in lead_outcomes:
+            outcome.explanation = (
+                f"Modelled probability the selected side leads at some point is {lead_yes:.1f}% "
+                f"from Poisson scoring rates {target_rate:.2f} vs {other_rate:.2f} and random goal ordering."
+            )
+        markets.append(_market(lead_code, lead_name, "goals", lead_outcomes))
+
+    # Highest-scoring half — compare independent first/second-half goal totals.
+    first_half_total = 0.0
+    second_half_total = 0.0
+    tied_half_total = 0.0
+    for first_home in range(ht_matrix.shape[0]):
+        for first_away in range(ht_matrix.shape[1]):
+            first_prob = float(ht_matrix[first_home, first_away])
+            if first_prob <= 1e-12:
+                continue
+            first_goals = first_home + first_away
+            for second_home in range(second_half.shape[0]):
+                for second_away in range(second_half.shape[1]):
+                    second_prob = first_prob * float(second_half[second_home, second_away])
+                    second_goals = second_home + second_away
+                    if second_goals > first_goals:
+                        second_half_total += second_prob
+                    elif first_goals > second_goals:
+                        first_half_total += second_prob
+                    else:
+                        tied_half_total += second_prob
+    half_values = _fix_rounding(percentage_list([first_half_total * 100, second_half_total * 100, tied_half_total * 100]))
+    half_outcomes = [
+        _outcome("first_half", "1st Half", half_values[0], quality, 3),
+        _outcome("second_half", "2nd Half", half_values[1], quality, 3),
+        _outcome("tie", "Tie", half_values[2], quality, 3),
+    ]
+    for outcome in half_outcomes:
+        outcome.explanation = (
+            f"First-half expected goals {model.expected_home * 0.44 + model.expected_away * 0.44:.2f} vs "
+            f"second-half {model.expected_home * 0.56 + model.expected_away * 0.56:.2f}; "
+            f"{outcome.label} is the highest-scoring half with {outcome.probability:.1f}% probability."
+        )
+    markets.append(_market("highest_scoring_half", "Highest Scoring Half", "halftime", half_outcomes))
+
+    # Asian handicap cover probability around the projected goal margin.
+    margin_mean = float(model.expected_home - model.expected_away)
+    margin_variance = 0.0
+    for home_goals in range(matrix.shape[0]):
+        for away_goals in range(matrix.shape[1]):
+            margin = home_goals - away_goals
+            margin_variance += float(matrix[home_goals, away_goals]) * ((margin - margin_mean) ** 2)
+    margin_std = max(0.35, math.sqrt(max(0.0, margin_variance)))
+    handicap_line = 0.0
+    home_covers = 0.5 * (1.0 + math.erf((margin_mean - handicap_line) / (margin_std * math.sqrt(2.0))))
+    home_covers_pct = round(home_covers * 100.0, 2)
+    away_covers_pct = round(100.0 - home_covers_pct, 2)
+    handicap_outcomes = [
+        OutcomePrediction(
+            code="home",
+            label="Home (0.0)",
+            probability=home_covers_pct,
+            confidence=confidence_for(home_covers_pct, 2, quality),
+            explanation=(
+                f"Projected goal margin {margin_mean:+.2f} with a scoring-margin spread of {margin_std:.2f}; "
+                f"Home 0.0 covers {home_covers_pct:.1f}% of the distribution."
+            ),
+            line=handicap_line,
+            predicted_value=round(margin_mean, 4),
+            residual_std=round(margin_std, 4),
+        ),
+        OutcomePrediction(
+            code="away",
+            label="Away (0.0)",
+            probability=away_covers_pct,
+            confidence=confidence_for(away_covers_pct, 2, quality),
+            explanation=(
+                f"Projected goal margin {margin_mean:+.2f} with a scoring-margin spread of {margin_std:.2f}; "
+                f"Away 0.0 covers {away_covers_pct:.1f}% of the distribution."
+            ),
+            line=handicap_line,
+            predicted_value=round(margin_mean, 4),
+            residual_std=round(margin_std, 4),
+        ),
+    ]
+    markets.append(_market("point_spread", "Asian Handicap", "handicap", handicap_outcomes))
+
+    # Team goal-streak markets: does a side score three unanswered goals?
+    for streak_code, streak_name, streak_rate in (
+        ("home_team_streak_3", "Home Team To Score 3 or More Goals in a Row", float(model.expected_home)),
+        ("away_team_streak_3", "Away Team To Score 3 or More Goals in a Row", float(model.expected_away)),
+    ):
+        other_rate = float(model.expected_away if streak_code.startswith("home") else model.expected_home)
+        streak_yes = _streak_yes_probability(streak_rate, other_rate, streak=3) * 100.0
+        streak_yes = round(min(99.9, max(0.1, streak_yes)), 2)
+        streak_outcomes = [
+            _outcome("yes", "Yes", streak_yes, quality, 2),
+            _outcome("no", "No", round(100.0 - streak_yes, 2), quality, 2),
+        ]
+        for outcome in streak_outcomes:
+            outcome.explanation = (
+                f"Modelled probability of three consecutive team goals is {streak_yes:.1f}% "
+                f"from Poisson scoring rates {streak_rate:.2f} vs {other_rate:.2f} and random goal ordering."
+            )
+        markets.append(_market(streak_code, streak_name, "goals", streak_outcomes))
+
+    # Any-team streak: either side scores three consecutive goals in the match.
+    any_streak_yes = _any_streak_yes_probability(
+        float(model.expected_home),
+        float(model.expected_away),
+        streak=3,
+    ) * 100.0
+    any_streak_yes = round(min(99.9, max(0.1, any_streak_yes)), 2)
+    any_streak_outcomes = [
+        _outcome("yes", "Yes", any_streak_yes, quality, 2),
+        _outcome("no", "No", round(100.0 - any_streak_yes, 2), quality, 2),
+    ]
+    for outcome in any_streak_outcomes:
+        outcome.explanation = (
+            f"Modelled probability of either team scoring three consecutive goals is {any_streak_yes:.1f}% "
+            f"from Poisson scoring rates {model.expected_home:.2f} vs {model.expected_away:.2f} and random goal ordering."
+        )
+    markets.append(_market(
+        "any_team_streak_3",
+        "Any Team To Score 3 or More Goals in a Row",
+        "goals",
+        any_streak_outcomes,
+    ))
+
+    # Home team clean sheet.
+    home_clean_sheet = float(matrix[:, 0].sum()) * 100.0
+    home_clean_sheet = round(min(99.9, max(0.1, home_clean_sheet)), 2)
+    clean_sheet_outcomes = [
+        _outcome("yes", "Yes", home_clean_sheet, quality, 2),
+        _outcome("no", "No", round(100.0 - home_clean_sheet, 2), quality, 2),
+    ]
+    for outcome in clean_sheet_outcomes:
+        outcome.explanation = (
+            f"Home clean-sheet probability is {home_clean_sheet:.1f}% from the Dixon-Coles score matrix "
+            f"(projected away goals {model.expected_away:.2f})."
+        )
+    markets.append(_market("home_clean_sheet", "Home Team Clean Sheet", "defence", clean_sheet_outcomes))
+
+    # Team total goals for both sides.
+    for code, name, expected, label in (
+        ("home_team_goals", "Home Team Total Goals", float(model.expected_home), "Home"),
+        ("away_team_goals", "Away Team Total Goals", float(model.expected_away), "Away"),
+    ):
+        expected = max(0.1, expected)
+        team_line = math.floor(expected) + 0.5
+        pmf = poisson_pmf(expected, 15)
+        over_team = float(sum(pmf[int(math.floor(team_line)) + 1:])) * 100.0
+        over_team = round(min(99.9, max(0.1, over_team)), 2)
+        under_team = round(100.0 - over_team, 2)
+        team_outcomes = [
+            OutcomePrediction(
+                code="over",
+                label=f"Over {team_line:g}",
+                probability=over_team,
+                confidence=confidence_for(over_team, 2, quality),
+                explanation=(
+                    f"Projected {label.lower()} goals {expected:.2f} around line {team_line:g} "
+                    f"from the Dixon-Coles scoring distribution."
+                ),
+                line=team_line,
+                predicted_value=round(expected, 4),
+                residual_std=round(math.sqrt(expected), 4),
+            ),
+            OutcomePrediction(
+                code="under",
+                label=f"Under {team_line:g}",
+                probability=under_team,
+                confidence=confidence_for(under_team, 2, quality),
+                explanation=(
+                    f"Projected {label.lower()} goals {expected:.2f} around line {team_line:g} "
+                    f"from the Dixon-Coles scoring distribution."
+                ),
+                line=team_line,
+                predicted_value=round(expected, 4),
+                residual_std=round(math.sqrt(expected), 4),
+            ),
+        ]
+        markets.append(_market(code, name, "team_totals", team_outcomes))
 
     # Correct score — top six scorelines
     flat_indices = np.dstack(np.unravel_index(np.argsort(matrix.ravel())[::-1], matrix.shape))[0]
@@ -583,3 +917,147 @@ def _card_market(features: FixtureFeatures, quality: float) -> list[OutcomePredi
 
 def _poisson_cdf(maximum: int, lam: float) -> float:
     return float(sum(math.exp(-lam) * (lam**k) / math.factorial(k) for k in range(maximum + 1)))
+
+
+def _goal_range_probability(
+    matrix: np.ndarray,
+    low: int,
+    high: int,
+    team_scope: str | None = None,
+) -> float:
+    total = 0.0
+
+    for home_goals in range(matrix.shape[0]):
+        for away_goals in range(matrix.shape[1]):
+            if team_scope == "home":
+                value = home_goals
+            elif team_scope == "away":
+                value = away_goals
+            else:
+                value = home_goals + away_goals
+
+            if low <= value <= high:
+                total += float(matrix[home_goals, away_goals])
+
+    return total
+
+
+def _team_ever_leads_probability(target_rate: float, other_rate: float, max_goals: int = 18) -> float:
+    """Probability a side is strictly ahead at some point in the match."""
+    target = max(0.0, float(target_rate))
+    other = max(0.0, float(other_rate))
+    total = target + other
+
+    if total <= 1e-9:
+        return 0.0
+
+    target_probability = target / total
+    poisson_weight = math.exp(-total)
+    no_lead_probability = poisson_weight
+    states: dict[int, float] = {0: 1.0}
+
+    for goals in range(1, max_goals + 1):
+        poisson_weight *= total / goals
+        next_states: dict[int, float] = {}
+
+        for margin, state_probability in states.items():
+            target_margin = margin + 1
+            if target_margin <= 0:
+                next_states[target_margin] = next_states.get(target_margin, 0.0) + state_probability * target_probability
+
+            other_margin = margin - 1
+            next_states[other_margin] = next_states.get(other_margin, 0.0) + state_probability * (1.0 - target_probability)
+
+        states = next_states
+        no_lead_probability += poisson_weight * sum(states.values())
+
+    return float(min(1.0, max(0.0, 1.0 - no_lead_probability)))
+
+
+def _streak_yes_probability(target_rate: float, other_rate: float, streak: int = 3, max_goals: int = 18) -> float:
+    """Probability a team scores ``streak`` consecutive goals in a match.
+
+    Goals follow independent Poisson processes. Conditional on a total goal
+    count, each goal belongs to the target side with probability proportional
+    to its scoring rate; a small DP tracks sequences without a run of length
+    ``streak`` and the Poisson weights sum over all possible match totals.
+    """
+    target = max(0.0, float(target_rate))
+    other = max(0.0, float(other_rate))
+    total = target + other
+
+    if total <= 1e-9 or streak < 1:
+        return 0.0
+
+    probability_target = target / total
+    dp = [1.0] + [0.0] * (streak - 1)
+    poisson_weight = math.exp(-total)
+    no_streak_probability = 0.0
+
+    for goals in range(max_goals + 1):
+        if goals > 0:
+            poisson_weight *= total / goals
+
+        no_streak_probability += poisson_weight * sum(dp)
+        next_dp = [0.0] * streak
+        next_dp[0] = sum(dp) * (1.0 - probability_target)
+
+        for run_length in range(streak - 1):
+            next_dp[run_length + 1] += dp[run_length] * probability_target
+
+        dp = next_dp
+
+    return float(min(1.0, max(0.0, 1.0 - no_streak_probability)))
+
+
+def _any_streak_yes_probability(
+    home_rate: float,
+    away_rate: float,
+    streak: int = 3,
+    max_goals: int = 18,
+) -> float:
+    """Probability either side scores ``streak`` consecutive goals in a match."""
+    home = max(0.0, float(home_rate))
+    away = max(0.0, float(away_rate))
+    total = home + away
+
+    if total <= 1e-9 or streak <= 0:
+        return 0.0
+
+    if streak == 1:
+        return 1.0
+
+    home_probability = home / total
+    away_probability = away / total
+    poisson_weight = math.exp(-total)
+    no_streak_probability = poisson_weight
+    states: dict[tuple[str, int], float] = {}
+
+    for goals in range(1, max_goals + 1):
+        poisson_weight *= total / goals
+        next_states: dict[tuple[str, int], float] = {}
+
+        if not states:
+            next_states[("home", 1)] = home_probability
+            next_states[("away", 1)] = away_probability
+        else:
+            for (side, run), state_probability in states.items():
+                if side == "home":
+                    if run + 1 < streak:
+                        key = ("home", run + 1)
+                        next_states[key] = next_states.get(key, 0.0) + state_probability * home_probability
+
+                    key = ("away", 1)
+                    next_states[key] = next_states.get(key, 0.0) + state_probability * away_probability
+                else:
+                    if run + 1 < streak:
+                        key = ("away", run + 1)
+                        next_states[key] = next_states.get(key, 0.0) + state_probability * away_probability
+
+                    key = ("home", 1)
+                    next_states[key] = next_states.get(key, 0.0) + state_probability * home_probability
+
+        states = next_states
+        no_streak_probability += poisson_weight * sum(states.values())
+
+    return float(min(1.0, max(0.0, 1.0 - no_streak_probability)))

@@ -253,6 +253,13 @@ void main() {
 
     expect(find.text('Auto-pick'), findsOneWidget);
     expect(find.text('Target total odds'), findsNothing);
+    expect(find.text('TARGET TOTAL ODDS'), findsNothing);
+
+    await tester.tap(find.text('Auto-pick'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Auto-pick'), findsWidgets);
     expect(find.text('TARGET TOTAL ODDS'), findsOneWidget);
     expect(find.text('2.00'), findsOneWidget);
     expect(find.text('Weekend'), findsWidgets);
@@ -264,8 +271,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Your slip is empty'), findsNothing);
     expect(find.textContaining('Auto-picked'), findsWidgets);
+
+    await tester.tap(find.text('Bet slip'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Your slip is empty'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

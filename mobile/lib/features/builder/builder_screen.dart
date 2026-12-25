@@ -55,7 +55,9 @@ class _BuilderScreenState extends State<BuilderScreen> {
     final state = AppScope.of(context);
     final colors = context.colors;
     final selections = state.selections;
-    final isHistoryTab = _tabIndex == 1;
+    final isBetSlipTab = _tabIndex == 0;
+    final isAutoPickTab = _tabIndex == 1;
+    final isHistoryTab = _tabIndex == 2;
 
     return Scaffold(
       body: SafeArea(
@@ -75,7 +77,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
                             onTap: widget.onClose,
                           ),
                         const Spacer(),
-                        if (!isHistoryTab && selections.isNotEmpty)
+                        if (isBetSlipTab && selections.isNotEmpty)
                           HeaderIconButton(
                             icon: Icons.delete_sweep_outlined,
                             tooltip: 'Clear slip',
@@ -94,7 +96,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
                 ],
               ),
             ),
-            if (!isHistoryTab) ...<Widget>[
+            if (isBetSlipTab) ...<Widget>[
               SliverToBoxAdapter(
                 child: ScreenHeader(
                   eyebrow: 'Your selections',
@@ -103,12 +105,6 @@ class _BuilderScreenState extends State<BuilderScreen> {
                       ? 'One market per fixture. Combined with transparent pricing.'
                       : '${selections.length} selection${selections.length == 1 ? '' : 's'} · combined probability below',
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                  child: _buildAutoPickCard(context, state),
                 ),
               ),
               if (selections.isEmpty)
@@ -303,6 +299,25 @@ class _BuilderScreenState extends State<BuilderScreen> {
                 ),
                 const SliverToBoxAdapter(child: SizedBox(height: 24)),
               ],
+            ] else if (isAutoPickTab) ...<Widget>[
+              SliverToBoxAdapter(
+                child: ScreenHeader(
+                  eyebrow: 'Smart builder',
+                  title: 'Auto-pick',
+                  subtitle:
+                      'Choose a target total odds and match day. The system '
+                      'fills your slip with the strongest calls up to '
+                      '${state.maxSelections} picks for review.',
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  child: _buildAutoPickCard(context, state),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ] else ...<Widget>[
               SliverToBoxAdapter(
                 child: ScreenHeader(
@@ -412,26 +427,15 @@ class _BuilderScreenState extends State<BuilderScreen> {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      'Auto-pick',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Choose a target total odds and match day. The system '
-                      'fills your slip with the strongest calls up to '
-                      '${state.maxSelections} picks for review.',
-                      style: TextStyle(
-                        fontFamily: AppTheme.bodyFamily,
-                        fontSize: 10.5,
-                        height: 1.45,
-                        color: colors.muted,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Build a slip from the strongest calls for the odds and match '
+                  'day you choose. Auto-pick replaces your current selections.',
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFamily,
+                    fontSize: 10.5,
+                    height: 1.45,
+                    color: colors.muted,
+                  ),
                 ),
               ),
             ],
@@ -529,8 +533,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
           ],
           const SizedBox(height: 10),
           Text(
-            'Uses bookmaker odds when available, otherwise model fair odds. '
-            'Auto-pick replaces your current selections.',
+            'Uses bookmaker odds when available, otherwise model fair odds.',
             style: TextStyle(
               fontFamily: AppTheme.bodyFamily,
               fontSize: 9.5,
@@ -890,10 +893,19 @@ class _BuilderTabs extends StatelessWidget {
           const SizedBox(width: 4),
           Expanded(
             child: _BuilderTab(
-              label: 'Slip history',
-              icon: Icons.history_rounded,
+              label: 'Auto-pick',
+              icon: Icons.auto_awesome_rounded,
               selected: index == 1,
               onTap: () => onChanged(1),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _BuilderTab(
+              label: 'Slip history',
+              icon: Icons.history_rounded,
+              selected: index == 2,
+              onTap: () => onChanged(2),
             ),
           ),
         ],

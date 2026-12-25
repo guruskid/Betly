@@ -246,4 +246,91 @@ void main() {
       expect(paths, contains('DELETE /mobile/me/saved-predictions/99'));
     },
   );
+
+  test('auto pick posts target odds and date and parses selections', () async {
+    late Map<String, dynamic> body;
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, endsWith('/auto-pick'));
+      expect(request.headers['Authorization'], 'Bearer secret');
+      body = jsonDecode(request.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode(<String, Object?>{
+          'data': <String, Object?>{
+            'date': 'tomorrow',
+            'target_odds': 2,
+            'combined_odds': 2,
+            'combined_probability': 50,
+            'reached': true,
+            'max_selections': 20,
+            'message': 'Auto-picked 1 selection for Sat 26 Dec.',
+            'selections': <Object?>[
+              <String, Object?>{
+                'prediction_id': 7,
+                'fixture_id': 42,
+                'effective_odds': 2,
+                'odds_source': 'model',
+                'prediction': <String, Object?>{
+                  'id': 7,
+                  'fixture_id': 42,
+                  'market_code': 'match_result',
+                  'market_name': 'Match Result',
+                  'category': 'result',
+                  'outcome_label': 'Home Win',
+                  'probability': 50,
+                  'confidence': 'high',
+                  'recommended': true,
+                  'explanation': 'Model call.',
+                },
+                'fixture': <String, Object?>{
+                  'id': 42,
+                  'league': <String, Object?>{
+                    'id': 1,
+                    'name': 'Test League',
+                    'short_name': 'TL',
+                    'country': 'England',
+                    'sport': 'football',
+                  },
+                  'home_team': <String, Object?>{
+                    'name': 'Home',
+                    'short_name': 'HOM',
+                    'form': <String>['W', 'W'],
+                  },
+                  'away_team': <String, Object?>{
+                    'name': 'Away',
+                    'short_name': 'AWY',
+                    'form': <String>['L'],
+                  },
+                  'kickoff_at': '2026-12-26T15:00:00+01:00',
+                  'status': 'scheduled',
+                  'venue': 'Test Ground',
+                  'round': 'MD 1',
+                },
+              },
+            ],
+          },
+        }),
+        200,
+      );
+    });
+    final repository = ApiAppRepository(
+      ApiClient(baseUrl: 'https://api.example.test/mobile', client: client)
+        ..accessToken = 'secret',
+    );
+
+    final result = await repository.fetchAutoPick(
+      targetOdds: 2,
+      dateFilter: 'tomorrow',
+    );
+
+    expect(body['target_odds'], 2);
+    expect(body['date'], 'tomorrow');
+    expect(result.date, 'tomorrow');
+    expect(result.reached, isTrue);
+    expect(result.combinedOdds, 2);
+    expect(result.selections, hasLength(1));
+    expect(result.selections.single.fixture.id, '42');
+    expect(result.selections.single.prediction.outcomeLabel, 'Home Win');
+    expect(result.selections.single.prediction.probability, 50);
+  });
 }

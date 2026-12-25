@@ -194,7 +194,7 @@ class MobileDataService
     /**
      * @return array<string, mixed>
      */
-    public function fixture(Fixture $fixture, ?User $user, bool $withHeadToHead = false): array
+    public function fixture(Fixture $fixture, ?User $user, bool $withHeadToHead = false, bool $withPredictions = true): array
     {
         $fixture->loadMissing([
             'league',
@@ -295,20 +295,22 @@ class MobileDataService
                     'away' => $this->previousMatchPayload($fixture->previousMatchFor($fixture->away_team_id), $fixture->away_team_id),
                 ]
                 : null,
-            'predictions' => $visiblePredictions
-                ->map(fn (Prediction $prediction): array => array_merge(
-                    $this->prediction($prediction),
-                    [
-                        'recommended' => ($recommendedByMarket[$prediction->prediction_market_id] ?? null) === $prediction->id,
-                        'is_best' => $best !== null && $prediction->id === $best->id,
-                        'direct_bookable' => (bool) ($bookableMap[$prediction->id] ?? false),
-                        'bookmakers' => $this->bookmakers->directBookmakersForFixture(
-                            $fixture,
-                            (string) ($prediction->market?->code ?? ''),
-                        ),
-                    ],
-                ))
-                ->all(),
+            'predictions' => $withPredictions
+                ? $visiblePredictions
+                    ->map(fn (Prediction $prediction): array => array_merge(
+                        $this->prediction($prediction),
+                        [
+                            'recommended' => ($recommendedByMarket[$prediction->prediction_market_id] ?? null) === $prediction->id,
+                            'is_best' => $best !== null && $prediction->id === $best->id,
+                            'direct_bookable' => (bool) ($bookableMap[$prediction->id] ?? false),
+                            'bookmakers' => $this->bookmakers->directBookmakersForFixture(
+                                $fixture,
+                                (string) ($prediction->market?->code ?? ''),
+                            ),
+                        ],
+                    ))
+                    ->all()
+                : [],
             // The Qwen review is only attached to the detail payload; list
             // endpoints carry a lightweight flag so cards can show the AI badge.
             'has_analysis' => $analysisPayload !== null

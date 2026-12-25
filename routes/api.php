@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\Mobile\AnalysisController;
 use App\Http\Controllers\Api\Mobile\AnalyzerController;
 use App\Http\Controllers\Api\Mobile\AuthController;
+use App\Http\Controllers\Api\Mobile\AutoPickController;
 use App\Http\Controllers\Api\Mobile\BillingController;
 use App\Http\Controllers\Api\Mobile\BookmakerController;
 use App\Http\Controllers\Api\Mobile\BootstrapController;
@@ -30,6 +31,9 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
         Route::get('keystone', KeystoneController::class)->name('keystone');
         Route::get('bookmakers', BookmakerController::class)->name('bookmakers');
         Route::get('plans', PlanController::class)->name('plans');
+        Route::post('auto-pick', AutoPickController::class)
+            ->middleware('throttle:mobile-analysis')
+            ->name('auto-pick');
         Route::post('analyzer', AnalyzerController::class)->name('analyzer');
     });
 

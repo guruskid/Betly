@@ -235,6 +235,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('auto-pick fills the bet slip for a chosen match day', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(BetlyApp(repository: DemoAppRepository()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 450));
+
+    await tester.tap(find.text('Bet slip'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Auto-pick'), findsOneWidget);
+    expect(find.text('Target total odds'), findsNothing);
+    expect(find.text('TARGET TOTAL ODDS'), findsOneWidget);
+    expect(find.text('2.00'), findsOneWidget);
+    expect(find.text('Weekend'), findsWidgets);
+
+    await tester.tap(find.text('Tomorrow').last);
+    await tester.pump();
+    await tester.ensureVisible(find.text('Auto-pick my slip'));
+    await tester.tap(find.text('Auto-pick my slip'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Your slip is empty'), findsNothing);
+    expect(find.textContaining('Auto-picked'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('chooses a bookmaker and requests a code without a stake', (
     tester,
   ) async {

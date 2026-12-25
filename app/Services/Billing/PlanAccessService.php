@@ -111,6 +111,23 @@ class PlanAccessService
     }
 
     /**
+     * Highest target total odds a member may ask the auto-pick builder for.
+     */
+    public function maxAutoPickTarget(?User $user): float
+    {
+        if ($user?->isAdmin() || $this->hasPremium($user)) {
+            return (float) config('plans.auto_pick_premium_max_target', 50.0);
+        }
+
+        return (float) config('plans.auto_pick_free_max_target', 3.0);
+    }
+
+    public function canAutoPickTarget(float $targetOdds, ?User $user): bool
+    {
+        return $targetOdds <= $this->maxAutoPickTarget($user) + 0.0001;
+    }
+
+    /**
      * Markets a free user sees locked. Premium users see all.
      *
      * @return array<int, string>

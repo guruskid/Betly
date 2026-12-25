@@ -5,7 +5,9 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/auth_prompt.dart';
 import '../../core/widgets/bookmaker_option.dart';
+import '../../core/widgets/filter_chip.dart';
 import '../../core/widgets/fixture_crests.dart';
 import '../../core/widgets/brand_band.dart';
 import '../../core/widgets/pills.dart';
@@ -13,6 +15,7 @@ import '../../core/widgets/probability.dart';
 import '../../core/widgets/screen_header.dart';
 import '../../core/widgets/section_header.dart';
 import 'create_slip_screen.dart';
+import '../../data/app_exception.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 
@@ -27,7 +30,14 @@ class BuilderScreen extends StatefulWidget {
 }
 
 class _BuilderScreenState extends State<BuilderScreen> {
+  static const List<double> _autoPickTargets = <double>[2, 5, 10, 20];
+
   int _tabIndex = 0;
+  double _autoPickTarget = 2;
+  String _autoPickDateFilter = 'today';
+  bool _autoPicking = false;
+  AutoPickResult? _autoPickResult;
+  String? _autoPickError;
 
   @override
   void initState() {
@@ -93,6 +103,12 @@ class _BuilderScreenState extends State<BuilderScreen> {
                       ? 'One market per fixture. Combined with transparent pricing.'
                       : '${selections.length} selection${selections.length == 1 ? '' : 's'} · combined probability below',
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  child: _buildAutoPickCard(context, state),
                 ),
               ),
               if (selections.isEmpty)
@@ -368,6 +384,235 @@ class _BuilderScreenState extends State<BuilderScreen> {
         ),
       ),
     );
+  }
+
+  Widget _buildAutoPickCard(BuildContext context, AppState state) {
+    final colors = context.colors;
+
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Container(
+                height: 34,
+                width: 34,
+                decoration: BoxDecoration(
+                  color: colors.brandSoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 16,
+                  color: colors.brand,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Auto-pick',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Choose a target total odds and match day. The system '
+                      'fills your slip with the strongest calls up to '
+                      '${state.maxSelections} picks for review.',
+                      style: TextStyle(
+                        fontFamily: AppTheme.bodyFamily,
+                        fontSize: 10.5,
+                        height: 1.45,
+                        color: colors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 13),
+          const MicroLabel('Target total odds'),
+          const SizedBox(height: 7),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: <Widget>[
+              for (final target in _autoPickTargets)
+                Builder(
+                  builder: (context) {
+                    final locked =
+                        target > state.maxAutoPickTargetOdds + 0.0001;
+                    final selected = !locked && _autoPickTarget == target;
+                    return BetlyFilterChip(
+                      label: locked
+                          ? '${target.toStringAsFixed(2)} · Pro'
+                          : target.toStringAsFixed(2),
+                      selected: selected,
+                      onTap: () {
+                        if (locked) {
+                          _showAutoPickUpgrade(state);
+                        } else {
+                          setState(() => _autoPickTarget = target);
+                        }
+                      },
+                    );
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 13),
+          const MicroLabel('Match date'),
+          const SizedBox(height: 7),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: <Widget>[
+              for (final entry in <String, String>{
+                'today': 'Today',
+                'tomorrow': 'Tomorrow',
+                'weekend': 'Weekend',
+              }.entries)
+                BetlyFilterChip(
+                  label: entry.value,
+                  selected: _autoPickDateFilter == entry.key,
+                  onTap: () => setState(() => _autoPickDateFilter = entry.key),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _autoPicking ? null : _runAutoPick,
+              icon: _autoPicking
+                  ? SizedBox(
+                      height: 15,
+                      width: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: colors.onBrand,
+                      ),
+                    )
+                  : const Icon(Icons.auto_awesome_rounded, size: 16),
+              label: Text(
+                _autoPicking ? 'Finding picks…' : 'Auto-pick my slip',
+              ),
+            ),
+          ),
+          if (_autoPickError != null) ...<Widget>[
+            const SizedBox(height: 10),
+            Text(
+              _autoPickError!,
+              style: TextStyle(
+                fontFamily: AppTheme.bodyFamily,
+                fontSize: 10.5,
+                height: 1.4,
+                color: colors.rose,
+              ),
+            ),
+          ],
+          if (_autoPickResult != null && _autoPickError == null) ...<Widget>[
+            const SizedBox(height: 10),
+            InfoBanner(
+              message: _autoPickResult!.message,
+              icon: _autoPickResult!.reached
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.info_outline_rounded,
+              tone: _autoPickResult!.reached ? InfoTone.brand : InfoTone.amber,
+            ),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            'Uses bookmaker odds when available, otherwise model fair odds. '
+            'Auto-pick replaces your current selections.',
+            style: TextStyle(
+              fontFamily: AppTheme.bodyFamily,
+              fontSize: 9.5,
+              height: 1.4,
+              color: colors.faint,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showAutoPickUpgrade(AppState state) async {
+    await showPlanPrompt(
+      context,
+      message:
+          'Auto-pick targets above '
+          '${state.maxAutoPickTargetOdds.toStringAsFixed(2)} are part of Pro. '
+          'Upgrade to unlock 5.00, 10.00 and 20.00 odds and up to 20 selections.',
+    );
+  }
+
+  Future<void> _runAutoPick() async {
+    if (_autoPicking) {
+      return;
+    }
+    final state = AppScope.read(context);
+    setState(() {
+      _autoPicking = true;
+      _autoPickError = null;
+      _autoPickResult = null;
+    });
+    try {
+      final result = await state.autoPick(
+        targetOdds: _autoPickTarget,
+        dateFilter: _autoPickDateFilter,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        if (result.selections.isEmpty) {
+          _autoPickError = result.message;
+        } else {
+          _autoPickResult = result;
+        }
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(result.message),
+            duration: const Duration(milliseconds: 3200),
+          ),
+        );
+    } on AppException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _autoPickError = error.message);
+      if (error.statusCode == 403) {
+        await showPlanPrompt(context, message: error.message);
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      const message =
+          'Auto-pick could not build a slip right now. Please try again.';
+      setState(() => _autoPickError = message);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) {
+        setState(() => _autoPicking = false);
+      }
+    }
   }
 
   Future<void> _showSlipHistory(BuildContext context, RemoteSlip slip) async {

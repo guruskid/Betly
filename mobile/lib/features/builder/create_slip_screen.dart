@@ -220,7 +220,7 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                   width: double.infinity,
                   child: TextButton(
                     onPressed: () => Navigator.of(sheetContext).pop(),
-                    child: const Text('Keep ${_bookmaker.label}'),
+                    child: Text('Keep ${_bookmaker.label}'),
                   ),
                 ),
               ],

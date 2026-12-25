@@ -7,8 +7,21 @@
 
 @php
     $selectedProbability = $selections->reduce(fn ($carry, $prediction) => $carry * ((float) $prediction->probability / 100), 1.0) * 100;
-    $allHaveOdds = $selections->isNotEmpty() && $selections->every(fn ($prediction) => $prediction->odds !== null);
-    $totalOdds = $allHaveOdds ? $selections->reduce(fn ($carry, $prediction) => $carry * (float) $prediction->odds, 1.0) : null;
+    $totalOdds = $selections->isNotEmpty()
+        ? $selections->reduce(function (float $carry, $prediction): float {
+            $bookmakerOdds = $prediction->odds !== null && (float) $prediction->odds > 1.0
+                ? (float) $prediction->odds
+                : null;
+
+            $odds = $bookmakerOdds
+                ?? ((float) $prediction->probability > 0 ? 100 / (float) $prediction->probability : 1.0);
+
+            return $carry * $odds;
+        }, 1.0)
+        : null;
+    $totalOddsUsesModel = $selections->contains(
+        fn ($prediction) => $prediction->odds === null || (float) $prediction->odds <= 1.0,
+    );
 @endphp
 
 @php $freeMarkets = config('plans.free_markets', []); @endphp
@@ -35,6 +48,58 @@
 
     <section class="shell grid gap-6 py-8 lg:grid-cols-[1.45fr_0.85fr] lg:items-start">
         <div class="space-y-5">
+            <div class="surface p-4 sm:p-5" id="auto-pick">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-electric-400/10 text-electric-300 ring-1 ring-inset ring-electric-400/20">
+                            <i data-lucide="sparkles" class="h-4 w-4"></i>
+                        </span>
+                        <div>
+                            <h2 class="font-display text-[18px] font-bold text-white">Auto-pick my slip</h2>
+                            <p class="mt-1 text-[11px] leading-relaxed text-slate-500">Choose a target total odds and a match day. The model selects the strongest recommended calls up to your plan limit; review and remove any pick before creating a slip.</p>
+                        </div>
+                    </div>
+                    <span class="badge border-white/10 bg-white/[0.04] text-slate-400">Up to {{ $selectionLimit }} picks</span>
+                </div>
+
+                <form method="POST" action="{{ route('builder.auto-pick') }}" class="mt-4 grid gap-3 sm:grid-cols-2 sm:items-end">
+                    @csrf
+                    <div>
+                        <label class="label" for="auto-pick-target">Target total odds</label>
+                        <select id="auto-pick-target" name="target_odds" class="select">
+                            @foreach ($autoPick['presets'] as $preset)
+                                @php $presetLocked = (float) $preset > $autoPick['max_target'] + 0.0001; @endphp
+                                <option value="{{ $preset }}" @disabled($presetLocked) @selected((string) old('target_odds', $autoPick['presets'][0]) === (string) $preset)>
+                                    {{ number_format((float) $preset, 2) }} odds{{ $presetLocked ? ' — Pro' : '' }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="label" for="auto-pick-date">Match date</label>
+                        <select id="auto-pick-date" name="date" class="select">
+                            @foreach (['today' => 'Today', 'tomorrow' => 'Tomorrow', 'weekend' => 'Weekend'] as $value => $label)
+                                <option value="{{ $value }}" @selected(old('date', $autoPick['date']) === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <button type="submit" class="btn-primary h-[42px] px-4"><i data-lucide="sparkles" class="h-4 w-4"></i> Auto-pick</button>
+                    </div>
+                </form>
+
+                @if ($errors->has('target_odds') || $errors->has('date'))
+                    <p class="mt-2 text-[10px] text-rose-300">{{ $errors->first('target_odds') ?: $errors->first('date') }}</p>
+                @endif
+
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-[9px] leading-relaxed text-slate-600">Uses bookmaker odds when available and model fair odds otherwise. Auto-pick replaces your current selections.</p>
+                    @if (! $accountHasPremium)
+                        <a href="{{ route('pricing') }}" class="inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-[0.08em] text-electric-300 hover:text-slate-100">Unlock 5, 10 and 20 odds <i data-lucide="arrow-right" class="h-3 w-3"></i></a>
+                    @endif
+                </div>
+            </div>
+
             <div class="surface p-4 sm:p-5">
                 <form method="GET" action="{{ route('builder.index') }}" data-ajax="true" class="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
                     <div>
@@ -165,9 +230,9 @@
                     <div class="mt-4 space-y-2 rounded-xl border border-white/[0.07] bg-ink-900/60 p-3 text-[11px]">
                         <div class="flex justify-between"><span class="text-slate-500">Selections</span><span class="font-semibold text-white">{{ $selections->count() }}</span></div>
                         <div class="flex justify-between"><span class="text-slate-500">Combined model probability*</span><span class="font-mono font-semibold text-electric-300">{{ number_format($selectedProbability, 2) }}%</span></div>
-                        <div class="flex justify-between"><span class="text-slate-500">Total odds</span><span class="font-mono font-semibold text-white">{{ $totalOdds ? number_format($totalOdds, 2) : '—' }}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-500">Total odds{{ $totalOddsUsesModel ? ' (est.)' : '' }}</span><span class="font-mono font-semibold text-white">{{ $totalOdds ? number_format($totalOdds, 2) : '—' }}</span></div>
                     </div>
-                    <p class="mt-2 text-[9px] leading-relaxed text-slate-600">*Product of model probabilities. Selections may be correlated, so this is not a mathematically precise accumulator probability.</p>
+                    <p class="mt-2 text-[9px] leading-relaxed text-slate-600">*Product of model probabilities. Selections may be correlated, so this is not a mathematically precise accumulator probability. Total odds use bookmaker prices where available, otherwise model fair odds.</p>
 
                     <form method="POST" action="{{ route('builder.clear') }}" data-ajax="true" class="mt-3">
                         @csrf

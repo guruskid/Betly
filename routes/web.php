@@ -95,6 +95,7 @@ Route::post('/builder/add/{prediction}', [BuilderController::class, 'add'])->nam
 Route::post('/builder/remove/{prediction}', [BuilderController::class, 'remove'])->name('builder.remove')->middleware('not-self-excluded');
 Route::post('/builder/clear', [BuilderController::class, 'clear'])->name('builder.clear')->middleware('not-self-excluded');
 Route::post('/builder/create-slip', [BuilderController::class, 'store'])->name('builder.store')->middleware(['throttle:prediction-builder', 'not-self-excluded']);
+Route::post('/builder/auto-pick', [BuilderController::class, 'autoPick'])->name('builder.auto-pick')->middleware(['throttle:prediction-builder', 'not-self-excluded']);
 
 Route::get('/slip/{bettingSlip:share_token}', [BettingSlipController::class, 'show'])->name('slips.show');
 Route::post('/slip/{bettingSlip:share_token}/generate-code', [BettingSlipController::class, 'generateCode'])->name('slips.generate')->middleware(['throttle:10,1', 'not-self-excluded']);

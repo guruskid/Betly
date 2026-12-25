@@ -35,6 +35,15 @@ return [
     'free_builder_limit' => 3,
 
     /*
+    | Auto-pick presets and the maximum target total odds each plan can ask
+    | the builder to build. Free accounts get the 2-odds target; Pro unlocks
+    | the 5, 10 and 20 targets and up to 20 selections.
+    */
+    'auto_pick_presets' => [2, 5, 10, 20],
+    'auto_pick_free_max_target' => 3.0,
+    'auto_pick_premium_max_target' => 50.0,
+
+    /*
     |--------------------------------------------------------------------------
     | Analyzer trial
     |--------------------------------------------------------------------------

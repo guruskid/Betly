@@ -795,8 +795,7 @@ class Prediction {
           ? null
           : _safeEnum(resultRaw, HistoryStatus.values, HistoryStatus.pending),
       actualOutcome: _optionalText(json['actual_outcome']),
-      directBookable:
-          json['direct_bookable'] == null
+      directBookable: json['direct_bookable'] == null
           ? true
           : _boolean(json['direct_bookable']),
       directBookmakers: _strings(json['bookmakers']),
@@ -1351,6 +1350,69 @@ class BuilderSelection {
   final Prediction prediction;
 
   double get probability => prediction.probability;
+}
+
+/// Result of the server-side auto-pick builder: a set of selections chosen to
+/// reach a requested target total odds for one match day.
+@immutable
+class AutoPickResult {
+  const AutoPickResult({
+    required this.date,
+    required this.targetOdds,
+    required this.combinedOdds,
+    required this.combinedProbability,
+    required this.reached,
+    required this.maxSelections,
+    required this.selections,
+    required this.message,
+  });
+
+  final String date;
+  final double targetOdds;
+  final double? combinedOdds;
+  final double? combinedProbability;
+  final bool reached;
+  final int maxSelections;
+  final List<BuilderSelection> selections;
+  final String message;
+
+  factory AutoPickResult.fromJson(Map<String, dynamic> json) {
+    final selections = <BuilderSelection>[];
+    final rawSelections = json['selections'];
+    if (rawSelections is List) {
+      for (final raw in rawSelections) {
+        final map = _jsonMap(raw);
+        final fixtureMap = _jsonMap(map['fixture']);
+        final predictionMap = _jsonMap(map['prediction']);
+        if (fixtureMap.isEmpty || predictionMap.isEmpty) {
+          continue;
+        }
+        final fixture = Fixture.fromJson(fixtureMap);
+        final prediction = Prediction.fromJson(<String, dynamic>{
+          ...predictionMap,
+          if (!predictionMap.containsKey('fixture_id'))
+            'fixture_id': fixture.id,
+        });
+        selections.add(
+          BuilderSelection(fixture: fixture, prediction: prediction),
+        );
+      }
+    }
+    return AutoPickResult(
+      date: _text(json['date'], fallback: 'today'),
+      targetOdds: _number(json['target_odds']),
+      combinedOdds: json['combined_odds'] == null
+          ? null
+          : _number(json['combined_odds']),
+      combinedProbability: json['combined_probability'] == null
+          ? null
+          : _number(json['combined_probability']),
+      reached: _boolean(json['reached']),
+      maxSelections: _integer(json['max_selections']) ?? 20,
+      selections: selections,
+      message: _text(json['message']),
+    );
+  }
 }
 
 enum NotificationType {

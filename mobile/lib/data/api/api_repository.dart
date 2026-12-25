@@ -54,9 +54,10 @@ class ApiAppRepository implements AppRepository {
   @override
   Future<List<FixtureView>> fetchLiveFixtures() async {
     final json = await _client.get('fixtures/live');
-    return _list(json, 'fixtures')
-        .map((value) => FixtureView.fromJson(_map(value)))
-        .toList();
+    return _list(
+      json,
+      'fixtures',
+    ).map((value) => FixtureView.fromJson(_map(value))).toList();
   }
 
   @override
@@ -258,9 +259,10 @@ class ApiAppRepository implements AppRepository {
   @override
   Future<List<PaymentTransaction>> fetchTransactions() async {
     final json = await _client.get('billing/transactions');
-    return _list(json, 'data')
-        .map((value) => PaymentTransaction.fromJson(_map(value)))
-        .toList();
+    return _list(
+      json,
+      'data',
+    ).map((value) => PaymentTransaction.fromJson(_map(value))).toList();
   }
 
   @override
@@ -309,6 +311,21 @@ class ApiAppRepository implements AppRepository {
       json,
       'slips',
     ).map((value) => RemoteSlip.fromJson(_map(value))).toList();
+  }
+
+  @override
+  Future<AutoPickResult> fetchAutoPick({
+    required double targetOdds,
+    required String dateFilter,
+    int maxSelections = 20,
+  }) async {
+    final json = await _client.post('auto-pick', <String, dynamic>{
+      'target_odds': targetOdds,
+      'date': dateFilter,
+    });
+    // The server derives the plan selection limit from the bearer token, so
+    // the client-side value is only used by the demo repository.
+    return AutoPickResult.fromJson(_unwrap(json));
   }
 
   @override

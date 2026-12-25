@@ -162,6 +162,11 @@ abstract interface class AppRepository {
   Future<List<String>> fetchSavedPredictionIds();
   Future<void> savePrediction(String id);
   Future<void> removeSavedPrediction(String id);
+  Future<AutoPickResult> fetchAutoPick({
+    required double targetOdds,
+    required String dateFilter,
+    int maxSelections = 20,
+  });
   Future<SlipAnalysis> analyzeBookingCode(Bookmaker bookmaker, String code);
   Future<RemoteSlip> createSlip({
     required String bookmaker,

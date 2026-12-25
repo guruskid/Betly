@@ -86,6 +86,35 @@ void main() {
     expect(state.isSelected(top), isFalse);
   });
 
+  test(
+    'auto pick builds a slip for the chosen day and replaces selections',
+    () async {
+      final state = AppState();
+      addTearDown(state.dispose);
+      final date = DateTime.now().add(const Duration(days: 1));
+
+      final result = await state.autoPick(
+        targetOdds: 2,
+        dateFilter: 'tomorrow',
+      );
+
+      expect(result.selections, isNotEmpty);
+      expect(result.message, isNotEmpty);
+      expect(result.combinedOdds, isNotNull);
+      expect(state.selections.length, result.selections.length);
+      expect(state.selections.length, lessThanOrEqualTo(state.maxSelections));
+      expect(
+        state.selections.every(
+          (selection) =>
+              selection.fixture.kickoff.year == date.year &&
+              selection.fixture.kickoff.month == date.month &&
+              selection.fixture.kickoff.day == date.day,
+        ),
+        isTrue,
+      );
+    },
+  );
+
   test('each bookmaker resolves its own sample slip', () {
     final state = AppState();
     addTearDown(state.dispose);

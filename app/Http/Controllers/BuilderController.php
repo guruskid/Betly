@@ -12,6 +12,7 @@ use App\Services\Billing\PlanAccessService;
 use App\Services\Bookmakers\BettingSlipService;
 use App\Services\Bookmakers\BookmakerManager;
 use App\Services\Bookmakers\MarketAvailability;
+use App\Services\Prediction\AutoPickService;
 use App\Support\SportCatalog;
 use App\Support\SportFeed;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,6 +21,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -215,7 +217,55 @@ class BuilderController extends Controller
             'selectedFixtureIds' => $selectedFixtureIds,
             'preferredBookmaker' => $request->string('bookmaker')->toString(),
             'selectionLimit' => $this->access->maxBuilderSelections($request->user()),
+            'autoPick' => [
+                'presets' => config('plans.auto_pick_presets', [2, 5, 10, 20]),
+                'max_target' => $this->access->maxAutoPickTarget($user),
+                'date' => 'today',
+            ],
         ]);
+    }
+
+    public function autoPick(Request $request, AutoPickService $autoPick): RedirectResponse
+    {
+        $validated = $request->validate([
+            'target_odds' => [
+                'required',
+                'numeric',
+                'min:1.1',
+                'max:'.(float) config('plans.auto_pick_premium_max_target', 50.0),
+            ],
+            'date' => [
+                'required',
+                Rule::in(AutoPickService::DATE_FILTERS),
+            ],
+        ]);
+
+        $user = $request->user();
+        $targetOdds = round((float) $validated['target_odds'], 2);
+
+        if (! $this->access->canAutoPickTarget($targetOdds, $user)) {
+            return redirect()->route('pricing')->with(
+                'error',
+                'Auto-pick targets above '.number_format($this->access->maxAutoPickTarget($user), 2)
+                .' odds are part of Pro. Upgrade to unlock 5, 10 and 20 odds.',
+            );
+        }
+
+        $result = $autoPick->pick($user, $validated['date'], $targetOdds);
+
+        if ($result['selections']->isEmpty()) {
+            return back()->withInput()->with('error', $result['message']);
+        }
+
+        $ids = $result['selections']
+            ->map(fn (array $selection): int => $selection['prediction']->id)
+            ->values()
+            ->all();
+
+        Session::put(self::SESSION_KEY, $ids);
+
+        return redirect()->route('builder.index')
+            ->with($result['reached'] ? 'success' : 'warning', $result['message']);
     }
 
     public function add(Request $request, Prediction $prediction): RedirectResponse|JsonResponse

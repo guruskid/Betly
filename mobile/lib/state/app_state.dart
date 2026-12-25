@@ -151,6 +151,7 @@ class AppState extends ChangeNotifier {
   bool get cancelAtPeriodEnd => _cancelAtPeriodEnd;
   String? get planEndsAt => _planEndsAt;
   int get maxSelections => isPro ? 20 : 3;
+  double get maxAutoPickTargetOdds => isPro ? 50 : 3;
   bool get notificationsEnabled => _notificationsEnabled;
   List<AppAnnouncement> get announcements =>
       List<AppAnnouncement>.unmodifiable(_announcements);
@@ -838,6 +839,42 @@ class AppState extends ChangeNotifier {
     _selections.clear();
     _persistSelections();
     _notify();
+  }
+
+  /// Builds a slip for a target total odds and match day, replacing current
+  /// selections only when the system finds at least one pick. The user can
+  /// still remove individual legs before creating a bookmaker slip.
+  Future<AutoPickResult> autoPick({
+    required double targetOdds,
+    required String dateFilter,
+  }) async {
+    if (targetOdds > maxAutoPickTargetOdds + 0.0001) {
+      throw AppException(
+        'Target total odds above ${maxAutoPickTargetOdds.toStringAsFixed(2)} '
+        'are part of Pro. Upgrade to unlock 5, 10 and 20 odds and up to 20 selections.',
+        statusCode: 403,
+      );
+    }
+    final result = await _repository.fetchAutoPick(
+      targetOdds: targetOdds,
+      dateFilter: dateFilter,
+      maxSelections: maxSelections,
+    );
+    if (_disposed) {
+      return result;
+    }
+    final valid = result.selections
+        .where((selection) => selection.fixture.isOpenForPredictions)
+        .take(maxSelections)
+        .toList();
+    if (valid.isNotEmpty) {
+      _selections
+        ..clear()
+        ..addAll(valid);
+      _persistSelections();
+      _notify();
+    }
+    return result;
   }
 
   void _restoreSelections(List<String> ids) {

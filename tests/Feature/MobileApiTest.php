@@ -922,15 +922,10 @@ class MobileApiTest extends TestCase
                 'prediction_ids' => [$prediction->id],
                 'stake' => 1000,
             ])
-            ->assertCreated()
-            ->assertJsonPath('data.code', null)
-            ->assertJsonPath('data.code_status', 'manual')
-            ->assertJsonPath('data.code_label', 'Manual transfer');
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('prediction_ids');
 
-        $message = (string) $response->json('data.code_message');
-        $this->assertStringContainsString('more than 45 days away', $message);
-        $this->assertStringContainsString('copy-ready manual transfer list', $message);
-        $this->assertStringContainsString('No code was fabricated', $message);
+        $this->assertDatabaseCount('betting_slips', 0);
         $this->assertDatabaseCount('bookmaker_booking_codes', 0);
     }
 

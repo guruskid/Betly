@@ -126,6 +126,79 @@ class AutoPickTest extends TestCase
         $this->assertSame(1.67, $result['combined_odds']);
     }
 
+    public function test_auto_pick_keeps_bookmaker_listed_fixtures_after_odds_sync_misses_coverage(): void
+    {
+        $this->seed();
+        $user = $this->proUser();
+        $date = now()->addDay();
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => $date->copy()->setTime(15, 0),
+            'status' => 'scheduled',
+            'sport' => 'ice_hockey',
+            'provider_id' => 'sportybet:ice_hockey:73708872',
+            'external_payload' => [
+                'source' => 'sportybet',
+                'event_id' => 'sr:match:73708872',
+                'odds_attempted_at' => now()->toIso8601String(),
+            ],
+        ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 50,
+            'odds' => null,
+            'confidence' => PredictionConfidence::High,
+            'is_recommended' => true,
+        ]);
+
+        $result = app(AutoPickService::class)->pick($user, 'tomorrow', 2.0);
+
+        $this->assertTrue($result['reached']);
+        $this->assertSame($prediction->id, $result['selections']->first()['prediction']->id);
+    }
+
+    public function test_auto_pick_uses_one_higher_odds_market_per_fixture_to_reach_target(): void
+    {
+        $this->seed();
+        $user = $this->proUser();
+        $date = now()->addDay();
+        $matchResult = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $totals = PredictionMarket::where('code', 'over_under_2_5')->firstOrFail();
+
+        foreach ([14, 15] as $hour) {
+            $fixture = Fixture::factory()->create([
+                'kickoff_at' => $date->copy()->setTime($hour, 0),
+                'status' => 'scheduled',
+            ]);
+
+            foreach ([
+                [$matchResult, 'home', 'Home Win', 80],
+                [$totals, 'over_2_5', 'Over 2.5 Goals', 40],
+            ] as [$market, $outcomeCode, $outcomeLabel, $probability]) {
+                Prediction::factory()->create([
+                    'fixture_id' => $fixture->id,
+                    'prediction_market_id' => $market->id,
+                    'outcome_code' => $outcomeCode,
+                    'outcome_label' => $outcomeLabel,
+                    'probability' => $probability,
+                    'odds' => null,
+                    'confidence' => PredictionConfidence::High,
+                    'is_recommended' => true,
+                ]);
+            }
+        }
+
+        $result = app(AutoPickService::class)->pick($user, 'tomorrow', 6.0);
+
+        $this->assertTrue($result['reached']);
+        $this->assertCount(2, $result['selections']);
+        $this->assertCount(2, $result['selections']->pluck('fixture.id')->unique());
+        $this->assertSame(6.25, $result['combined_odds']);
+    }
+
     public function test_weekend_picks_span_saturday_and_sunday_only(): void
     {
         $this->seed();

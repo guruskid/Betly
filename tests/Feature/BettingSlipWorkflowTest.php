@@ -181,27 +181,13 @@ class BettingSlipWorkflowTest extends TestCase
             ->assertDontSee('Manual transfer list')
             ->assertSee('Home Team To Score 3 or More Goals in a Row');
 
-        $this->actingAs($user)->post(route('builder.store'), ['bookmaker' => 'betking'])->assertRedirect();
+        $this->actingAs($user)->post(route('builder.store'), ['bookmaker' => 'betking'])
+            ->assertSessionHasErrors('selections');
+        $this->assertDatabaseCount('betting_slips', 0);
 
-        $slip = BettingSlip::latest('id')->firstOrFail();
-        $this->assertSame(1, $slip->selections_count);
-
-        $this->actingAs($user)->post(route('slips.generate', $slip->share_token))->assertRedirect();
-
-        $slip->refresh();
-        $this->assertNull($slip->code);
-        $this->assertSame(BookingCodeStatus::Manual, $slip->code_status);
-        $this->assertDatabaseCount('bookmaker_booking_codes', 0);
-        $this->assertStringContainsString('copy-ready manual transfer list', (string) $slip->meta['booking_message']);
-        $this->assertStringNotContainsString('Nothing was created', (string) $slip->meta['booking_message']);
-        $this->assertStringNotContainsString('remove those markets', (string) $slip->meta['booking_message']);
-
-        $this->actingAs($user)->get(route('slips.show', $slip->share_token))
-            ->assertOk()
-            ->assertSee('How to transfer manually')
-            ->assertSee('copy-ready manual transfer list')
-            ->assertDontSee('Nothing was created')
-            ->assertDontSee('Ready to generate your BetKing code');
+        $this->actingAs($user)->post(route('builder.store'), ['bookmaker' => 'sportybet'])
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('betting_slips', ['bookmaker_integration_id' => BookmakerIntegration::where('slug', 'sportybet')->value('id')]);
     }
 
     public function test_unbookable_market_slip_is_a_final_manual_transfer_without_a_retry_action(): void

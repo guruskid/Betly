@@ -120,7 +120,23 @@ class BookmakerManager
             return $this->directBookmakerCache[$key] = [];
         }
 
-        $coverage = data_get($fixture->external_payload ?? [], 'odds_bookmakers');
+        $coverage = null;
+
+        if (strtolower((string) $fixture->sport) === 'basketball') {
+            $basketballCoverage = data_get($fixture->external_payload ?? [], 'basketball_odds');
+
+            if (is_array($basketballCoverage) && $basketballCoverage !== []) {
+                $coverage = $basketballCoverage;
+            }
+        }
+
+        if ($coverage === null) {
+            $bookmakerCoverage = data_get($fixture->external_payload ?? [], 'odds_bookmakers');
+
+            if (is_array($bookmakerCoverage) && $bookmakerCoverage !== []) {
+                $coverage = $bookmakerCoverage;
+            }
+        }
 
         if (is_array($coverage) && $coverage !== []) {
             $covered = array_map('strval', array_keys($coverage));
@@ -138,6 +154,13 @@ class BookmakerManager
             if (str_starts_with($provider, $slug.':') || $source === $slug) {
                 return $this->directBookmakerCache[$key] = isset($supporting[$slug]) ? [$slug] : [];
             }
+        }
+
+        // Odds sync already tried this fixture and no enabled bookmaker
+        // returned coverage. Treat non-bookmaker-sourced fixtures as unlisted
+        // rather than optimistic.
+        if (data_get($fixture->external_payload ?? [], 'odds_attempted_at') !== null) {
+            return $this->directBookmakerCache[$key] = [];
         }
 
         if (count($supporting) < 2) {

@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Api\Mobile;
 use App\Enums\BookingCodeStatus;
 use App\Http\Controllers\Controller;
 use App\Models\BettingSlip;
+use App\Models\BookmakerIntegration;
+use App\Models\Prediction;
 use App\Services\Bookmakers\BettingSlipService;
+use App\Services\Bookmakers\BookmakerManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -37,6 +40,40 @@ class SlipController extends Controller
             'prediction_ids.*' => ['integer', 'exists:predictions,id'],
             'stake' => ['nullable', 'numeric', 'min:0', 'max:5000000'],
         ]);
+
+        $bookmaker = BookmakerIntegration::query()
+            ->where('slug', $validated['bookmaker'])
+            ->where('is_enabled', true)
+            ->firstOrFail();
+
+        $predictions = Prediction::query()
+            ->with(['fixture', 'market'])
+            ->whereIn('id', $validated['prediction_ids'])
+            ->get();
+
+        $bookmakerManager = app(BookmakerManager::class);
+        $unbookable = $predictions->first(
+            fn (Prediction $prediction): bool => ! in_array(
+                $bookmaker->slug,
+                $bookmakerManager->directBookmakersForFixture(
+                    $prediction->fixture,
+                    (string) $prediction->market?->code,
+                ),
+                true,
+            ),
+        );
+
+        if ($unbookable !== null) {
+            return response()->json([
+                'message' => ($unbookable->fixture?->fixtureLabel() ?? 'A selection')
+                    .' is not currently listed by an enabled bookmaker for a direct code. Remove it and try again.',
+                'errors' => [
+                    'prediction_ids' => [
+                        'This selection cannot be converted into a direct booking code right now.',
+                    ],
+                ],
+            ], 422);
+        }
 
         $slip = $this->slips->create(
             $request->user(),

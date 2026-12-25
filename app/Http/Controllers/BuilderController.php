@@ -378,6 +378,34 @@ class BuilderController extends Controller
             throw ValidationException::withMessages(['selections' => 'Add at least one prediction before generating a slip.']);
         }
 
+        $bookmaker = BookmakerIntegration::query()
+            ->where('slug', $validated['bookmaker'])
+            ->where('is_enabled', true)
+            ->firstOrFail();
+
+        $predictions = Prediction::query()
+            ->with(['fixture', 'market'])
+            ->whereIn('id', $ids)
+            ->get();
+
+        $unbookable = $predictions->first(
+            fn (Prediction $prediction): bool => ! in_array(
+                $bookmaker->slug,
+                $this->bookmakers->directBookmakersForFixture(
+                    $prediction->fixture,
+                    (string) $prediction->market?->code,
+                ),
+                true,
+            ),
+        );
+
+        if ($unbookable !== null) {
+            throw ValidationException::withMessages([
+                'selections' => ($unbookable->fixture?->fixtureLabel() ?? 'A selection')
+                    .' is not currently listed by '.$bookmaker->name.' for a direct code. Remove that pick or choose another bookmaker.',
+            ]);
+        }
+
         $slip = $slips->create($request->user(), $validated['bookmaker'], $ids);
 
         if ($request->user() === null) {

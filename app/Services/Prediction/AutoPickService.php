@@ -17,10 +17,11 @@ use Illuminate\Support\Collection;
 /**
  * Builds a slip automatically for a target total odds and match day.
  *
- * One prediction is chosen per fixture (the highest-probability recommended,
- * accessible and directly bookable call), then a bounded subset search finds
- * the combination whose combined odds land closest to the requested target
- * without exceeding the member's plan selection limit.
+ * At most one prediction is chosen per fixture, but every eligible
+ * recommended call on that fixture is considered so a higher-odds market can
+ * be used when the target needs it. A bounded search finds the combination
+ * whose combined odds land closest to the requested target without exceeding
+ * the member's plan selection limit.
  *
  * Bookmaker odds are used when the feed has them; otherwise the model's fair
  * odds (100 / probability) stand in so the feature still works for fixtures
@@ -60,9 +61,23 @@ class AutoPickService
         [$from, $to] = $this->dateRange($dateFilter);
         $label = $this->dateLabel($dateFilter);
         $maxSelections = max(1, $this->access->maxBuilderSelections($user));
-        $candidates = $this->candidates($user, $from, $to);
+        $groups = $this->candidates($user, $from, $to);
 
-        $chosen = $this->choose($candidates, $maxSelections, $targetOdds);
+        $options = [];
+        $optionGroups = [];
+
+        foreach ($groups as $group) {
+            $indices = [];
+
+            foreach ($group['options'] as $option) {
+                $options[] = $option + ['fixture' => $group['fixture']];
+                $indices[] = count($options) - 1;
+            }
+
+            $optionGroups[] = $indices;
+        }
+
+        $chosen = $this->choose($options, $optionGroups, $maxSelections, $targetOdds);
         $reached = $chosen !== null && $chosen['reached'];
 
         if ($chosen === null) {
@@ -80,7 +95,7 @@ class AutoPickService
         }
 
         $selections = collect($chosen['ids'])
-            ->map(fn (int $index): array => $candidates[$index])
+            ->map(fn (int $index): array => $options[$index])
             ->sortBy(fn (array $candidate): int => $candidate['fixture']->kickoff_at?->timestamp ?? 0)
             ->values();
 
@@ -117,11 +132,13 @@ class AutoPickService
 
     /**
      * @return Collection<int, array{
-     *     prediction: Prediction,
      *     fixture: Fixture,
-     *     odds: float,
-     *     probability: float,
-     *     odds_source: string
+     *     options: array<int, array{
+     *         prediction: Prediction,
+     *         odds: float,
+     *         probability: float,
+     *         odds_source: string
+     *     }>
      * }>
      */
     private function candidates(?User $user, Carbon $from, Carbon $to): Collection
@@ -149,14 +166,16 @@ class AutoPickService
         )->get();
 
         $hasEnabledBookmakers = $this->bookmakers->enabled()->isNotEmpty();
-        $candidates = collect();
+        $groups = collect();
 
         foreach ($fixtures as $fixture) {
             if (! $fixture->isPredictionOpen()) {
                 continue;
             }
 
-            $prediction = $fixture->recommendedPredictions
+            $optionsByOdds = [];
+
+            $predictions = $fixture->recommendedPredictions
                 ->filter(function (Prediction $prediction) use ($fixture, $user, $hasEnabledBookmakers): bool {
                     if ($prediction->isLocked()) {
                         return false;
@@ -179,57 +198,69 @@ class AutoPickService
 
                     return (float) $prediction->probability > 0;
                 })
-                ->sortByDesc(fn (Prediction $prediction): float => (float) $prediction->probability)
-                ->first();
+                ->sortByDesc(fn (Prediction $prediction): float => (float) $prediction->probability);
 
-            if (! $prediction) {
+            foreach ($predictions as $prediction) {
+                $probability = (float) $prediction->probability / 100;
+
+                if ($probability <= 0) {
+                    continue;
+                }
+
+                $bookmakerOdds = $prediction->odds !== null && (float) $prediction->odds > 1.0
+                    ? (float) $prediction->odds
+                    : null;
+
+                $odds = $bookmakerOdds ?? round(1 / $probability, 3);
+
+                if ($odds <= 1.0) {
+                    continue;
+                }
+
+                $oddsCents = (int) round($odds * 100);
+
+                if (isset($optionsByOdds[$oddsCents])) {
+                    continue;
+                }
+
+                $prediction->setRelation('fixture', $fixture);
+
+                $optionsByOdds[$oddsCents] = [
+                    'prediction' => $prediction,
+                    'odds' => $odds,
+                    'probability' => $probability,
+                    'odds_source' => $bookmakerOdds !== null ? 'bookmaker' : 'model',
+                ];
+            }
+
+            if ($optionsByOdds === []) {
                 continue;
             }
 
-            $probability = (float) $prediction->probability / 100;
+            krsort($optionsByOdds);
 
-            if ($probability <= 0) {
-                continue;
-            }
-
-            $bookmakerOdds = $prediction->odds !== null && (float) $prediction->odds > 1.0
-                ? (float) $prediction->odds
-                : null;
-
-            $odds = $bookmakerOdds ?? round(1 / $probability, 3);
-
-            if ($odds <= 1.0) {
-                continue;
-            }
-
-            $prediction->setRelation('fixture', $fixture);
-
-            $candidates->push([
-                'prediction' => $prediction,
+            $groups->push([
                 'fixture' => $fixture,
-                'odds' => $odds,
-                'probability' => $probability,
-                'odds_source' => $bookmakerOdds !== null ? 'bookmaker' : 'model',
+                'options' => array_values($optionsByOdds),
             ]);
         }
 
-        return $candidates
-            ->sortByDesc(fn (array $candidate): float => $candidate['probability'])
-            ->values();
+        return $groups;
     }
 
     /**
-     * Subset-search over capped product buckets to find the combination whose
-     * combined odds are closest to the target from above. If the target cannot
-     * be reached with the plan limit, the largest achievable combination is
-     * returned and marked as short.
+     * Search over capped product buckets, allowing at most one option per
+     * fixture group, to find the combination whose combined odds are closest
+     * to the target from above. If the target cannot be reached with the plan
+     * limit, the largest achievable combination is returned and marked short.
      *
-     * @param  Collection<int, array{prediction: Prediction, fixture: Fixture, odds: float, probability: float, odds_source: string}>  $candidates
+     * @param  array<int, array{prediction: Prediction, fixture: Fixture, odds: float, probability: float, odds_source: string}>  $options
+     * @param  array<int, array<int, int>>  $optionGroups
      * @return array{ids: array<int, int>, reached: bool}|null
      */
-    private function choose(Collection $candidates, int $maxSelections, float $targetOdds): ?array
+    private function choose(array $options, array $optionGroups, int $maxSelections, float $targetOdds): ?array
     {
-        if ($candidates->isEmpty()) {
+        if ($options === []) {
             return null;
         }
 
@@ -249,24 +280,44 @@ class AutoPickService
         /** @var array{product: float, cents: int, probability: float, count: int, ids: array<int, int>}|null $bestAbove */
         $bestAbove = null;
 
-        foreach ($candidates as $index => $candidate) {
-            $previous = $states;
+        foreach ($optionGroups as $indices) {
+            $next = $states;
 
-            foreach ($previous as $state) {
+            foreach ($states as $state) {
                 if ($state['count'] >= $maxSelections) {
                     continue;
                 }
 
-                $newProduct = $state['product'] * $candidate['odds'];
-                $newProbability = $state['probability'] * $candidate['probability'];
-                $newCount = $state['count'] + 1;
-                $newCents = (int) round($newProduct * 100);
-                $newIds = $state['ids'];
-                $newIds[] = $index;
+                foreach ($indices as $optionIndex) {
+                    $candidate = $options[$optionIndex];
 
-                if ($newCents >= $targetCents) {
-                    if ($this->isBetterAbove($bestAbove, $newCents, $newCount, $newProbability, $targetCents)) {
-                        $bestAbove = [
+                    $newProduct = $state['product'] * $candidate['odds'];
+                    $newProbability = $state['probability'] * $candidate['probability'];
+                    $newCount = $state['count'] + 1;
+                    $newCents = (int) round($newProduct * 100);
+                    $newIds = $state['ids'];
+                    $newIds[] = $optionIndex;
+
+                    if ($newCents >= $targetCents) {
+                        if ($this->isBetterAbove($bestAbove, $newCents, $newCount, $newProbability, $targetCents)) {
+                            $bestAbove = [
+                                'product' => $newProduct,
+                                'cents' => $newCents,
+                                'probability' => $newProbability,
+                                'count' => $newCount,
+                                'ids' => $newIds,
+                            ];
+                        }
+
+                        continue;
+                    }
+
+                    $existing = $next[$newCents] ?? null;
+
+                    if ($existing === null
+                        || $newCount < $existing['count']
+                        || ($newCount === $existing['count'] && $newProbability > $existing['probability'])) {
+                        $next[$newCents] = [
                             'product' => $newProduct,
                             'cents' => $newCents,
                             'probability' => $newProbability,
@@ -274,24 +325,10 @@ class AutoPickService
                             'ids' => $newIds,
                         ];
                     }
-
-                    continue;
-                }
-
-                $existing = $states[$newCents] ?? null;
-
-                if ($existing === null
-                    || $newCount < $existing['count']
-                    || ($newCount === $existing['count'] && $newProbability > $existing['probability'])) {
-                    $states[$newCents] = [
-                        'product' => $newProduct,
-                        'cents' => $newCents,
-                        'probability' => $newProbability,
-                        'count' => $newCount,
-                        'ids' => $newIds,
-                    ];
                 }
             }
+
+            $states = $next;
         }
 
         if ($bestAbove !== null) {

@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Billing\SubscriptionService;
 use App\Services\Bookmakers\BettingSlipService;
 use App\Services\Bookmakers\BookingCodeResolver;
+use App\Services\Bookmakers\BookmakerManager;
 use App\Services\Bookmakers\PredictionMatcher;
 use App\Services\Prediction\FixtureFeatureBuilder;
 use App\Services\Prediction\PredictionSettlementService;
@@ -356,6 +357,32 @@ class BasketballMarketTest extends TestCase
 
             return str_contains(json_encode($payload), 'B_OUN@155.5_U');
         });
+    }
+
+    public function test_basketball_fixture_must_have_bookmaker_coverage_for_direct_codes(): void
+    {
+        $this->seed();
+
+        $fixture = $this->basketballFixture();
+        $fixture->update(['external_payload' => [
+            'source' => 'thesportsdb',
+            'odds_attempted_at' => now()->toIso8601String(),
+        ]]);
+
+        $manager = new BookmakerManager;
+        $this->assertFalse($manager->supportsDirectCode($fixture->fresh(), 'team_points'));
+
+        $fixture->update(['external_payload' => [
+            'source' => 'sportybet',
+            'basketball_odds' => [
+                'sportybet' => [
+                    'source' => 'sportybet',
+                    'home_team_points_line' => 85.5,
+                ],
+            ],
+        ]]);
+
+        $this->assertTrue((new BookmakerManager)->supportsDirectCode($fixture->fresh(), 'team_points'));
     }
 
     private function basketballFixture(FixtureStatus $status = FixtureStatus::Scheduled): Fixture

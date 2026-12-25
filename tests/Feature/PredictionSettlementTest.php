@@ -102,6 +102,17 @@ class PredictionSettlementTest extends TestCase
             ['second_half_multigoals', '1_3', '1-3', 'won'],
             ['ht_double_chance', 'home_or_draw', 'Home or Draw', 'won'],
             ['second_half_double_chance', 'draw_or_away', 'Draw or Away', 'won'],
+            ['double_chance_1up', 'home_or_draw', 'Home or Draw', 'won'],
+            ['over_under_5_5', 'under_5_5', 'Under 5.5', 'won'],
+            ['home_win_either_half', 'yes', 'Yes', 'won'],
+            ['away_win_either_half', 'no', 'No', 'won'],
+            ['both_halves_under_1_5', 'no', 'No', 'won'],
+            ['draw_or_btts', 'yes', 'Yes', 'won'],
+            ['home_win_to_nil', 'no', 'No', 'won'],
+            ['away_win_to_nil', 'no', 'No', 'won'],
+            ['excluded_goals_home', '1', '1', 'won'],
+            ['excluded_goals_away', '2', '2', 'won'],
+            ['excluded_goals_first_half', '2', '2', 'won'],
         ];
 
         $predictions = collect($rows)->map(function (array $row) use ($fixture): Prediction {

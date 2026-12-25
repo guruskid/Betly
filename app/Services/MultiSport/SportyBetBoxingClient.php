@@ -147,6 +147,23 @@ class SportyBetBoxingClient
      */
     public function winnerOdds(string $eventId): ?array
     {
+        $odds = $this->eventOdds($eventId);
+
+        if ($odds === null || ! isset($odds['home'], $odds['away'])) {
+            return null;
+        }
+
+        return ['source' => 'sportybet', 'home' => $odds['home'], 'away' => $odds['away']];
+    }
+
+    /**
+     * All currently offered pre-match boxing odds: winner, round total and
+     * whether the fight goes the distance.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function eventOdds(string $eventId): ?array
+    {
         if (trim($eventId) === '') {
             return null;
         }
@@ -181,38 +198,104 @@ class SportyBetBoxingClient
                     return null;
                 }
 
+                $result = ['source' => 'sportybet'];
+
                 foreach ((array) data_get($body, 'data.markets', []) as $market) {
                     if (! is_array($market)) {
                         continue;
                     }
 
-                    if ((string) ($market['id'] ?? '') !== '186' && strtolower((string) ($market['desc'] ?? '')) !== 'winner') {
+                    $marketId = (string) ($market['id'] ?? '');
+                    $description = strtolower((string) ($market['desc'] ?? ''));
+
+                    if ($marketId === '186' || $description === 'winner') {
+                        $odds = [];
+
+                        foreach ((array) ($market['outcomes'] ?? []) as $outcome) {
+                            if (! is_array($outcome) || ! is_numeric($outcome['odds'] ?? null) || (float) $outcome['odds'] <= 1.0) {
+                                continue;
+                            }
+
+                            $outcomeId = (string) ($outcome['id'] ?? '');
+                            $label = strtolower((string) ($outcome['desc'] ?? ''));
+
+                            if ($outcomeId === '4' || str_contains($label, 'home')) {
+                                $odds['home'] = (float) $outcome['odds'];
+                            } elseif ($outcomeId === '5' || str_contains($label, 'away')) {
+                                $odds['away'] = (float) $outcome['odds'];
+                            }
+                        }
+
+                        if (isset($odds['home'], $odds['away'])) {
+                            $result['home'] = $odds['home'];
+                            $result['away'] = $odds['away'];
+                        }
+
                         continue;
                     }
 
-                    $odds = [];
+                    if ($marketId === '18' || $description === 'over/under') {
+                        $line = null;
 
-                    foreach ((array) ($market['outcomes'] ?? []) as $outcome) {
-                        if (! is_array($outcome) || ! is_numeric($outcome['odds'] ?? null) || (float) $outcome['odds'] <= 1.0) {
+                        if (preg_match('/total=([0-9]+(?:\.[0-9]+)?)/', (string) ($market['specifier'] ?? ''), $matches) === 1) {
+                            $line = (float) $matches[1];
+                        }
+
+                        if ($line === null) {
                             continue;
                         }
 
-                        $outcomeId = (string) ($outcome['id'] ?? '');
-                        $label = strtolower((string) ($outcome['desc'] ?? ''));
+                        $prices = [];
 
-                        if ($outcomeId === '4' || str_contains($label, 'home')) {
-                            $odds['home'] = (float) $outcome['odds'];
-                        } elseif ($outcomeId === '5' || str_contains($label, 'away')) {
-                            $odds['away'] = (float) $outcome['odds'];
+                        foreach ((array) ($market['outcomes'] ?? []) as $outcome) {
+                            if (! is_array($outcome) || ! is_numeric($outcome['odds'] ?? null) || (float) $outcome['odds'] <= 1.0) {
+                                continue;
+                            }
+
+                            $outcomeId = (string) ($outcome['id'] ?? '');
+                            $label = strtolower((string) ($outcome['desc'] ?? ''));
+
+                            if ($outcomeId === '12' || str_contains($label, 'over')) {
+                                $prices['over'] = (float) $outcome['odds'];
+                            } elseif ($outcomeId === '13' || str_contains($label, 'under')) {
+                                $prices['under'] = (float) $outcome['odds'];
+                            }
                         }
+
+                        if (isset($prices['over'], $prices['under'])) {
+                            $result['total_rounds'] = ['line' => $line] + $prices;
+                        }
+
+                        continue;
                     }
 
-                    if (isset($odds['home'], $odds['away'])) {
-                        return ['source' => 'sportybet'] + $odds;
+                    if ($marketId === '911'
+                        || str_contains($description, 'go the distance')
+                        || str_contains($description, 'goes the distance')) {
+                        $prices = [];
+
+                        foreach ((array) ($market['outcomes'] ?? []) as $outcome) {
+                            if (! is_array($outcome) || ! is_numeric($outcome['odds'] ?? null) || (float) $outcome['odds'] <= 1.0) {
+                                continue;
+                            }
+
+                            $outcomeId = (string) ($outcome['id'] ?? '');
+                            $label = strtolower((string) ($outcome['desc'] ?? ''));
+
+                            if ($outcomeId === '74' || $label === 'yes' || str_contains($label, 'yes')) {
+                                $prices['yes'] = (float) $outcome['odds'];
+                            } elseif ($outcomeId === '76' || $label === 'no' || str_contains($label, 'no')) {
+                                $prices['no'] = (float) $outcome['odds'];
+                            }
+                        }
+
+                        if (isset($prices['yes'], $prices['no'])) {
+                            $result['fight_goes_distance'] = $prices;
+                        }
                     }
                 }
 
-                return null;
+                return count($result) > 1 ? $result : null;
             } catch (Throwable $exception) {
                 Log::warning('SportyBet boxing event request failed', [
                     'event_id' => $eventId,

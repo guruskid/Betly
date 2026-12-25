@@ -6,6 +6,7 @@ use App\Models\Fixture;
 use App\Services\Bookmakers\Bet9jaBooker;
 use App\Services\Bookmakers\BetKingBooker;
 use App\Services\Bookmakers\SportyBetBooker;
+use Carbon\Carbon;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -27,10 +28,32 @@ class SyncMarketOdds extends Command
             ->upcoming()
             ->real()
             ->whereBetween('kickoff_at', [now(), now()->addDays($days)])
-            ->with(['league', 'homeTeam', 'awayTeam'])
-            ->orderBy('kickoff_at')
-            ->limit($limit)
-            ->get();
+            ->get()
+            ->filter(function (Fixture $fixture): bool {
+                $payload = $fixture->external_payload ?? [];
+                $map = data_get($payload, 'odds_bookmakers');
+
+                if (! is_array($map) || $map === []) {
+                    $attempted = data_get($payload, 'odds_attempted_at');
+
+                    return ! is_string($attempted)
+                        || Carbon::parse($attempted)->lt(now()->subMinutes(30));
+                }
+
+                $updated = data_get($payload, 'odds_updated_at');
+
+                return ! is_string($updated)
+                    || Carbon::parse($updated)->lt(now()->subHours(6));
+            })
+            ->sortBy(fn (Fixture $fixture): string => sprintf(
+                '%d-%010d',
+                (is_array(data_get($fixture->external_payload ?? [], 'odds_bookmakers'))
+                    && data_get($fixture->external_payload ?? [], 'odds_bookmakers') !== []) ? 1 : 0,
+                $fixture->kickoff_at->timestamp,
+            ))
+            ->take($limit)
+            ->values()
+            ->load(['league', 'homeTeam', 'awayTeam']);
 
         $updated = 0;
         $missing = 0;
@@ -52,6 +75,9 @@ class SyncMarketOdds extends Command
                 ]);
 
                 if ($basketball === []) {
+                    $payload = $fixture->external_payload ?? [];
+                    $payload['odds_attempted_at'] = now()->toIso8601String();
+                    $fixture->forceFill(['external_payload' => $payload])->save();
                     $missing++;
 
                     continue;
@@ -81,6 +107,9 @@ class SyncMarketOdds extends Command
             ]);
 
             if ($bookmakers === []) {
+                $payload = $fixture->external_payload ?? [];
+                $payload['odds_attempted_at'] = now()->toIso8601String();
+                $fixture->forceFill(['external_payload' => $payload])->save();
                 $missing++;
 
                 continue;

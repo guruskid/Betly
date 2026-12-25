@@ -47,10 +47,12 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
   bool _requesting = false;
   RemoteSlip? _remote;
   String? _requestError;
+  List<BuilderSelection>? _selectionSnapshot;
 
   Future<void> _generate() async {
     FocusScope.of(context).unfocus();
     final state = AppScope.read(context);
+    final selections = List<BuilderSelection>.from(state.selections);
     if (!state.isSignedIn) {
       await showSignInPrompt(
         context,
@@ -70,11 +72,6 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
       );
       return;
     }
-    final unsupported = unsupportedMarkets(_bookmaker, state.selections);
-    if (unsupported.isNotEmpty) {
-      await _showUnsupportedMarkets(context, unsupported, state.selections);
-      return;
-    }
     setState(() {
       _requesting = true;
       _requestError = null;
@@ -86,6 +83,7 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
         return;
       }
       setState(() {
+        _selectionSnapshot = selections;
         _remote = slip;
         _submitted = true;
       });
@@ -109,75 +107,6 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
       if (mounted) {
         setState(() => _requesting = false);
       }
-    }
-  }
-
-  Future<void> _showUnsupportedMarkets(
-    BuildContext context,
-    List<String> markets,
-    List<BuilderSelection> selections,
-  ) async {
-    final colors = context.colors;
-    final alternatives = bookmakersSupporting(
-      selections,
-    ).where((bookmaker) => bookmaker != _bookmaker).toList();
-
-    final selected = await showModalBottomSheet<Bookmaker>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                'Market not available',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '${_bookmaker.label} cannot book ${markets.join(', ')} automatically. '
-                '${alternatives.isEmpty ? 'No supported bookmaker covers this full slip, so copy those picks into the bookmaker app manually.' : 'Switch bookmaker or copy those picks manually.'}',
-                style: TextStyle(
-                  fontFamily: AppTheme.bodyFamily,
-                  fontSize: 12.5,
-                  height: 1.55,
-                  color: colors.muted,
-                ),
-              ),
-              if (alternatives.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 14),
-                for (final alternative in alternatives)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: () =>
-                            Navigator.of(context).pop(alternative),
-                        child: Text('Switch to ${alternative.label}'),
-                      ),
-                    ),
-                  ),
-              ],
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Keep the manual transfer'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    if (selected != null && mounted) {
-      setState(() => _bookmaker = selected);
     }
   }
 
@@ -219,23 +148,144 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
     }
   }
 
-  void _reset() {
+  Future<void> _openChangeBookmaker() async {
+    final selections = _selectionSnapshot ?? AppScope.read(context).selections;
+    if (selections.isEmpty) {
+      return;
+    }
+    final alternatives = bookmakersSupporting(
+      selections,
+    ).where((bookmaker) => bookmaker != _bookmaker).toList();
+
+    if (alternatives.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No other bookmaker can create a direct code for these selections.',
+            ),
+            duration: Duration(milliseconds: 2200),
+          ),
+        );
+      return;
+    }
+
+    final selected = await showModalBottomSheet<Bookmaker>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final colors = sheetContext.colors;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Change bookmaker',
+                  style: Theme.of(sheetContext).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Only bookmakers that can create a real code for every '
+                  'selection are shown.',
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFamily,
+                    fontSize: 11,
+                    height: 1.45,
+                    color: colors.muted,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final alternative in alternatives)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () =>
+                            Navigator.of(sheetContext).pop(alternative),
+                        icon: const Icon(
+                          Icons.verified_user_outlined,
+                          size: 16,
+                        ),
+                        label: Text('Use ${alternative.label} · real code'),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: const Text('Keep ${_bookmaker.label}'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (selected == null || !mounted) {
+      return;
+    }
+
+    await _switchBookmaker(selected, selections);
+  }
+
+  Future<void> _switchBookmaker(
+    Bookmaker bookmaker,
+    List<BuilderSelection> selections,
+  ) async {
     setState(() {
-      _submitted = false;
-      _remote = null;
+      _requesting = true;
       _requestError = null;
     });
+
+    try {
+      final slip = await AppScope.read(
+        context,
+      ).createSlipForSelections(bookmaker, selections);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _bookmaker = bookmaker;
+        _selectionSnapshot = selections;
+        _remote = slip;
+        _submitted = true;
+      });
+    } on AppException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _requestError = error.message);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _requestError = 'The bookmaker could not be changed.');
+    } finally {
+      if (mounted) {
+        setState(() => _requesting = false);
+      }
+    }
   }
 
   Future<void> _copy(AppState state, {bool codeOnly = false}) async {
     final buffer = StringBuffer();
+    final selections = _selectionSnapshot ?? state.selections;
     if (codeOnly && _remote?.hasConfirmedCode == true) {
       buffer.write(_remote!.code);
     } else {
       buffer
         ..writeln('Betly slip · ${_bookmaker.label}')
         ..writeln(
-          'Combined probability: ${state.combinedProbability.toStringAsFixed(1)}%',
+          'Combined probability: ${(_remote?.combinedProbability ?? state.combinedProbability).toStringAsFixed(1)}%',
         );
       if (_remote?.hasConfirmedCode == true) {
         buffer.writeln('Code: ${_remote!.code}');
@@ -244,8 +294,8 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
         buffer.writeln('Slip: ${_remote!.shareUrl}');
       }
       buffer.writeln();
-      for (var index = 0; index < state.selections.length; index++) {
-        final selection = state.selections[index];
+      for (var index = 0; index < selections.length; index++) {
+        final selection = selections[index];
         buffer.writeln(
           '${index + 1}. ${selection.fixture.label} | '
           '${selection.prediction.marketName} · ${selection.prediction.outcomeLabel} | '
@@ -271,7 +321,8 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final selections = state.selections;
+    final selections = _selectionSnapshot ?? state.selections;
+    final blockers = directBookingBlockers(_bookmaker, selections);
 
     return Scaffold(
       body: SafeArea(
@@ -300,6 +351,8 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                 title: _submitted ? 'Slip ready' : 'Create slip',
                 subtitle: _submitted
                     ? 'Review the slip, then open ${_bookmaker.label}, enter your own stake and place it.'
+                    : blockers.isNotEmpty
+                    ? 'One or more picks need a manual transfer list. Betly will save the slip and keep every selection.'
                     : 'Choose the bookmaker and request the code. You will enter your stake on the bookmaker site.',
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
               ),
@@ -316,6 +369,7 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
         submitted: _submitted,
         requesting: _requesting,
         bookmaker: _bookmaker,
+        manualOnly: blockers.isNotEmpty,
         onGenerate: selections.isEmpty ? null : _generate,
         onDone: () => Navigator.of(context).pop(),
         onCopy: () => _copy(state),
@@ -332,6 +386,11 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
     final fairOdds = state.combinedProbability > 0
         ? 100 / state.combinedProbability
         : 0.0;
+    final blockers = directBookingBlockers(_bookmaker, selections);
+    final directBookmakers = bookmakersSupporting(selections);
+    final selectableBookmakers = directBookmakers.isNotEmpty
+        ? directBookmakers
+        : Bookmaker.values;
     return <Widget>[
       SliverToBoxAdapter(
         child: Padding(
@@ -484,25 +543,29 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                 const SizedBox(height: 8),
                 Row(
                   children: <Widget>[
-                    for (var index = 0; index < Bookmaker.values.length; index++) ...<Widget>[
+                    for (var index = 0;
+                        index < selectableBookmakers.length;
+                        index++) ...<Widget>[
                       Expanded(
                         child: BookmakerOption(
-                          bookmaker: Bookmaker.values[index],
-                          selected: _bookmaker == Bookmaker.values[index],
+                          bookmaker: selectableBookmakers[index],
+                          selected: _bookmaker == selectableBookmakers[index],
                           onTap: () => setState(
-                            () => _bookmaker = Bookmaker.values[index],
+                            () => _bookmaker = selectableBookmakers[index],
                           ),
                         ),
                       ),
-                      if (index < Bookmaker.values.length - 1)
+                      if (index < selectableBookmakers.length - 1)
                         const SizedBox(width: 7),
                     ],
                   ],
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'A code is requested for the bookmaker you choose. '
-                  'Bet9ja, BetKing and SportyBet are supported.',
+                  'A direct booking code is requested for the bookmaker you '
+                  'choose. Only bookmakers that can create a real code are shown '
+                  'when available; markets more than $kBookmakerListingWindowDays days away '
+                  'fall back to a manual transfer list.',
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFamily,
                     fontSize: 9.5,
@@ -510,15 +573,16 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                     color: colors.faint,
                   ),
                 ),
-                if (unsupportedMarkets(_bookmaker, selections).isNotEmpty) ...<Widget>[
+                if (blockers.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 10),
                   InfoBanner(
                     tone: InfoTone.amber,
                     icon: Icons.info_outline_rounded,
                     message:
-                        '${_bookmaker.label} cannot book these markets automatically: '
-                        '${unsupportedMarkets(_bookmaker, selections).join(', ')}. '
-                        'Switch bookmaker above or use the manual transfer list.',
+                        '${_bookmaker.label} cannot create a direct code for: '
+                        '${blockers.join(', ')}. Betly will still create the '
+                        'slip and give you a copy-ready manual transfer list. '
+                        'No fake code is generated.',
                   ),
                 ],
               ],
@@ -549,6 +613,10 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
     final accent = bookmakerAccent(_bookmaker, colors);
     final remote = _remote;
     final confirmed = remote?.hasConfirmedCode == true;
+    final retryable = !confirmed
+        && remote != null
+        && (remote.codeStatus != 'manual'
+            || (remote.codeMessage ?? '').contains('45 days away'));
 
     return <Widget>[
       SliverToBoxAdapter(
@@ -749,7 +817,7 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                   alignment: Alignment.centerLeft,
                   child: Row(
                     children: <Widget>[
-                      if (!confirmed && remote != null)
+                      if (retryable)
                         TextButton.icon(
                           onPressed: _requesting ? null : _retry,
                           icon: _requesting
@@ -764,7 +832,7 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                           label: const Text('Try again'),
                         ),
                       TextButton(
-                        onPressed: _reset,
+                        onPressed: _requesting ? null : _openChangeBookmaker,
                         child: const Text('Change bookmaker'),
                       ),
                     ],
@@ -911,6 +979,7 @@ class _CheckoutBar extends StatelessWidget {
     required this.submitted,
     required this.requesting,
     required this.bookmaker,
+    required this.manualOnly,
     required this.onGenerate,
     required this.onDone,
     required this.onCopy,
@@ -919,6 +988,7 @@ class _CheckoutBar extends StatelessWidget {
   final bool submitted;
   final bool requesting;
   final Bookmaker bookmaker;
+  final bool manualOnly;
   final VoidCallback? onGenerate;
   final VoidCallback onDone;
   final VoidCallback onCopy;
@@ -972,8 +1042,12 @@ class _CheckoutBar extends StatelessWidget {
                       ),
                 label: Text(
                   requesting
-                      ? 'Requesting code'
-                      : 'Generate ${bookmaker.label} code',
+                      ? (manualOnly
+                            ? 'Creating manual slip'
+                            : 'Requesting code')
+                      : (manualOnly
+                            ? 'Create ${bookmaker.label} manual slip'
+                            : 'Generate ${bookmaker.label} code'),
                 ),
               ),
       ),

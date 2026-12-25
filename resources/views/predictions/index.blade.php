@@ -199,6 +199,10 @@
                                         <span class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#edf4ee] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047]" title="{{ $pick->outcome_label }} is in your slip">
                                             <i data-lucide="check" class="h-2.5 w-2.5"></i> Added
                                         </span>
+                                    @elseif (! $pick->isDirectlyBookable($fixture))
+                                        <span class="inline-flex items-center gap-1 rounded-md border border-[#e3e8e2] bg-[#fbfcfa] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-slate-500" title="No enabled bookmaker currently lists this fixture and market for a direct code">
+                                            {{ $fixture->isWithinBookmakerListingWindow() ? 'Unavailable' : 'Listed later' }}
+                                        </span>
                                     @else
                                         <form method="POST" action="{{ route('builder.add', $pick) }}" data-builder-add>
                                             @csrf

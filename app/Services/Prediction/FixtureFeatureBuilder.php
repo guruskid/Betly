@@ -50,6 +50,8 @@ class FixtureFeatureBuilder
                 'sport' => $sport,
                 'kickoff_at' => $kickoff->toIso8601String(),
                 'data_source' => $this->dataSource($fixture),
+                'round' => $fixture->round,
+                'tournament' => data_get($fixture->external_payload, 'tournament'),
             ],
             'home' => $home,
             'away' => $away,
@@ -504,19 +506,25 @@ class FixtureFeatureBuilder
     private function marketFeatures(Fixture $fixture): array
     {
         $lines = $this->basketballLineFeatures($fixture);
+        $darts = $this->dartsMarketFeatures($fixture);
+        $boxing = $this->boxingMarketFeatures($fixture);
         $odds = $fixture->external_payload['consensus_odds']
             ?? $fixture->external_payload['odds']
             ?? null;
 
         if (! is_array($odds)) {
             return [
-                'available' => false,
+                'available' => $darts['first_leg_checkout_under_probability'] !== null
+                    || $boxing['boxing_total_rounds_over_probability'] !== null
+                    || $boxing['boxing_goes_distance_yes_probability'] !== null,
                 'home_probability' => null,
                 'draw_probability' => null,
                 'away_probability' => null,
                 'over_2_5_probability' => null,
                 'overround' => null,
                 ...$lines,
+                ...$darts,
+                ...$boxing,
             ];
         }
 
@@ -536,6 +544,8 @@ class FixtureFeatureBuilder
                 'over_2_5_probability' => null,
                 'overround' => round($inverse, 4),
                 ...$lines,
+                ...$darts,
+                ...$boxing,
             ];
         }
 
@@ -548,6 +558,8 @@ class FixtureFeatureBuilder
                 'over_2_5_probability' => null,
                 'overround' => null,
                 ...$lines,
+                ...$darts,
+                ...$boxing,
             ];
         }
 
@@ -561,6 +573,84 @@ class FixtureFeatureBuilder
             'over_2_5_probability' => $over !== null ? round(1 / $over, 4) : null,
             'overround' => round($inverse, 4),
             ...$lines,
+            ...$darts,
+            ...$boxing,
+        ];
+    }
+
+    /**
+     * @return array{boxing_total_rounds_line: ?float, boxing_total_rounds_over_probability: ?float, boxing_goes_distance_yes_probability: ?float}
+     */
+    private function boxingMarketFeatures(Fixture $fixture): array
+    {
+        $empty = [
+            'boxing_total_rounds_line' => null,
+            'boxing_total_rounds_over_probability' => null,
+            'boxing_goes_distance_yes_probability' => null,
+        ];
+
+        $boxing = $fixture->external_payload['odds'] ?? null;
+
+        if (! is_array($boxing)) {
+            return $empty;
+        }
+
+        $totalRounds = $boxing['total_rounds'] ?? null;
+
+        if (is_array($totalRounds)) {
+            $over = $this->numericOdd($totalRounds['over'] ?? null);
+            $under = $this->numericOdd($totalRounds['under'] ?? null);
+
+            if ($over !== null && $under !== null && is_numeric($totalRounds['line'] ?? null)) {
+                $inverse = (1 / $over) + (1 / $under);
+                $empty['boxing_total_rounds_line'] = (float) $totalRounds['line'];
+                $empty['boxing_total_rounds_over_probability'] = round((1 / $over) / $inverse, 4);
+            }
+        }
+
+        $distance = $boxing['fight_goes_distance'] ?? null;
+
+        if (is_array($distance)) {
+            $yes = $this->numericOdd($distance['yes'] ?? null);
+            $no = $this->numericOdd($distance['no'] ?? null);
+
+            if ($yes !== null && $no !== null) {
+                $inverse = (1 / $yes) + (1 / $no);
+                $empty['boxing_goes_distance_yes_probability'] = round((1 / $yes) / $inverse, 4);
+            }
+        }
+
+        return $empty;
+    }
+
+    /**
+     * @return array{first_leg_checkout_under_probability: ?float, first_leg_checkout_line: ?float}
+     */
+    private function dartsMarketFeatures(Fixture $fixture): array
+    {
+        $empty = [
+            'first_leg_checkout_under_probability' => null,
+            'first_leg_checkout_line' => null,
+        ];
+
+        $darts = $fixture->external_payload['darts_odds'] ?? null;
+
+        if (! is_array($darts)) {
+            return $empty;
+        }
+
+        $under = $this->numericOdd($darts['under'] ?? null);
+        $over = $this->numericOdd($darts['over'] ?? null);
+
+        if ($under === null || $over === null) {
+            return $empty;
+        }
+
+        $inverse = (1 / $under) + (1 / $over);
+
+        return [
+            'first_leg_checkout_under_probability' => round((1 / $under) / $inverse, 4),
+            'first_leg_checkout_line' => is_numeric($darts['line'] ?? null) ? (float) $darts['line'] : 40.5,
         ];
     }
 

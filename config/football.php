@@ -49,6 +49,7 @@ return [
     // fixtures belong to, so the supplement feed attaches to a competition the
     // primary provider already created instead of duplicating it.
     'api_football_leagues' => [
+        39 => ['name' => 'Premier League', 'country' => 'England'],
         283 => ['name' => 'Romanian Liga I', 'country' => 'Romania'],
         284 => ['name' => 'Romanian Liga II', 'country' => 'Romania'],
         383 => ['name' => 'Israeli Premier League', 'country' => 'Israel'],
@@ -92,6 +93,11 @@ return [
         848 => ['name' => 'UEFA Conference League', 'country' => 'World'],
         274 => ['name' => 'Liga 1 Indonesia', 'country' => 'Indonesia'],
         340 => ['name' => 'V.League 1', 'country' => 'Vietnam'],
+        398 => ['name' => 'Bangladesh Premier League', 'country' => 'Bangladesh'],
+        297 => ['name' => 'Thai League 2', 'country' => 'Thailand'],
+        111 => ['name' => 'FAW Championship', 'country' => 'Wales'],
+        407 => ['name' => 'NIFL Championship', 'country' => 'Northern Ireland'],
+        186 => ['name' => 'Ligue 1 Algeria', 'country' => 'Algeria'],
         202 => ['name' => 'Ligue 1 Tunisia', 'country' => 'Tunisia'],
         187 => ['name' => 'Ligue 2 Algeria', 'country' => 'Algeria'],
         303 => ['name' => 'UAE Division 1', 'country' => 'United Arab Emirates'],

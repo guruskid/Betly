@@ -17,6 +17,7 @@ use App\Services\TwoFactorAuthenticationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -728,6 +729,58 @@ class MobileApiTest extends TestCase
         ]);
     }
 
+    public function test_mobile_unbookable_market_stays_analysis_only_and_never_becomes_best_pick(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+        $matchResult = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $unbookable = PredictionMarket::where('code', 'ht_over_under_3_5')->firstOrFail();
+
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $matchResult->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 58,
+            'data_quality' => 0.9,
+            'is_recommended' => true,
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $unbookable->id,
+            'outcome_code' => 'under_3_5',
+            'outcome_label' => 'Under 3.5 First-Half Goals',
+            'probability' => 95,
+            'data_quality' => 0.9,
+            'is_recommended' => true,
+        ]);
+
+        $proUser = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $proUser,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $predictions = collect(
+            $this->withToken($this->tokenFor($proUser))
+                ->getJson("/api/v1/mobile/fixtures/{$fixture->id}")
+                ->assertOk()
+                ->json('data.predictions'),
+        )->keyBy('outcome_label');
+
+        $this->assertTrue($predictions['Home Win']['recommended']);
+        $this->assertTrue($predictions['Home Win']['is_best']);
+        $this->assertTrue($predictions['Home Win']['direct_bookable']);
+
+        $this->assertFalse($predictions['Under 3.5 First-Half Goals']['recommended']);
+        $this->assertFalse($predictions['Under 3.5 First-Half Goals']['is_best']);
+        $this->assertFalse($predictions['Under 3.5 First-Half Goals']['direct_bookable']);
+    }
+
     public function test_saved_prediction_can_be_toggled_and_listed(): void
     {
         $this->seed();
@@ -836,6 +889,49 @@ class MobileApiTest extends TestCase
             ->getJson('/api/v1/mobile/slips/'.$shareToken)
             ->assertOk()
             ->assertJsonPath('data.share_token', $shareToken);
+    }
+
+    public function test_mobile_far_future_goal_streak_slip_returns_manual_listing_message(): void
+    {
+        $this->seed();
+        Http::fake();
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+        $token = $this->tokenFor($user);
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDays(120),
+            'status' => FixtureStatus::Scheduled,
+        ]);
+        $market = PredictionMarket::where('code', 'away_team_streak_3')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'no',
+            'outcome_label' => 'No',
+            'probability' => 91,
+            'is_recommended' => true,
+        ]);
+
+        $response = $this->withToken($token)
+            ->postJson('/api/v1/mobile/slips', [
+                'bookmaker' => 'sportybet',
+                'prediction_ids' => [$prediction->id],
+                'stake' => 1000,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.code', null)
+            ->assertJsonPath('data.code_status', 'manual')
+            ->assertJsonPath('data.code_label', 'Manual transfer');
+
+        $message = (string) $response->json('data.code_message');
+        $this->assertStringContainsString('more than 45 days away', $message);
+        $this->assertStringContainsString('copy-ready manual transfer list', $message);
+        $this->assertStringContainsString('No code was fabricated', $message);
+        $this->assertDatabaseCount('bookmaker_booking_codes', 0);
     }
 
     public function test_mobile_registration_and_public_plans(): void

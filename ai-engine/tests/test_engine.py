@@ -307,6 +307,38 @@ def test_markets_are_consistent_with_the_goal_distribution() -> None:
     for code in ("multigoals", "second_half_multigoals", "home_multigoals", "away_multigoals"):
         assert {outcome.code for outcome in markets[code].outcomes} == {"1_3", "2_4", "2_5"}
 
+    assert "over_under_5_5" in markets
+    assert sum(outcome.probability for outcome in markets["over_under_5_5"].outcomes) == pytest.approx(100.0, abs=0.05)
+    assert {outcome.code for outcome in markets["double_chance_1up"].outcomes} == {"home_or_draw", "draw_or_away"}
+    one_up_home = next(outcome for outcome in markets["double_chance_1up"].outcomes if outcome.code == "home_or_draw")
+    double_chance_home = next(outcome for outcome in markets["double_chance"].outcomes if outcome.code == "home_or_draw")
+    assert one_up_home.probability >= double_chance_home.probability
+    for code in (
+        "home_win_either_half",
+        "away_win_either_half",
+        "both_halves_under_1_5",
+        "draw_or_btts",
+        "home_win_to_nil",
+        "away_win_to_nil",
+    ):
+        assert sum(outcome.probability for outcome in markets[code].outcomes) == pytest.approx(100.0, abs=0.05)
+    for code in ("excluded_goals_home", "excluded_goals_away", "excluded_goals_first_half"):
+        assert {outcome.code for outcome in markets[code].outcomes} == {"0", "1", "2", "3plus"}
+        assert all(0.1 <= outcome.probability <= 99.9 for outcome in markets[code].outcomes)
+
+    darts_features = make_features().model_copy(deep=True)
+    darts_features.fixture.sport = "darts"
+    darts_features.market.available = True
+    darts_features.market.first_leg_checkout_under_probability = 0.60
+    darts_features.market.first_leg_checkout_line = 40.5
+    from app.model_store import predict_other_sport
+
+    darts_prediction = predict_other_sport(darts_features, None, "darts")
+    checkout_market = next(m for m in darts_prediction.markets if m.code == "first_leg_checkout_total")
+    assert {o.code for o in checkout_market.outcomes} == {"over", "under"}
+    assert sum(o.probability for o in checkout_market.outcomes) == pytest.approx(100.0, abs=0.05)
+    assert next(o for o in checkout_market.outcomes if o.code == "under").probability == pytest.approx(60.0, abs=0.05)
+
     result_total = sum(outcome.probability for outcome in markets["match_result"].outcomes)
     assert result_total == pytest.approx(100.0, abs=0.05)
 
@@ -323,6 +355,257 @@ def test_markets_are_consistent_with_the_goal_distribution() -> None:
     assert all(0 <= outcome.probability <= 100 for outcome in all_outcomes)
     assert all(outcome.explanation for outcome in all_outcomes)
     assert any(outcome.confidence == "high" for outcome in all_outcomes)
+
+
+def test_ice_hockey_derived_markets_use_regulation_distribution() -> None:
+    from app.model_store import predict_other_sport
+
+    features = make_features().model_copy(deep=True)
+    features.fixture.sport = "ice_hockey"
+    features.home.goals_for = 31
+    features.home.goals_against = 24
+    features.home.home_goals_for = 18
+    features.home.home_goals_against = 11
+    features.home.away_goals_for = 13
+    features.home.away_goals_against = 13
+    features.away.goals_for = 28
+    features.away.goals_against = 29
+    features.away.home_goals_for = 16
+    features.away.home_goals_against = 14
+    features.away.away_goals_for = 12
+    features.away.away_goals_against = 15
+    features.league.avg_home_goals = 3.1
+    features.league.avg_away_goals = 2.7
+    features.league.avg_total_goals = 5.8
+    features.league.sample_size = 120
+
+    prediction = predict_other_sport(features, None, "ice_hockey")
+    markets = {market.code: market for market in prediction.markets}
+
+    assert {"match_result", "double_chance", "home_team_goals", "away_team_goals"} <= markets.keys()
+    double_chance = {outcome.code: outcome.probability for outcome in markets["double_chance"].outcomes}
+    assert set(double_chance) == {"home_or_draw", "home_or_away", "draw_or_away"}
+    assert all(0.1 <= probability <= 99.9 for probability in double_chance.values())
+    # The three double-chance selections overlap, and the regulation draw
+    # probability is recovered by inclusion-exclusion.
+    draw_probability = (
+        double_chance["home_or_draw"]
+        + double_chance["draw_or_away"]
+        - double_chance["home_or_away"]
+    ) / 2.0
+    assert 5.0 < draw_probability < 40.0
+    for code in ("home_team_goals", "away_team_goals"):
+        outcomes = markets[code].outcomes
+        assert [outcome.code for outcome in outcomes] == ["over", "under"]
+        assert sum(outcome.probability for outcome in outcomes) == pytest.approx(100.0, abs=0.05)
+        assert all(outcome.predicted_value is not None and outcome.residual_std is not None for outcome in outcomes)
+
+
+def test_tennis_derived_markets_cover_sets_games_and_score() -> None:
+    from app.model_store import predict_other_sport
+
+    features = make_features().model_copy(deep=True)
+    features.fixture.sport = "tennis"
+    features.fixture.league = "ATP Tour"
+    features.fixture.round = "Wimbledon · Men's Singles"
+    features.fixture.tournament = "Wimbledon"
+    features.home.wins = 8
+    features.home.losses = 2
+    features.home.goals_for = 18
+    features.home.goals_against = 8
+    features.home.points_per_game = 2.4
+    features.home.recent_points_per_game = 2.5
+    features.home.recent_goals_for = 1.8
+    features.home.recent_goals_against = 0.8
+    features.away.wins = 5
+    features.away.losses = 5
+    features.away.goals_for = 12
+    features.away.goals_against = 12
+    features.away.points_per_game = 1.5
+    features.away.recent_points_per_game = 1.4
+    features.away.recent_goals_for = 1.2
+    features.away.recent_goals_against = 1.3
+    features.league.avg_home_goals = 1.0
+    features.league.avg_away_goals = 1.0
+    features.league.avg_total_goals = 2.0
+
+    prediction = predict_other_sport(features, None, "tennis")
+    markets = {market.code: market for market in prediction.markets}
+
+    assert {"match_result", "set_winner", "correct_score", "total_sets", "total_games", "game_handicap"} <= markets.keys()
+    match_result = {outcome.code: outcome.probability for outcome in markets["match_result"].outcomes}
+    set_winner = {outcome.code: outcome.probability for outcome in markets["set_winner"].outcomes}
+    assert set(set_winner) == {"home", "away"}
+    assert set_winner["home"] + set_winner["away"] == pytest.approx(100.0, abs=0.05)
+    assert 50.0 < set_winner["home"] < match_result["home"]
+    correct_score = markets["correct_score"].outcomes
+    assert {outcome.code for outcome in correct_score} == {"3_0", "3_1", "3_2", "2_3", "1_3", "0_3"}
+    assert sum(outcome.probability for outcome in correct_score) == pytest.approx(100.0, abs=0.15)
+    home_correct_score = sum(outcome.probability for outcome in correct_score if outcome.code.startswith("3_"))
+    assert home_correct_score == pytest.approx(match_result["home"], abs=0.3)
+    for code in ("total_sets", "total_games", "game_handicap"):
+        outcomes = markets[code].outcomes
+        assert len(outcomes) == 2
+        assert sum(outcome.probability for outcome in outcomes) == pytest.approx(100.0, abs=0.05)
+        assert all(outcome.predicted_value is not None and outcome.residual_std is not None for outcome in outcomes)
+
+    best_of_three = features.model_copy(deep=True)
+    best_of_three.fixture.round = "ATP Tour · Semi-final · Men's Singles"
+    best_of_three.fixture.tournament = "ATP Tour"
+    best_of_three_prediction = predict_other_sport(best_of_three, None, "tennis")
+    best_of_three_markets = {market.code: market for market in best_of_three_prediction.markets}
+    assert {outcome.code for outcome in best_of_three_markets["correct_score"].outcomes} == {"2_0", "2_1", "1_2", "0_2"}
+    best_of_five_games = markets["total_games"].outcomes[0].predicted_value or 0.0
+    best_of_three_games = best_of_three_markets["total_games"].outcomes[0].predicted_value or 0.0
+    assert best_of_five_games > best_of_three_games
+
+
+def test_tennis_market_prior_drives_probabilities_and_data_quality() -> None:
+    from app.model_store import predict_other_sport
+
+    features = make_features().model_copy(deep=True)
+    features.fixture.sport = "tennis"
+    features.fixture.league = "ITF M15 Bali"
+    features.home.matches = 0
+    features.away.matches = 0
+    features.home.wins = 0
+    features.away.wins = 0
+    features.home.recent_points_per_game = None
+    features.away.recent_points_per_game = None
+    features.market.available = True
+    features.market.home_probability = 0.62
+    features.market.away_probability = 0.38
+
+    prediction = predict_other_sport(features, None, "tennis")
+    markets = {market.code: market for market in prediction.markets}
+    match_result = {outcome.code: outcome.probability for outcome in markets["match_result"].outcomes}
+    set_winner = {outcome.code: outcome.probability for outcome in markets["set_winner"].outcomes}
+
+    assert prediction.data_quality >= 0.35
+    assert match_result["home"] == pytest.approx(62.0, abs=0.05)
+    assert match_result["away"] == pytest.approx(38.0, abs=0.95)
+    assert set_winner["home"] > 50.0
+    assert set_winner["home"] + set_winner["away"] == pytest.approx(100.0, abs=0.05)
+
+
+def test_boxing_market_prior_drives_round_and_distance_markets() -> None:
+    from app.model_store import predict_other_sport
+
+    features = make_features().model_copy(deep=True)
+    features.fixture.sport = "boxing"
+    features.market.available = True
+    features.market.home_probability = 0.62
+    features.market.away_probability = 0.38
+    features.market.boxing_total_rounds_line = 6.5
+    features.market.boxing_total_rounds_over_probability = 0.70
+    features.market.boxing_goes_distance_yes_probability = 0.55
+
+    prediction = predict_other_sport(features, None, "boxing")
+    markets = {market.code: market for market in prediction.markets}
+
+    assert {"match_result", "total_rounds", "fight_goes_distance"} <= markets.keys()
+    match_result = {outcome.code: outcome.probability for outcome in markets["match_result"].outcomes}
+    assert match_result["home"] == pytest.approx(62.0, abs=0.05)
+    total_rounds = {outcome.code: outcome.probability for outcome in markets["total_rounds"].outcomes}
+    assert total_rounds == {"over": 70.0, "under": 30.0}
+    distance = {outcome.code: outcome.probability for outcome in markets["fight_goes_distance"].outcomes}
+    assert distance == {"yes": 55.0, "no": 45.0}
+    assert all(outcome.line == 6.5 for outcome in markets["total_rounds"].outcomes)
+
+    no_extra_markets = features.model_copy(deep=True)
+    no_extra_markets.market.boxing_total_rounds_over_probability = None
+    no_extra_markets.market.boxing_total_rounds_line = None
+    no_extra_markets.market.boxing_goes_distance_yes_probability = None
+    prediction_without = predict_other_sport(no_extra_markets, None, "boxing")
+    fallback_markets = {market.code: market for market in prediction_without.markets}
+    assert {"match_result", "total_rounds", "fight_goes_distance"} <= fallback_markets.keys()
+    fallback_distance = {outcome.code: outcome.probability for outcome in fallback_markets["fight_goes_distance"].outcomes}
+    assert fallback_distance == {"yes": 55.0, "no": 45.0}
+    fallback_rounds = {outcome.code: outcome.probability for outcome in fallback_markets["total_rounds"].outcomes}
+    assert fallback_rounds["over"] + fallback_rounds["under"] == pytest.approx(100.0, abs=0.05)
+    assert fallback_rounds["over"] > 55.0
+    assert all(outcome.line == 8.5 for outcome in fallback_markets["total_rounds"].outcomes)
+    assert all(outcome.predicted_value is not None for outcome in fallback_markets["total_rounds"].outcomes)
+
+
+def test_rugby_derived_markets_cover_result_totals_and_handicap() -> None:
+    from app.model_store import predict_other_sport
+
+    features = make_features().model_copy(deep=True)
+    features.fixture.sport = "rugby"
+    features.home.goals_for = 120
+    features.home.goals_against = 90
+    features.home.points_per_game = 2.2
+    features.home.recent_points_per_game = 2.4
+    features.home.recent_goals_for = 12.5
+    features.home.recent_goals_against = 8.8
+    features.away.goals_for = 95
+    features.away.goals_against = 110
+    features.away.points_per_game = 1.5
+    features.away.recent_points_per_game = 1.4
+    features.away.recent_goals_for = 9.5
+    features.away.recent_goals_against = 11.2
+    features.league.avg_home_goals = 24.0
+    features.league.avg_away_goals = 21.0
+    features.league.avg_total_goals = 45.0
+    features.league.sample_size = 120
+
+    prediction = predict_other_sport(features, None, "rugby")
+    markets = {market.code: market for market in prediction.markets}
+
+    assert {"match_result", "double_chance", "draw_no_bet", "handicap", "total_points", "team_points"} <= markets.keys()
+    result = {outcome.code: outcome.probability for outcome in markets["match_result"].outcomes}
+    double_chance = {outcome.code: outcome.probability for outcome in markets["double_chance"].outcomes}
+    assert double_chance["home_or_draw"] == pytest.approx(result["home"] + result["draw"], abs=0.05)
+    assert double_chance["home_or_away"] == pytest.approx(result["home"] + result["away"], abs=0.05)
+    assert double_chance["draw_or_away"] == pytest.approx(result["draw"] + result["away"], abs=0.05)
+    draw_no_bet = {outcome.code: outcome.probability for outcome in markets["draw_no_bet"].outcomes}
+    assert sum(draw_no_bet.values()) == pytest.approx(100.0, abs=0.05)
+    for code in ("handicap", "total_points", "team_points"):
+        outcomes = markets[code].outcomes
+        assert len(outcomes) == 2
+        assert sum(outcome.probability for outcome in outcomes) == pytest.approx(100.0, abs=0.05)
+        assert all(outcome.line is not None and outcome.predicted_value is not None and outcome.residual_std is not None for outcome in outcomes)
+
+
+def test_cricket_derived_markets_cover_result_handicap_and_runs() -> None:
+    from app.model_store import predict_other_sport
+
+    features = make_features().model_copy(deep=True)
+    features.fixture.sport = "cricket"
+    features.home.goals_for = 1600
+    features.home.goals_against = 1450
+    features.home.points_per_game = 2.2
+    features.home.recent_points_per_game = 2.4
+    features.home.recent_goals_for = 165.0
+    features.home.recent_goals_against = 145.0
+    features.away.goals_for = 1480
+    features.away.goals_against = 1520
+    features.away.points_per_game = 1.6
+    features.away.recent_points_per_game = 1.5
+    features.away.recent_goals_for = 152.0
+    features.away.recent_goals_against = 153.0
+    features.league.avg_home_goals = 160.0
+    features.league.avg_away_goals = 150.0
+    features.league.avg_total_goals = 310.0
+    features.league.sample_size = 120
+
+    prediction = predict_other_sport(features, None, "cricket")
+    markets = {market.code: market for market in prediction.markets}
+
+    assert {"match_result", "double_chance", "draw_no_bet", "handicap", "total_runs", "team_runs"} <= markets.keys()
+    result = {outcome.code: outcome.probability for outcome in markets["match_result"].outcomes}
+    double_chance = {outcome.code: outcome.probability for outcome in markets["double_chance"].outcomes}
+    assert double_chance["home_or_draw"] == pytest.approx(result["home"] + result["draw"], abs=0.05)
+    assert double_chance["home_or_away"] == pytest.approx(result["home"] + result["away"], abs=0.05)
+    assert double_chance["draw_or_away"] == pytest.approx(result["draw"] + result["away"], abs=0.05)
+    draw_no_bet = {outcome.code: outcome.probability for outcome in markets["draw_no_bet"].outcomes}
+    assert sum(draw_no_bet.values()) == pytest.approx(100.0, abs=0.05)
+    for code in ("handicap", "total_runs", "team_runs"):
+        outcomes = markets[code].outcomes
+        assert len(outcomes) == 2
+        assert sum(outcome.probability for outcome in outcomes) == pytest.approx(100.0, abs=0.05)
+        assert all(outcome.line is not None and outcome.predicted_value is not None and outcome.residual_std is not None for outcome in outcomes)
 
 
 def test_overlapping_and_binary_markets_keep_valid_probabilities() -> None:

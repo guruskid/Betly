@@ -257,6 +257,17 @@ void _addOrSwap(
   Fixture fixture,
   Prediction pick,
 ) {
+  if (!pick.directBookable && !state.isSelected(pick)) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('This market is manual-transfer only.'),
+          duration: Duration(milliseconds: 1800),
+        ),
+      );
+    return;
+  }
   if (state.connectionLost && !state.isSelected(pick)) {
     return;
   }
@@ -1104,11 +1115,21 @@ class _MarketRow extends StatelessWidget {
         const SizedBox(width: 7),
         if (settled && pick.resultStatus != null)
           StatusPill(pick.resultStatus!, compact: true)
+        else if (!pick.directBookable && !selected)
+          Text(
+            'Manual only',
+            style: TextStyle(
+              fontFamily: AppTheme.bodyFamily,
+              fontSize: 8.5,
+              fontWeight: FontWeight.w600,
+              color: colors.faint,
+            ),
+          )
         else
           _MarketAddButton(
             key: ValueKey<String>('market-add-${pick.id}'),
             selected: selected,
-            enabled: enabled,
+            enabled: enabled && (pick.directBookable || selected),
             onTap: onTap,
           ),
       ],

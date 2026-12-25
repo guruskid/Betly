@@ -21,6 +21,9 @@ const Map<String, String> _marketAliases = <String, String>{
   'half_time_full_time': 'htft',
 };
 
+/// Matches the backend's SportyBet fixture-listing window.
+const int kBookmakerListingWindowDays = 45;
+
 String canonicalMarketCode(String code) {
   final key = code.trim().toLowerCase();
   return _marketAliases[key] ?? key;
@@ -37,19 +40,26 @@ const Map<Bookmaker, Set<String>> kBookmakerMarketSupport = <Bookmaker, Set<Stri
     'over_under_2_5',
     'over_under_3_5',
     'ht_result',
+    'ht_over_under_0_5',
     'ht_over_under_1_5',
+    'ht_over_under_2_5',
     'htft',
-    'correct_score',
-    'corners_over_under',
+    'point_spread',
+    'total_points',
+    'team_points',
   },
   Bookmaker.betKing: <String>{
     'match_result',
     'double_chance',
     'draw_no_bet',
     'btts',
+    'over_under_0_5',
     'over_under_1_5',
     'over_under_2_5',
     'over_under_3_5',
+    'ht_over_under_0_5',
+    'ht_over_under_1_5',
+    'ht_over_under_2_5',
   },
   Bookmaker.sportyBet: <String>{
     'match_result',
@@ -59,22 +69,70 @@ const Map<Bookmaker, Set<String>> kBookmakerMarketSupport = <Bookmaker, Set<Stri
     'over_under_1_5',
     'over_under_2_5',
     'over_under_3_5',
+    'ht_over_under_0_5',
+    'ht_over_under_1_5',
+    'ht_over_under_2_5',
+    'home_team_streak_3',
+    'away_team_streak_3',
+    'any_team_streak_3',
+    'point_spread',
+    'total_points',
+    'team_points',
+    'total_free_throws',
+    'first_game_total_points',
   },
 };
 
-bool bookmakerSupportsSelection(Bookmaker bookmaker, BuilderSelection selection) {
+bool isBeyondBookmakerListingWindow(DateTime kickoff, {DateTime? now}) {
+  final reference = now ?? DateTime.now();
+  return kickoff.isAfter(
+    reference.add(const Duration(days: kBookmakerListingWindowDays)),
+  );
+}
+
+bool _marketSupportedBy(Bookmaker bookmaker, String marketCode) {
   return kBookmakerMarketSupport[bookmaker]?.contains(
-        canonicalMarketCode(selection.prediction.marketCode),
+        canonicalMarketCode(marketCode),
       ) ??
       false;
 }
 
-/// Unsupported market names, de-duplicated in selection order.
-List<String> unsupportedMarkets(Bookmaker bookmaker, List<BuilderSelection> selections) {
+/// Whether this bookmaker can create a direct code for the selection now.
+bool bookmakerSupportsSelection(
+  Bookmaker bookmaker,
+  BuilderSelection selection, {
+  DateTime? now,
+}) {
+  // Live API payloads carry the exact fixture-aware bookmaker list. Respect
+  // it instead of guessing from the global market map.
+  if (selection.prediction.directBookmakers.isNotEmpty) {
+    return selection.prediction.directBookmakers.contains(bookmaker.slug);
+  }
+
+  final supported = _marketSupportedBy(
+    bookmaker,
+    selection.prediction.marketCode,
+  );
+
+  if (!supported) {
+    return false;
+  }
+
+  return !isBeyondBookmakerListingWindow(
+    selection.fixture.kickoff,
+    now: now,
+  );
+}
+
+/// Market names this bookmaker cannot turn into a direct code at all.
+List<String> unsupportedMarkets(
+  Bookmaker bookmaker,
+  List<BuilderSelection> selections,
+) {
   final names = <String>[];
 
   for (final selection in selections) {
-    if (bookmakerSupportsSelection(bookmaker, selection)) {
+    if (_marketSupportedBy(bookmaker, selection.prediction.marketCode)) {
       continue;
     }
     final name = selection.prediction.marketName;
@@ -86,8 +144,42 @@ List<String> unsupportedMarkets(Bookmaker bookmaker, List<BuilderSelection> sele
   return names;
 }
 
-/// Bookmakers that can book every current selection.
-List<Bookmaker> bookmakersSupporting(List<BuilderSelection> selections) {
+/// Human-readable reasons a direct code is unavailable right now.
+///
+/// Used on the checkout screen so the app explains the manual-transfer fallback
+/// instead of blocking the slip.
+List<String> directBookingBlockers(
+  Bookmaker bookmaker,
+  List<BuilderSelection> selections, {
+  DateTime? now,
+}) {
+  final blockers = <String>[];
+
+  for (final selection in selections) {
+    if (!_marketSupportedBy(bookmaker, selection.prediction.marketCode)) {
+      final market = selection.prediction.marketName;
+      if (!blockers.contains(market)) {
+        blockers.add(market);
+      }
+      continue;
+    }
+
+    if (isBeyondBookmakerListingWindow(selection.fixture.kickoff, now: now)) {
+      final label = '${selection.fixture.label} — listed closer to kick-off';
+      if (!blockers.contains(label)) {
+        blockers.add(label);
+      }
+    }
+  }
+
+  return blockers;
+}
+
+/// Bookmakers that can book every current selection directly.
+List<Bookmaker> bookmakersSupporting(
+  List<BuilderSelection> selections, {
+  DateTime? now,
+}) {
   if (selections.isEmpty) {
     return const <Bookmaker>[];
   }
@@ -95,7 +187,8 @@ List<Bookmaker> bookmakersSupporting(List<BuilderSelection> selections) {
   return Bookmaker.values
       .where(
         (bookmaker) => selections.every(
-          (selection) => bookmakerSupportsSelection(bookmaker, selection),
+          (selection) =>
+              bookmakerSupportsSelection(bookmaker, selection, now: now),
         ),
       )
       .toList();

@@ -38,7 +38,7 @@ Schedule::command('betly:expire-booking-codes')
     ->onOneServer()
     ->name('booking-code-expiry');
 
-Schedule::command('betly:sync-market-odds --days=7 --limit=120')
+Schedule::command('betly:sync-market-odds --days=14 --limit=120')
     ->everyThirtyMinutes()
     ->withoutOverlapping()
     ->onOneServer()
@@ -117,6 +117,34 @@ Schedule::command('betly:import-boxing-fixtures')
     ->onOneServer()
     ->runInBackground()
     ->name('boxing-fixture-sync');
+
+Schedule::command('betly:import-darts-fixtures')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('darts-fixture-sync');
+
+Schedule::command('betly:import-tennis-fixtures')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('tennis-fixture-sync');
+
+Schedule::command('betly:import-ice-hockey-fixtures --timeline=168')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('ice-hockey-fixture-sync');
+
+Schedule::command('betly:import-ice-hockey-history --days=3 --sleep=500')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground()
+    ->name('ice-hockey-history-sync');
 
 // Update recent table-tennis results and settlement inputs from the public
 // results archive; existing fixture rows are refreshed rather than duplicated.

@@ -5,6 +5,7 @@ namespace App\Services\Bookmakers;
 use App\Enums\BettingSlipStatus;
 use App\Enums\BookingCodeStatus;
 use App\Models\BettingSlip;
+use App\Models\BettingSlipSelection;
 use App\Models\BookmakerBookingCode;
 use App\Models\BookmakerIntegration;
 use App\Models\Prediction;
@@ -18,6 +19,12 @@ use Illuminate\Validation\ValidationException;
 
 class BettingSlipService
 {
+    /**
+     * SportyBet's public booking feed reaches 45 days ahead; beyond that no
+     * bookmaker lists fixtures yet, so only a manual transfer list is possible.
+     */
+    public const BOOKMAKER_LISTING_WINDOW_DAYS = 45;
+
     public function __construct(
         private readonly BookmakerManager $bookmakers,
         private readonly PlanAccessService $access,
@@ -224,7 +231,25 @@ class BettingSlipService
     private function generateCodeOnce(BettingSlip $slip): BookingResult
     {
         $driver = $this->bookmakers->driver($slip->bookmaker);
-        $result = $driver->createBooking($slip, $slip->bookmaker);
+
+        // A market the bookmaker does not list directly is an honest manual
+        // transfer fallback, not a failed slip. Never contact the bookmaker for
+        // a coupon it cannot generate, and never tell the user to remove picks
+        // that are already saved on their slip.
+        $futureSelections = $this->futureSelections($slip);
+
+        if ($futureSelections !== []) {
+            $result = BookingResult::manual($this->futureListingMessage($slip, $futureSelections));
+        } elseif (! $driver->supportsSlip($slip)) {
+            $result = BookingResult::manual($this->manualFallbackMessage($slip));
+        } else {
+            $result = $driver->createBooking($slip, $slip->bookmaker);
+
+            if ($result->status === BookingCodeStatus::Failed && $this->isBookmakerListingFailure($result->message)) {
+                $result = BookingResult::manual($this->listingFailureFallbackMessage($result->message));
+            }
+        }
+
         $status = match ($result->status) {
             BookingCodeStatus::Confirmed => BettingSlipStatus::Confirmed,
             BookingCodeStatus::Pending => BettingSlipStatus::Pending,
@@ -262,5 +287,137 @@ class BettingSlipService
         }
 
         return $result;
+    }
+
+    /**
+     * Matches outside the bookmaker's listing window, formatted for a message.
+     *
+     * @return array<int, string>
+     */
+    private function futureSelections(BettingSlip $slip): array
+    {
+        $slip->loadMissing('selections');
+        $cutoff = now()->addDays(self::BOOKMAKER_LISTING_WINDOW_DAYS);
+
+        return $slip->selections
+            ->filter(fn (BettingSlipSelection $selection): bool => $selection->kickoff_at !== null
+                && $selection->kickoff_at->gt($cutoff))
+            ->map(fn (BettingSlipSelection $selection): string => $selection->home_team_name
+                .' vs '.$selection->away_team_name
+                .' ('.$selection->kickoff_at->format('j M Y').')')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, string>  $fixtures
+     */
+    private function futureListingMessage(BettingSlip $slip, array $fixtures): string
+    {
+        $bookmakerName = $slip->bookmaker?->name ?? 'The bookmaker';
+
+        return $bookmakerName.' has not listed these matches yet because they are more than '
+            .self::BOOKMAKER_LISTING_WINDOW_DAYS.' days away: '.implode(', ', $fixtures).'. '
+            .'Bookmakers open these markets closer to kick-off. Use the copy-ready manual transfer list below, '
+            .'and try generating a code again nearer match day. No code was fabricated.';
+    }
+
+    private function isBookmakerListingFailure(string $message): bool
+    {
+        $message = strtolower($message);
+
+        return str_contains($message, 'does not currently list')
+            || str_contains($message, 'does not currently have')
+            || str_contains($message, 'is not offering')
+            || str_contains($message, 'is not listing')
+            || str_contains($message, 'does not list')
+            || str_contains($message, 'no longer offering');
+    }
+
+    private function listingFailureFallbackMessage(string $message): string
+    {
+        $message = trim((string) preg_replace('/\s*Nothing was created\.?\s*$/i', '', $message));
+        $message = rtrim($message);
+
+        if ($message !== '' && ! str_ends_with($message, '.')) {
+            $message .= '.';
+        }
+
+        return $message.' This slip is saved as a copy-ready manual transfer list below — '
+            .'remove any unlisted selection below to request a direct code for the rest, '
+            .'or try generating the code again closer to kick-off if the bookmaker lists the fixture. '
+            .'No direct code was generated or invented.';
+    }
+
+    private function manualFallbackMessage(BettingSlip $slip): string
+    {
+        $bookmakerName = $slip->bookmaker?->name ?? 'This bookmaker';
+        $unsupported = $this->unsupportedMarketNames($slip);
+        $labels = $unsupported !== [] ? implode(', ', $unsupported) : 'one or more selections';
+        $alternatives = [];
+
+        foreach ($this->bookmakers->enabled() as $alternative) {
+            if ($alternative->id === $slip->bookmaker_id
+                || $alternative->driver === $slip->bookmaker?->driver) {
+                continue;
+            }
+
+            $altDriver = $this->bookmakers->driver($alternative);
+
+            if ($altDriver->supportsDirectBooking($alternative) && $altDriver->supportsSlip($slip)) {
+                $alternatives[] = $alternative->name;
+            }
+        }
+
+        $message = $bookmakerName.' does not offer a direct booking code for: '.$labels.'. ';
+
+        if ($alternatives !== []) {
+            $message .= implode(' or ', $alternatives)
+                .' can create a direct code for this slip, or use the copy-ready manual transfer list below. ';
+        } else {
+            $message .= 'This market is manual-transfer only on the enabled bookmakers. '
+                .'Use the copy-ready manual transfer list below. ';
+        }
+
+        return $message.'No direct code was generated or invented.';
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function unsupportedMarketNames(BettingSlip $slip): array
+    {
+        $slip->loadMissing(['selections.prediction.market', 'selections.fixture']);
+
+        $supported = $this->bookmakers->supportedMarketCodes($slip->bookmaker);
+        $slug = (string) ($slip->bookmaker?->driver ?? '');
+
+        return $slip->selections
+            ->filter(function (BettingSlipSelection $selection) use ($supported, $slug): bool {
+                $prediction = $selection->prediction;
+                $code = $prediction?->market?->code;
+
+                if ($code === null || ! in_array($code, $supported, true)) {
+                    return true;
+                }
+
+                if ($selection->fixture !== null
+                    && MarketAvailability::supportsSelection(
+                        $selection->fixture,
+                        $slug,
+                        $code,
+                        $prediction?->outcome_code,
+                        $prediction?->line,
+                    ) === false) {
+                    return true;
+                }
+
+                return false;
+            })
+            ->map(fn (BettingSlipSelection $selection): string => (string) ($selection->market_name ?: $selection->prediction?->market?->name))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
     }
 }

@@ -139,7 +139,7 @@ class HomeController extends Controller
         $minimumQuality = (float) config('betly.minimum_data_quality', 0.25);
         $noveltyMarkets = ['over_under_0_5', 'correct_score', 'htft'];
 
-        $ids = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($query, $minimumQuality, $noveltyMarkets): array {
+        $loadIds = function () use ($query, $filters, $minimumQuality, $noveltyMarkets): array {
             $deskScore = Prediction::query()
                 ->selectRaw('MAX(predictions.probability)')
                 ->join('prediction_markets', 'prediction_markets.id', '=', 'predictions.prediction_market_id')
@@ -153,14 +153,23 @@ class HomeController extends Controller
                             ->orWhere('predictions.data_quality', '>=', $minimumQuality);
                     }));
 
+            $limit = ! empty($filters['league']) || ! empty($filters['q']) ? null : 60;
+
             return $query
                 ->addSelect(['desk_score' => $deskScore])
                 ->orderByDesc('desk_score')
                 ->orderBy('kickoff_at')
-                ->limit(60)
+                ->when($limit !== null, fn (Builder $inner) => $inner->limit($limit))
                 ->pluck('fixtures.id')
                 ->all();
-        });
+        };
+
+        // League/search results must reflect freshly generated predictions
+        // immediately; prediction batches run continuously and a cached list
+        // would otherwise show fewer fixtures than the league count above it.
+        $ids = ! empty($filters['league']) || ! empty($filters['q'])
+            ? $loadIds()
+            : Cache::remember($cacheKey, now()->addMinutes(5), $loadIds);
 
         $fixtures = Fixture::query()
             ->whereIn('id', $ids)
@@ -248,7 +257,8 @@ class HomeController extends Controller
                     $useDemo,
                     fn (Builder $inner) => $inner->demo(),
                     fn (Builder $inner) => $inner->real(),
-                ), $activeSport),
+                )
+                ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData()), $activeSport),
             'activeSport' => $activeSport,
             'bookmakers' => BookmakerIntegration::where('is_enabled', true)->orderBy('name')->get(),
             'markets' => $markets,

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PredictionConfidence;
+use App\Services\Bookmakers\BookmakerManager;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -136,5 +137,23 @@ class Prediction extends Model
     public function isLocked(): bool
     {
         return $this->locked_at !== null;
+    }
+
+    /**
+     * Whether this pick can be added to a slip and turned into a direct
+     * bookmaker code today (market supported by a bookmaker that lists the
+     * fixture, inside the listing window).
+     */
+    public function isDirectlyBookable(?Fixture $fixture = null): bool
+    {
+        $fixture ??= $this->relationLoaded('fixture') ? $this->getRelation('fixture') : $this->fixture;
+        $market = $this->relationLoaded('market') ? $this->getRelation('market') : $this->market;
+        $marketCode = $market?->code;
+
+        if (! $fixture instanceof Fixture || ! is_string($marketCode) || $marketCode === '') {
+            return false;
+        }
+
+        return app(BookmakerManager::class)->supportsDirectCode($fixture, $marketCode);
     }
 }

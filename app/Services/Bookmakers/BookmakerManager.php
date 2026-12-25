@@ -3,6 +3,7 @@
 namespace App\Services\Bookmakers;
 
 use App\Models\BookmakerIntegration;
+use App\Models\Fixture;
 use App\Services\Bookmakers\Drivers\Bet9jaDriver;
 use App\Services\Bookmakers\Drivers\BetKingDriver;
 use App\Services\Bookmakers\Drivers\SportyBetDriver;
@@ -11,6 +12,15 @@ use InvalidArgumentException;
 
 class BookmakerManager
 {
+    /** @var Collection<int, BookmakerIntegration>|null */
+    private ?Collection $enabledCache = null;
+
+    /** @var array<string, array<int, string>> */
+    private array $marketSupportCache = [];
+
+    /** @var array<string, array<int, string>> */
+    private array $directBookmakerCache = [];
+
     /**
      * @return array<string, BookmakerDriver>
      */
@@ -31,12 +41,122 @@ class BookmakerManager
      */
     public function supportedMarketCodes(BookmakerIntegration|string $bookmaker): array
     {
-        return match ($bookmaker instanceof BookmakerIntegration ? $bookmaker->driver : $bookmaker) {
+        $slug = $bookmaker instanceof BookmakerIntegration ? $bookmaker->driver : $bookmaker;
+
+        if (isset($this->marketSupportCache[$slug])) {
+            return $this->marketSupportCache[$slug];
+        }
+
+        return $this->marketSupportCache[$slug] = match ($slug) {
             'sportybet' => app(SportyBetBooker::class)->supportedMarketCodes(),
             'bet9ja' => app(Bet9jaBooker::class)->supportedMarketCodes(),
             'betking' => app(BetKingBooker::class)->supportedMarketCodes(),
             default => [],
         };
+    }
+
+    /**
+     * Union of market codes at least one enabled bookmaker can turn into a
+     * direct booking code.
+     *
+     * @return array<int, string>
+     */
+    public function directlyBookableMarketCodes(): array
+    {
+        $codes = [];
+
+        foreach ($this->enabled() as $bookmaker) {
+            $codes = array_merge($codes, $this->supportedMarketCodes($bookmaker));
+        }
+
+        return array_values(array_unique($codes));
+    }
+
+    /**
+     * Enabled bookmakers that can generate a direct code for this exact
+     * fixture + market today.
+     *
+     * - Respects the 45-day listing window when $respectListingWindow is on.
+     * - When the fixture has an odds/coverage snapshot, only bookmakers present
+     *   in it qualify.
+     * - When coverage is unknown, a bookmaker-sourced fixture confirms that
+     *   bookmaker; otherwise markets offered by multiple bookmakers are allowed
+     *   and single-bookmaker niche markets require explicit coverage evidence.
+     *
+     * @return array<int, string>
+     */
+    public function directBookmakersForFixture(
+        Fixture $fixture,
+        string $marketCode,
+        bool $respectListingWindow = true,
+    ): array {
+        $key = $fixture->id.'|'.$marketCode.'|'.($respectListingWindow ? '1' : '0');
+
+        if (isset($this->directBookmakerCache[$key])) {
+            return $this->directBookmakerCache[$key];
+        }
+
+        $bookmakers = $this->enabled();
+
+        if ($bookmakers->isEmpty()) {
+            return $this->directBookmakerCache[$key] = [];
+        }
+
+        $supporting = [];
+
+        foreach ($bookmakers as $bookmaker) {
+            if (in_array($marketCode, $this->supportedMarketCodes($bookmaker), true)) {
+                $supporting[$bookmaker->slug] = $bookmaker;
+            }
+        }
+
+        if ($supporting === []) {
+            return $this->directBookmakerCache[$key] = [];
+        }
+
+        if ($respectListingWindow
+            && $fixture->kickoff_at !== null
+            && $fixture->kickoff_at->gt(now()->addDays(BettingSlipService::BOOKMAKER_LISTING_WINDOW_DAYS))) {
+            return $this->directBookmakerCache[$key] = [];
+        }
+
+        $coverage = data_get($fixture->external_payload ?? [], 'odds_bookmakers');
+
+        if (is_array($coverage) && $coverage !== []) {
+            $covered = array_map('strval', array_keys($coverage));
+
+            return $this->directBookmakerCache[$key] = array_values(array_intersect(
+                array_keys($supporting),
+                $covered,
+            ));
+        }
+
+        $provider = strtolower((string) $fixture->provider_id);
+        $source = strtolower((string) data_get($fixture->external_payload ?? [], 'source', ''));
+
+        foreach (['sportybet', 'betking', 'bet9ja'] as $slug) {
+            if (str_starts_with($provider, $slug.':') || $source === $slug) {
+                return $this->directBookmakerCache[$key] = isset($supporting[$slug]) ? [$slug] : [];
+            }
+        }
+
+        if (count($supporting) < 2) {
+            return $this->directBookmakerCache[$key] = [];
+        }
+
+        return $this->directBookmakerCache[$key] = array_keys($supporting);
+    }
+
+    public function supportsDirectCode(
+        Fixture $fixture,
+        string $marketCode,
+        bool $respectListingWindow = true,
+    ): bool {
+        if ($this->enabled()->isEmpty()) {
+            return true;
+        }
+
+        return $this->directBookmakersForFixture($fixture, $marketCode, $respectListingWindow) !== [];
     }
 
     public function driver(BookmakerIntegration|string $bookmaker): BookmakerDriver
@@ -52,6 +172,9 @@ class BookmakerManager
      */
     public function enabled(): Collection
     {
-        return BookmakerIntegration::query()->where('is_enabled', true)->orderBy('name')->get();
+        return $this->enabledCache ??= BookmakerIntegration::query()
+            ->where('is_enabled', true)
+            ->orderBy('name')
+            ->get();
     }
 }

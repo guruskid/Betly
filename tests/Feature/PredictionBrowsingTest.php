@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Enums\FixtureStatus;
 use App\Enums\PredictionConfidence;
 use App\Models\Fixture;
+use App\Models\Plan;
 use App\Models\Prediction;
 use App\Models\PredictionMarket;
 use App\Models\Team;
 use App\Models\TeamForm;
 use App\Models\User;
+use App\Services\Billing\SubscriptionService;
 use App\Support\EventStructuredData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -217,6 +219,36 @@ class PredictionBrowsingTest extends TestCase
             ->assertOk()
             ->assertSee('Added')
             ->assertDontSee('Add Home Win to slip');
+    }
+
+    public function test_analysis_page_marks_unbookable_markets_as_manual_only_without_an_add_action(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'ht_over_under_3_5')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'under_3_5',
+            'outcome_label' => 'Under 3.5 First-Half Goals',
+            'probability' => 88,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.8,
+            'is_recommended' => true,
+        ]);
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $this->actingAs($user)->get(route('predictions.show', $fixture))
+            ->assertOk()
+            ->assertSee('Half-time Goals 3.5')
+            ->assertSee('Manual only')
+            ->assertDontSee(route('builder.add', $prediction), false);
     }
 
     public function test_the_head_to_head_panel_shows_each_clubs_previous_match(): void

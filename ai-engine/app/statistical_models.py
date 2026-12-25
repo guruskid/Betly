@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -92,6 +93,995 @@ def _expected_scores(features: FixtureFeatures, draw_allowed: bool, sport: str =
     return expected_home, expected_away
 
 
+def _ice_hockey_distribution(features: FixtureFeatures):
+    """Regulation score matrix, three-way regulation probabilities and the
+    two-way winner including overtime/shootout resolution."""
+    from app.mathmodel import score_matrix
+
+    expected_home, expected_away = _expected_scores(features, draw_allowed=False, sport="ice_hockey")
+    home_goalie = _team_strength(features.home, features.home.home_win_rate)
+    away_goalie = _team_strength(features.away, features.away.away_win_rate)
+    goalie_shift = float(np.clip(0.35 * (home_goalie - away_goalie), -0.4, 0.4))
+    expected_home = max(0.2, expected_home + goalie_shift)
+    expected_away = max(0.2, expected_away - goalie_shift)
+
+    matrix = score_matrix(expected_home, expected_away, maximum=10, rho=0.0)
+    home_regulation = float(np.tril(matrix, -1).sum())
+    draw_regulation = float(np.trace(matrix))
+    away_regulation = float(np.triu(matrix, 1).sum())
+    regulation_total = home_regulation + draw_regulation + away_regulation
+    if regulation_total > 0:
+        home_regulation /= regulation_total
+        draw_regulation /= regulation_total
+        away_regulation /= regulation_total
+
+    # Overtime/shootout is close to a coin flip with a small edge to the
+    # stronger side. A regulation draw is split between the two sides.
+    home_overtime_share = float(np.clip(0.5 + 0.08 * (expected_home - expected_away), 0.35, 0.65))
+    home_final = home_regulation + draw_regulation * home_overtime_share
+    away_final = away_regulation + draw_regulation * (1.0 - home_overtime_share)
+    final_total = home_final + away_final
+    if final_total > 0:
+        home_final /= final_total
+        away_final /= final_total
+
+    return (
+        expected_home,
+        expected_away,
+        matrix,
+        (home_regulation, draw_regulation, away_regulation),
+        (home_final, away_final),
+    )
+
+
+def ice_hockey_market_predictions(features: FixtureFeatures, quality: float) -> list:
+    """Derived hockey markets from the regulation score distribution."""
+    from app.mathmodel import confidence_for, poisson_pmf
+    from app.schemas import MarketPrediction, OutcomePrediction
+    from app.sports import get_market
+
+    expected_home, expected_away, _, regulation, _ = _ice_hockey_distribution(features)
+    home_regulation, draw_regulation, away_regulation = regulation
+
+    double_chance_spec = get_market("ice_hockey", "double_chance")
+    double_chance_values = (
+        ("home_or_draw", "Home or Draw", home_regulation + draw_regulation),
+        ("home_or_away", "Home or Away", home_regulation + away_regulation),
+        ("draw_or_away", "Draw or Away", draw_regulation + away_regulation),
+    )
+    double_chance_outcomes = []
+    for code, label, probability in double_chance_values:
+        percentage = round(min(99.9, max(0.1, probability * 100.0)), 2)
+        double_chance_outcomes.append(
+            OutcomePrediction(
+                code=code,
+                label=label,
+                probability=percentage,
+                confidence=confidence_for(percentage, 3, quality),
+                explanation=(
+                    f"{label} covers two of the three regulation-time outcomes; "
+                    f"the regulation score distribution gives it {percentage:.1f}%."
+                ),
+            )
+        )
+
+    markets = [
+        MarketPrediction(
+            code=double_chance_spec.code,
+            name=double_chance_spec.name,
+            category=double_chance_spec.category,
+            outcomes=double_chance_outcomes,
+        )
+    ]
+
+    for code, name, expected, label in (
+        ("home_team_goals", "Home Team Total Goals", expected_home, "Home"),
+        ("away_team_goals", "Away Team Total Goals", expected_away, "Away"),
+    ):
+        expected = max(0.1, float(expected))
+        line = float(math.floor(expected)) + 0.5
+        pmf = poisson_pmf(expected, 15)
+        over = float(sum(pmf[int(math.floor(line)) + 1:])) * 100.0
+        over = round(min(99.9, max(0.1, over)), 2)
+        under = round(100.0 - over, 2)
+        residual_std = round(math.sqrt(expected), 4)
+        outcomes = [
+            OutcomePrediction(
+                code="over",
+                label=f"Over {line:g}",
+                probability=over,
+                confidence=confidence_for(over, 2, quality),
+                explanation=(
+                    f"Projected {label.lower()} goals {expected:.2f} around line {line:g} "
+                    f"from the hockey scoring distribution."
+                ),
+                line=line,
+                predicted_value=round(expected, 4),
+                residual_std=residual_std,
+            ),
+            OutcomePrediction(
+                code="under",
+                label=f"Under {line:g}",
+                probability=under,
+                confidence=confidence_for(under, 2, quality),
+                explanation=(
+                    f"Projected {label.lower()} goals {expected:.2f} around line {line:g} "
+                    f"from the hockey scoring distribution."
+                ),
+                line=line,
+                predicted_value=round(expected, 4),
+                residual_std=residual_std,
+            ),
+        ]
+        markets.append(
+            MarketPrediction(
+                code=code,
+                name=name,
+                category="team_totals",
+                outcomes=outcomes,
+            )
+        )
+
+    return markets
+
+
+def _tennis_context_text(features: FixtureFeatures) -> str:
+    parts = [
+        features.fixture.league or "",
+        getattr(features.fixture, "round", "") or "",
+        getattr(features.fixture, "tournament", "") or "",
+    ]
+
+    return " ".join(str(part) for part in parts if part).lower()
+
+
+def tennis_best_of(features: FixtureFeatures) -> int:
+    """Grand Slam men's singles are best-of-five; everything else is best-of-three."""
+    text = _tennis_context_text(features)
+    women = any(token in text for token in ("women", "wta", "ladies")) or bool(re.search(r"\bw\d{2}\b", text))
+    grand_slam = any(
+        token in text
+        for token in ("australian open", "roland garros", "french open", "wimbledon", "us open", "grand slam")
+    )
+
+    if not women and grand_slam and ("men" in text or "atp" in text or "grand slam" in text):
+        return 5
+
+    return 3
+
+
+def _tennis_base_hold(features: FixtureFeatures) -> float:
+    text = _tennis_context_text(features)
+    women = any(token in text for token in ("women", "wta", "ladies")) or bool(re.search(r"\bw\d{2}\b", text))
+
+    return 0.64 if women else 0.78
+
+
+def _tennis_set_distribution(home_hold: float, away_hold: float) -> dict[tuple[str, int, int], float]:
+    """Distribution of a tennis set from service-game hold probabilities.
+
+    Games alternate service; a 6-6 set is settled by a tiebreak. The result
+    includes the exact set score, which lets the match model derive totals,
+    handicaps and set-score probabilities without extra provider data.
+    """
+    home_hold = float(np.clip(home_hold, 0.05, 0.98))
+    away_hold = float(np.clip(away_hold, 0.05, 0.98))
+    tiebreak_home = float(np.clip(0.5 + 0.20 * (home_hold - away_hold), 0.35, 0.65))
+
+    current: dict[tuple[int, int], float] = {(0, 0): 1.0}
+    terminal: dict[tuple[int, int], float] = {}
+
+    for _ in range(0, 14):
+        next_states: dict[tuple[int, int], float] = {}
+
+        for (home_games, away_games), probability in current.items():
+            if home_games == 6 and away_games == 6:
+                terminal[(7, 6)] = terminal.get((7, 6), 0.0) + probability * tiebreak_home
+                terminal[(6, 7)] = terminal.get((6, 7), 0.0) + probability * (1.0 - tiebreak_home)
+                continue
+
+            if (home_games >= 6 and home_games - away_games >= 2) or (
+                away_games >= 6 and away_games - home_games >= 2
+            ):
+                terminal[(home_games, away_games)] = terminal.get((home_games, away_games), 0.0) + probability
+                continue
+
+            home_serves = ((home_games + away_games) % 2) == 0
+            home_game_probability = home_hold if home_serves else (1.0 - away_hold)
+            next_states[(home_games + 1, away_games)] = (
+                next_states.get((home_games + 1, away_games), 0.0) + probability * home_game_probability
+            )
+            next_states[(home_games, away_games + 1)] = (
+                next_states.get((home_games, away_games + 1), 0.0) + probability * (1.0 - home_game_probability)
+            )
+
+        current = next_states
+
+        if not current:
+            break
+
+    distribution: dict[tuple[str, int, int], float] = {}
+
+    for (home_games, away_games), probability in terminal.items():
+        winner = "home" if home_games > away_games else "away"
+        key = (winner, home_games, away_games)
+        distribution[key] = distribution.get(key, 0.0) + probability
+
+    total = sum(distribution.values())
+    if total > 0:
+        distribution = {key: value / total for key, value in distribution.items()}
+
+    return distribution
+
+
+def _tennis_best_of_win_probability(set_probability: float, best_of: int) -> float:
+    s = float(np.clip(set_probability, 0.0, 1.0))
+    if best_of >= 5:
+        return s**3 * (1.0 + 3.0 * (1.0 - s) + 6.0 * (1.0 - s) ** 2)
+    return s**2 * (3.0 - 2.0 * s)
+
+
+def _tennis_calibrated_holds(
+    target_home_probability: float,
+    base_hold: float,
+    best_of: int,
+) -> tuple[float, float]:
+    """Find service hold rates whose match probability matches the 1X2 model."""
+    target = float(np.clip(target_home_probability, 0.02, 0.98))
+    low, high = -0.35, 0.35
+
+    for _ in range(26):
+        middle = (low + high) / 2.0
+        home_hold = float(np.clip(base_hold + middle, 0.30, 0.97))
+        away_hold = float(np.clip(base_hold - middle, 0.30, 0.97))
+        set_probability = sum(
+            probability
+            for (winner, _, _), probability in _tennis_set_distribution(home_hold, away_hold).items()
+            if winner == "home"
+        )
+        match_probability = _tennis_best_of_win_probability(set_probability, best_of)
+
+        if match_probability < target:
+            low = middle
+        else:
+            high = middle
+
+    middle = (low + high) / 2.0
+
+    return (
+        float(np.clip(base_hold + middle, 0.30, 0.97)),
+        float(np.clip(base_hold - middle, 0.30, 0.97)),
+    )
+
+
+def _tennis_match_distribution(home_hold: float, away_hold: float, best_of: int) -> dict[str, object]:
+    set_distribution = _tennis_set_distribution(home_hold, away_hold)
+    set_outcomes: dict[tuple[str, int, int], float] = {}
+
+    for (winner, home_games, away_games), probability in set_distribution.items():
+        key = (winner, home_games + away_games, home_games - away_games)
+        set_outcomes[key] = set_outcomes.get(key, 0.0) + probability
+
+    target = best_of // 2 + 1
+    states: dict[tuple[int, int], dict[tuple[int, int], float]] = {(0, 0): {(0, 0): 1.0}}
+    terminals: list[tuple[int, int, dict[tuple[int, int], float]]] = []
+
+    for _ in range(best_of):
+        next_states: dict[tuple[int, int], dict[tuple[int, int], float]] = {}
+
+        for (sets_home, sets_away), game_distribution in states.items():
+            for (winner, set_games, set_margin), set_probability in set_outcomes.items():
+                new_sets_home = sets_home + (1 if winner == "home" else 0)
+                new_sets_away = sets_away + (1 if winner == "away" else 0)
+                new_distribution: dict[tuple[int, int], float] = {}
+
+                for (total_games, margin), probability in game_distribution.items():
+                    key = (total_games + set_games, margin + set_margin)
+                    new_distribution[key] = new_distribution.get(key, 0.0) + probability * set_probability
+
+                if new_sets_home == target or new_sets_away == target:
+                    terminals.append((new_sets_home, new_sets_away, new_distribution))
+                else:
+                    bucket = next_states.setdefault((new_sets_home, new_sets_away), {})
+                    for key, probability in new_distribution.items():
+                        bucket[key] = bucket.get(key, 0.0) + probability
+
+        states = next_states
+
+        if not states:
+            break
+
+    correct_scores: dict[tuple[int, int], float] = {}
+    total_sets: dict[int, float] = {}
+    total_games: dict[int, float] = {}
+    game_margin: dict[int, float] = {}
+    set_margin: dict[int, float] = {}
+    home_win_probability = 0.0
+
+    for sets_home, sets_away, distribution in terminals:
+        state_probability = sum(distribution.values())
+        correct_scores[(sets_home, sets_away)] = correct_scores.get((sets_home, sets_away), 0.0) + state_probability
+        total_sets[sets_home + sets_away] = total_sets.get(sets_home + sets_away, 0.0) + state_probability
+        set_margin[sets_home - sets_away] = set_margin.get(sets_home - sets_away, 0.0) + state_probability
+
+        if sets_home > sets_away:
+            home_win_probability += state_probability
+
+        for (games, margin), probability in distribution.items():
+            total_games[games] = total_games.get(games, 0.0) + probability
+            game_margin[margin] = game_margin.get(margin, 0.0) + probability
+
+    return {
+        "correct_scores": correct_scores,
+        "total_sets": total_sets,
+        "total_games": total_games,
+        "game_margin": game_margin,
+        "set_margin": set_margin,
+        "home_win_probability": home_win_probability,
+    }
+
+
+def _distribution_mean_std(distribution: dict[int, float], fallback_std: float) -> tuple[float, float]:
+    total = sum(distribution.values())
+    if total <= 0:
+        return 0.0, fallback_std
+
+    mean = sum(value * probability for value, probability in distribution.items()) / total
+    variance = sum(((value - mean) ** 2) * probability for value, probability in distribution.items()) / total
+
+    return mean, max(fallback_std, math.sqrt(max(0.0, variance)))
+
+
+def tennis_market_predictions(
+    features: FixtureFeatures,
+    quality: float,
+    home_probability: float | None = None,
+) -> list:
+    """Derived tennis markets from a calibrated point/game/set scoring model."""
+    from app.mathmodel import _fix_rounding, confidence_for, percentage_list
+    from app.schemas import MarketPrediction, OutcomePrediction
+    from app.sports import get_market
+
+    target = 0.5 if home_probability is None else float(home_probability)
+    best_of = tennis_best_of(features)
+    base_hold = _tennis_base_hold(features)
+    home_hold, away_hold = _tennis_calibrated_holds(target, base_hold, best_of)
+    set_distribution = _tennis_set_distribution(home_hold, away_hold)
+    set_home_probability = sum(
+        probability
+        for (winner, _, _), probability in set_distribution.items()
+        if winner == "home"
+    )
+    match = _tennis_match_distribution(home_hold, away_hold, best_of)
+    markets: list[MarketPrediction] = []
+
+    set_winner_spec = get_market("tennis", "set_winner")
+    first_set_home = round(min(99.9, max(0.1, set_home_probability * 100.0)), 2)
+    first_set_away = round(100.0 - first_set_home, 2)
+    set_outcomes = [
+        OutcomePrediction(
+            code="home",
+            label="Home",
+            probability=first_set_home,
+            confidence=confidence_for(first_set_home, 2, quality),
+            explanation=(
+                f"First-set win probability from the calibrated service-game model "
+                f"(home hold {home_hold * 100:.1f}%, away hold {away_hold * 100:.1f}%)."
+            ),
+        ),
+        OutcomePrediction(
+            code="away",
+            label="Away",
+            probability=first_set_away,
+            confidence=confidence_for(first_set_away, 2, quality),
+            explanation=(
+                f"First-set win probability from the calibrated service-game model "
+                f"(home hold {home_hold * 100:.1f}%, away hold {away_hold * 100:.1f}%)."
+            ),
+        ),
+    ]
+    markets.append(
+        MarketPrediction(
+            code=set_winner_spec.code,
+            name=set_winner_spec.name,
+            category=set_winner_spec.category,
+            outcomes=set_outcomes,
+        )
+    )
+
+    correct_scores: dict[tuple[int, int], float] = match["correct_scores"]  # type: ignore[assignment]
+    ordered_scores = sorted(correct_scores.items(), key=lambda item: (-item[1], -item[0][0], item[0][1]))
+    score_percentages = _fix_rounding(percentage_list([probability * 100.0 for _, probability in ordered_scores]))
+    correct_score_spec = get_market("tennis", "correct_score")
+    score_outcomes = [
+        OutcomePrediction(
+            code=f"{sets_home}_{sets_away}",
+            label=f"{sets_home}-{sets_away}",
+            probability=round(min(99.9, max(0.1, percentage)), 2),
+            confidence=confidence_for(percentage, len(ordered_scores), quality),
+            explanation=(
+                f"Exact set-score probability from the calibrated best-of-{best_of} tennis scoring model."
+            ),
+        )
+        for ((sets_home, sets_away), _), percentage in zip(ordered_scores, score_percentages, strict=True)
+    ]
+    markets.append(
+        MarketPrediction(
+            code=correct_score_spec.code,
+            name=correct_score_spec.name,
+            category=correct_score_spec.category,
+            outcomes=score_outcomes,
+        )
+    )
+
+    total_sets_distribution: dict[int, float] = match["total_sets"]  # type: ignore[assignment]
+    total_sets_mean, total_sets_std = _distribution_mean_std(total_sets_distribution, 0.35)
+    total_sets_line = float(math.floor(total_sets_mean)) + 0.5
+    total_sets_over = sum(
+        probability for value, probability in total_sets_distribution.items() if value > total_sets_line
+    ) * 100.0
+    total_sets_over = round(min(99.9, max(0.1, total_sets_over)), 2)
+    total_sets_spec = get_market("tennis", "total_sets")
+    markets.append(
+        MarketPrediction(
+            code=total_sets_spec.code,
+            name=total_sets_spec.name,
+            category=total_sets_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="over",
+                    label=f"Over {total_sets_line:g}",
+                    probability=total_sets_over,
+                    confidence=confidence_for(total_sets_over, 2, quality),
+                    explanation=(
+                        f"Projected total sets {total_sets_mean:.2f} around line {total_sets_line:g} "
+                        f"from the best-of-{best_of} tennis set model."
+                    ),
+                    line=total_sets_line,
+                    predicted_value=round(total_sets_mean, 4),
+                    residual_std=round(total_sets_std, 4),
+                ),
+                OutcomePrediction(
+                    code="under",
+                    label=f"Under {total_sets_line:g}",
+                    probability=round(100.0 - total_sets_over, 2),
+                    confidence=confidence_for(round(100.0 - total_sets_over, 2), 2, quality),
+                    explanation=(
+                        f"Projected total sets {total_sets_mean:.2f} around line {total_sets_line:g} "
+                        f"from the best-of-{best_of} tennis set model."
+                    ),
+                    line=total_sets_line,
+                    predicted_value=round(total_sets_mean, 4),
+                    residual_std=round(total_sets_std, 4),
+                ),
+            ],
+        )
+    )
+
+    total_games_distribution: dict[int, float] = match["total_games"]  # type: ignore[assignment]
+    total_games_mean, total_games_std = _distribution_mean_std(total_games_distribution, 2.0)
+    total_games_line = float(math.floor(total_games_mean)) + 0.5
+    total_games_over = sum(
+        probability for value, probability in total_games_distribution.items() if value > total_games_line
+    ) * 100.0
+    total_games_over = round(min(99.9, max(0.1, total_games_over)), 2)
+    total_games_spec = get_market("tennis", "total_games")
+    markets.append(
+        MarketPrediction(
+            code=total_games_spec.code,
+            name=total_games_spec.name,
+            category=total_games_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="over",
+                    label=f"Over {total_games_line:g}",
+                    probability=total_games_over,
+                    confidence=confidence_for(total_games_over, 2, quality),
+                    explanation=(
+                        f"Projected total games {total_games_mean:.1f} around line {total_games_line:g} "
+                        f"from service holds and set-score simulation."
+                    ),
+                    line=total_games_line,
+                    predicted_value=round(total_games_mean, 4),
+                    residual_std=round(total_games_std, 4),
+                ),
+                OutcomePrediction(
+                    code="under",
+                    label=f"Under {total_games_line:g}",
+                    probability=round(100.0 - total_games_over, 2),
+                    confidence=confidence_for(round(100.0 - total_games_over, 2), 2, quality),
+                    explanation=(
+                        f"Projected total games {total_games_mean:.1f} around line {total_games_line:g} "
+                        f"from service holds and set-score simulation."
+                    ),
+                    line=total_games_line,
+                    predicted_value=round(total_games_mean, 4),
+                    residual_std=round(total_games_std, 4),
+                ),
+            ],
+        )
+    )
+
+    game_margin_distribution: dict[int, float] = match["game_margin"]  # type: ignore[assignment]
+    game_margin_mean, game_margin_std = _distribution_mean_std(game_margin_distribution, 2.0)
+    game_handicap_line = float(math.floor(game_margin_mean)) + 0.5
+    home_covers = sum(
+        probability for margin, probability in game_margin_distribution.items() if margin > game_handicap_line
+    ) * 100.0
+    home_covers = round(min(99.9, max(0.1, home_covers)), 2)
+    away_covers = round(100.0 - home_covers, 2)
+    home_label, away_label = spread_labels(game_handicap_line)
+    game_handicap_spec = get_market("tennis", "game_handicap")
+    markets.append(
+        MarketPrediction(
+            code=game_handicap_spec.code,
+            name=game_handicap_spec.name,
+            category=game_handicap_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="home",
+                    label=home_label,
+                    probability=home_covers,
+                    confidence=confidence_for(home_covers, 2, quality),
+                    explanation=(
+                        f"Projected home game margin {game_margin_mean:+.1f} around line {game_handicap_line:g}; "
+                        f"home covers {home_covers:.1f}% of the simulated game-margin distribution."
+                    ),
+                    line=game_handicap_line,
+                    predicted_value=round(game_margin_mean, 4),
+                    residual_std=round(game_margin_std, 4),
+                ),
+                OutcomePrediction(
+                    code="away",
+                    label=away_label,
+                    probability=away_covers,
+                    confidence=confidence_for(away_covers, 2, quality),
+                    explanation=(
+                        f"Projected home game margin {game_margin_mean:+.1f} around line {game_handicap_line:g}; "
+                        f"away covers {away_covers:.1f}% of the simulated game-margin distribution."
+                    ),
+                    line=game_handicap_line,
+                    predicted_value=round(game_margin_mean, 4),
+                    residual_std=round(game_margin_std, 4),
+                ),
+            ],
+        )
+    )
+
+    return markets
+
+
+def rugby_market_predictions(
+    features: FixtureFeatures,
+    quality: float,
+    match_probabilities: list[float] | None = None,
+) -> list:
+    """Derived rugby markets from the scoring-margin distribution."""
+    from app.mathmodel import confidence_for
+    from app.schemas import MarketPrediction, OutcomePrediction
+    from app.sports import get_market
+
+    expected_home, expected_away = _expected_scores(features, draw_allowed=True, sport="rugby")
+    total_mean = max(1.0, float(expected_home + expected_away))
+    margin_mean = float(expected_home - expected_away) + 3.0
+    sigma_margin = max(9.0, 0.32 * math.sqrt(max(1.0, total_mean)) + 8.0)
+
+    if match_probabilities is not None and len(match_probabilities) >= 3:
+        probabilities = np.asarray(match_probabilities[:3], dtype=float)
+        probabilities = np.clip(probabilities, 1e-6, 1.0)
+        probabilities = probabilities / probabilities.sum()
+    else:
+        home_win = 1.0 - _normal_cdf((2.5 - margin_mean) / sigma_margin)
+        away_win = _normal_cdf((-2.5 - margin_mean) / sigma_margin)
+        draw = max(0.02, 1.0 - home_win - away_win)
+        probabilities = np.asarray([home_win, draw, away_win], dtype=float)
+        probabilities = probabilities / probabilities.sum()
+
+    home_probability, draw_probability, away_probability = [float(value) for value in probabilities]
+    markets: list[MarketPrediction] = []
+
+    double_chance_spec = get_market("rugby", "double_chance")
+    double_chance_values = (
+        ("home_or_draw", "Home or Draw", home_probability + draw_probability),
+        ("home_or_away", "Home or Away", home_probability + away_probability),
+        ("draw_or_away", "Draw or Away", draw_probability + away_probability),
+    )
+    double_chance_outcomes = []
+    for code, label, probability in double_chance_values:
+        percentage = round(min(99.9, max(0.1, probability * 100.0)), 2)
+        double_chance_outcomes.append(
+            OutcomePrediction(
+                code=code,
+                label=label,
+                probability=percentage,
+                confidence=confidence_for(percentage, 3, quality),
+                explanation=(
+                    f"{label} covers two of the three full-time outcomes; "
+                    f"model probability {percentage:.1f}%."
+                ),
+            )
+        )
+    markets.append(
+        MarketPrediction(
+            code=double_chance_spec.code,
+            name=double_chance_spec.name,
+            category=double_chance_spec.category,
+            outcomes=double_chance_outcomes,
+        )
+    )
+
+    draw_no_bet_spec = get_market("rugby", "draw_no_bet")
+    decisive = home_probability + away_probability
+    home_dnb = (home_probability / decisive * 100.0) if decisive > 0 else 50.0
+    home_dnb = round(min(99.9, max(0.1, home_dnb)), 2)
+    away_dnb = round(100.0 - home_dnb, 2)
+    markets.append(
+        MarketPrediction(
+            code=draw_no_bet_spec.code,
+            name=draw_no_bet_spec.name,
+            category=draw_no_bet_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="home_dnb",
+                    label="Home (Draw No Bet)",
+                    probability=home_dnb,
+                    confidence=confidence_for(home_dnb, 2, quality),
+                    explanation=f"Draw removed from settlement; home probability {home_dnb:.1f}%.",
+                ),
+                OutcomePrediction(
+                    code="away_dnb",
+                    label="Away (Draw No Bet)",
+                    probability=away_dnb,
+                    confidence=confidence_for(away_dnb, 2, quality),
+                    explanation=f"Draw removed from settlement; away probability {away_dnb:.1f}%.",
+                ),
+            ],
+        )
+    )
+
+    handicap_spec = get_market("rugby", "handicap")
+    handicap_line = float(math.floor(margin_mean)) + 0.5
+    home_covers = _normal_cdf((margin_mean - handicap_line) / sigma_margin) * 100.0
+    home_covers = round(min(99.9, max(0.1, home_covers)), 2)
+    away_covers = round(100.0 - home_covers, 2)
+    home_label, away_label = spread_labels(handicap_line)
+    markets.append(
+        MarketPrediction(
+            code=handicap_spec.code,
+            name=handicap_spec.name,
+            category=handicap_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="home",
+                    label=home_label,
+                    probability=home_covers,
+                    confidence=confidence_for(home_covers, 2, quality),
+                    explanation=(
+                        f"Projected home margin {margin_mean:+.1f} around handicap {handicap_line:g} "
+                        f"with scoring-margin spread {sigma_margin:.1f}."
+                    ),
+                    line=handicap_line,
+                    predicted_value=round(margin_mean, 4),
+                    residual_std=round(sigma_margin, 4),
+                ),
+                OutcomePrediction(
+                    code="away",
+                    label=away_label,
+                    probability=away_covers,
+                    confidence=confidence_for(away_covers, 2, quality),
+                    explanation=(
+                        f"Projected home margin {margin_mean:+.1f} around handicap {handicap_line:g} "
+                        f"with scoring-margin spread {sigma_margin:.1f}."
+                    ),
+                    line=handicap_line,
+                    predicted_value=round(margin_mean, 4),
+                    residual_std=round(sigma_margin, 4),
+                ),
+            ],
+        )
+    )
+
+    total_points_spec = get_market("rugby", "total_points")
+    sigma_total = max(7.0, 0.22 * total_mean + 3.0)
+    total_line = float(math.floor(total_mean)) + 0.5
+    total_over = _normal_cdf((total_mean - total_line) / sigma_total) * 100.0
+    total_over = round(min(99.9, max(0.1, total_over)), 2)
+    total_under = round(100.0 - total_over, 2)
+    markets.append(
+        MarketPrediction(
+            code=total_points_spec.code,
+            name=total_points_spec.name,
+            category=total_points_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="over",
+                    label=f"Over {total_line:g}",
+                    probability=total_over,
+                    confidence=confidence_for(total_over, 2, quality),
+                    explanation=(
+                        f"Projected total points {total_mean:.1f} around line {total_line:g} "
+                        f"from team scoring rates."
+                    ),
+                    line=total_line,
+                    predicted_value=round(total_mean, 4),
+                    residual_std=round(sigma_total, 4),
+                ),
+                OutcomePrediction(
+                    code="under",
+                    label=f"Under {total_line:g}",
+                    probability=total_under,
+                    confidence=confidence_for(total_under, 2, quality),
+                    explanation=(
+                        f"Projected total points {total_mean:.1f} around line {total_line:g} "
+                        f"from team scoring rates."
+                    ),
+                    line=total_line,
+                    predicted_value=round(total_mean, 4),
+                    residual_std=round(sigma_total, 4),
+                ),
+            ],
+        )
+    )
+
+    team_points_spec = get_market("rugby", "team_points")
+    sigma_home = max(4.0, 0.25 * expected_home + 2.0)
+    team_line = float(math.floor(expected_home)) + 0.5
+    team_over = _normal_cdf((expected_home - team_line) / sigma_home) * 100.0
+    team_over = round(min(99.9, max(0.1, team_over)), 2)
+    team_under = round(100.0 - team_over, 2)
+    markets.append(
+        MarketPrediction(
+            code=team_points_spec.code,
+            name=team_points_spec.name,
+            category=team_points_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="over",
+                    label=f"Over {team_line:g}",
+                    probability=team_over,
+                    confidence=confidence_for(team_over, 2, quality),
+                    explanation=(
+                        f"Home team projected at {expected_home:.1f} points around line {team_line:g} "
+                        f"from recent scoring and opponent defence."
+                    ),
+                    line=team_line,
+                    predicted_value=round(expected_home, 4),
+                    residual_std=round(sigma_home, 4),
+                ),
+                OutcomePrediction(
+                    code="under",
+                    label=f"Under {team_line:g}",
+                    probability=team_under,
+                    confidence=confidence_for(team_under, 2, quality),
+                    explanation=(
+                        f"Home team projected at {expected_home:.1f} points around line {team_line:g} "
+                        f"from recent scoring and opponent defence."
+                    ),
+                    line=team_line,
+                    predicted_value=round(expected_home, 4),
+                    residual_std=round(sigma_home, 4),
+                ),
+            ],
+        )
+    )
+
+    return markets
+
+
+def cricket_market_predictions(
+    features: FixtureFeatures,
+    quality: float,
+    match_probabilities: list[float] | None = None,
+) -> list:
+    """Derived cricket markets from the innings run-rate distribution."""
+    from app.mathmodel import confidence_for
+    from app.schemas import MarketPrediction, OutcomePrediction
+    from app.sports import get_market
+
+    expected_home, expected_away = _expected_scores(features, draw_allowed=True, sport="cricket")
+    total_mean = max(1.0, float(expected_home + expected_away))
+    margin_mean = float(expected_home - expected_away) + 2.0
+    sigma_margin = max(18.0, 0.22 * math.sqrt(max(1.0, total_mean)) + 16.0)
+
+    if match_probabilities is not None and len(match_probabilities) >= 3:
+        probabilities = np.asarray(match_probabilities[:3], dtype=float)
+        probabilities = np.clip(probabilities, 1e-6, 1.0)
+        probabilities = probabilities / probabilities.sum()
+    else:
+        home_win = 1.0 - _normal_cdf((4.0 - margin_mean) / sigma_margin)
+        away_win = _normal_cdf((-4.0 - margin_mean) / sigma_margin)
+        draw = max(0.02, 1.0 - home_win - away_win)
+        probabilities = np.asarray([home_win, draw, away_win], dtype=float)
+        probabilities = probabilities / probabilities.sum()
+
+    home_probability, draw_probability, away_probability = [float(value) for value in probabilities]
+    markets: list[MarketPrediction] = []
+
+    double_chance_spec = get_market("cricket", "double_chance")
+    double_chance_values = (
+        ("home_or_draw", "Home or Draw", home_probability + draw_probability),
+        ("home_or_away", "Home or Away", home_probability + away_probability),
+        ("draw_or_away", "Draw or Away", draw_probability + away_probability),
+    )
+    double_chance_outcomes = []
+    for code, label, probability in double_chance_values:
+        percentage = round(min(99.9, max(0.1, probability * 100.0)), 2)
+        double_chance_outcomes.append(
+            OutcomePrediction(
+                code=code,
+                label=label,
+                probability=percentage,
+                confidence=confidence_for(percentage, 3, quality),
+                explanation=f"{label} covers two of the three full-time outcomes; model probability {percentage:.1f}%.",
+            )
+        )
+    markets.append(
+        MarketPrediction(
+            code=double_chance_spec.code,
+            name=double_chance_spec.name,
+            category=double_chance_spec.category,
+            outcomes=double_chance_outcomes,
+        )
+    )
+
+    draw_no_bet_spec = get_market("cricket", "draw_no_bet")
+    decisive = home_probability + away_probability
+    home_dnb = (home_probability / decisive * 100.0) if decisive > 0 else 50.0
+    home_dnb = round(min(99.9, max(0.1, home_dnb)), 2)
+    away_dnb = round(100.0 - home_dnb, 2)
+    markets.append(
+        MarketPrediction(
+            code=draw_no_bet_spec.code,
+            name=draw_no_bet_spec.name,
+            category=draw_no_bet_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="home_dnb",
+                    label="Home (Draw No Bet)",
+                    probability=home_dnb,
+                    confidence=confidence_for(home_dnb, 2, quality),
+                    explanation=f"Draw/no-result removed from settlement; home probability {home_dnb:.1f}%.",
+                ),
+                OutcomePrediction(
+                    code="away_dnb",
+                    label="Away (Draw No Bet)",
+                    probability=away_dnb,
+                    confidence=confidence_for(away_dnb, 2, quality),
+                    explanation=f"Draw/no-result removed from settlement; away probability {away_dnb:.1f}%.",
+                ),
+            ],
+        )
+    )
+
+    handicap_spec = get_market("cricket", "handicap")
+    handicap_line = float(math.floor(margin_mean)) + 0.5
+    home_covers = _normal_cdf((margin_mean - handicap_line) / sigma_margin) * 100.0
+    home_covers = round(min(99.9, max(0.1, home_covers)), 2)
+    away_covers = round(100.0 - home_covers, 2)
+    home_label, away_label = spread_labels(handicap_line)
+    markets.append(
+        MarketPrediction(
+            code=handicap_spec.code,
+            name=handicap_spec.name,
+            category=handicap_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="home",
+                    label=home_label,
+                    probability=home_covers,
+                    confidence=confidence_for(home_covers, 2, quality),
+                    explanation=(
+                        f"Projected home run margin {margin_mean:+.1f} around handicap {handicap_line:g} "
+                        f"with run-margin spread {sigma_margin:.1f}."
+                    ),
+                    line=handicap_line,
+                    predicted_value=round(margin_mean, 4),
+                    residual_std=round(sigma_margin, 4),
+                ),
+                OutcomePrediction(
+                    code="away",
+                    label=away_label,
+                    probability=away_covers,
+                    confidence=confidence_for(away_covers, 2, quality),
+                    explanation=(
+                        f"Projected home run margin {margin_mean:+.1f} around handicap {handicap_line:g} "
+                        f"with run-margin spread {sigma_margin:.1f}."
+                    ),
+                    line=handicap_line,
+                    predicted_value=round(margin_mean, 4),
+                    residual_std=round(sigma_margin, 4),
+                ),
+            ],
+        )
+    )
+
+    total_runs_spec = get_market("cricket", "total_runs")
+    sigma_total = max(20.0, 0.16 * total_mean + 12.0)
+    total_line = float(math.floor(total_mean)) + 0.5
+    total_over = _normal_cdf((total_mean - total_line) / sigma_total) * 100.0
+    total_over = round(min(99.9, max(0.1, total_over)), 2)
+    total_under = round(100.0 - total_over, 2)
+    markets.append(
+        MarketPrediction(
+            code=total_runs_spec.code,
+            name=total_runs_spec.name,
+            category=total_runs_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="over",
+                    label=f"Over {total_line:g}",
+                    probability=total_over,
+                    confidence=confidence_for(total_over, 2, quality),
+                    explanation=(
+                        f"Projected total runs {total_mean:.1f} around line {total_line:g} "
+                        f"from team scoring rates and format variance."
+                    ),
+                    line=total_line,
+                    predicted_value=round(total_mean, 4),
+                    residual_std=round(sigma_total, 4),
+                ),
+                OutcomePrediction(
+                    code="under",
+                    label=f"Under {total_line:g}",
+                    probability=total_under,
+                    confidence=confidence_for(total_under, 2, quality),
+                    explanation=(
+                        f"Projected total runs {total_mean:.1f} around line {total_line:g} "
+                        f"from team scoring rates and format variance."
+                    ),
+                    line=total_line,
+                    predicted_value=round(total_mean, 4),
+                    residual_std=round(sigma_total, 4),
+                ),
+            ],
+        )
+    )
+
+    team_runs_spec = get_market("cricket", "team_runs")
+    sigma_home = max(12.0, 0.20 * expected_home + 8.0)
+    team_line = float(math.floor(expected_home)) + 0.5
+    team_over = _normal_cdf((expected_home - team_line) / sigma_home) * 100.0
+    team_over = round(min(99.9, max(0.1, team_over)), 2)
+    team_under = round(100.0 - team_over, 2)
+    markets.append(
+        MarketPrediction(
+            code=team_runs_spec.code,
+            name=team_runs_spec.name,
+            category=team_runs_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="over",
+                    label=f"Over {team_line:g}",
+                    probability=team_over,
+                    confidence=confidence_for(team_over, 2, quality),
+                    explanation=(
+                        f"Home team projected at {expected_home:.1f} runs around line {team_line:g} "
+                        f"from recent scoring and opponent bowling rates."
+                    ),
+                    line=team_line,
+                    predicted_value=round(expected_home, 4),
+                    residual_std=round(sigma_home, 4),
+                ),
+                OutcomePrediction(
+                    code="under",
+                    label=f"Under {team_line:g}",
+                    probability=team_under,
+                    confidence=confidence_for(team_under, 2, quality),
+                    explanation=(
+                        f"Home team projected at {expected_home:.1f} runs around line {team_line:g} "
+                        f"from recent scoring and opponent bowling rates."
+                    ),
+                    line=team_line,
+                    predicted_value=round(expected_home, 4),
+                    residual_std=round(sigma_home, 4),
+                ),
+            ],
+        )
+    )
+
+    return markets
+
+
 def statistical_baseline(features: FixtureFeatures, sport: str) -> StatisticalBaseline:
     """Sport-specific statistical prior used alongside ML models.
 
@@ -126,14 +1116,37 @@ def statistical_baseline(features: FixtureFeatures, sport: str) -> StatisticalBa
         # Tennis has no home advantage; strength is surface/form-relative and
         # mapped through a Bradley-Terry style logistic curve.
         logit = 3.4 * ((home_strength - away_strength) + 0.15 * (float(recent_home) - float(recent_away)))
-        home_probability = float(np.clip(1.0 / (1.0 + math.exp(-max(-8.0, min(8.0, logit)))), 0.03, 0.97))
+        strength_probability = float(np.clip(1.0 / (1.0 + math.exp(-max(-8.0, min(8.0, logit)))), 0.03, 0.97))
+        home_probability = strength_probability
+        explanation = (
+            f"Surface-adjusted player strength and recent-form logistic model over "
+            f"{max(1, features.home.matches, features.away.matches)} samples."
+        )
+        market_home = features.market.home_probability
+        market_away = features.market.away_probability
+        if market_home is not None and market_away is not None:
+            market_total = float(market_home) + float(market_away)
+            if market_total > 0:
+                market_probability = float(np.clip(float(market_home) / market_total, 0.03, 0.97))
+                if features.home.matches <= 0 and features.away.matches <= 0:
+                    home_probability = market_probability
+                    explanation = (
+                        "De-vigged tennis match-winner market prior; player match "
+                        "history is unavailable at this tournament level."
+                    )
+                else:
+                    home_probability = float(np.clip((0.7 * market_probability) + (0.3 * strength_probability), 0.03, 0.97))
+                    explanation = (
+                        "Blend of the de-vigged tennis match-winner market prior and "
+                        "surface-adjusted player strength with recent form."
+                    )
         matches_played = max(1, features.home.matches, features.away.matches)
         return StatisticalBaseline(
             "surface_adjusted_strength",
             1.0 + home_strength * 0.2,
             1.0 + away_strength * 0.2,
             np.asarray([home_probability, 1.0 - home_probability]),
-            f"Surface-adjusted player strength and recent-form logistic model over {matches_played} samples.",
+            explanation if market_home is not None and market_away is not None else f"Surface-adjusted player strength and recent-form logistic model over {matches_played} samples.",
         )
 
     if code == "boxing":
@@ -154,6 +1167,26 @@ def statistical_baseline(features: FixtureFeatures, sport: str) -> StatisticalBa
             1.0 if home_probability < 0.5 else 0.0,
             np.asarray([home_probability, 1.0 - home_probability]),
             "De-vigged boxing market prior; historical combat results are not yet imported for an Elo/record model.",
+        )
+
+    if code == "darts":
+        home_probability = features.market.home_probability
+        away_probability = features.market.away_probability
+        if home_probability is None or away_probability is None:
+            home_probability, away_probability = 0.5, 0.5
+        total = float(home_probability) + float(away_probability)
+        if total <= 0:
+            home_probability, away_probability = 0.5, 0.5
+        else:
+            home_probability = float(home_probability) / total
+            away_probability = float(away_probability) / total
+        home_probability = float(np.clip(home_probability, 0.03, 0.97))
+        return StatisticalBaseline(
+            "darts_market_prior",
+            1.0 if home_probability >= 0.5 else 0.0,
+            1.0 if home_probability < 0.5 else 0.0,
+            np.asarray([home_probability, 1.0 - home_probability]),
+            "De-vigged darts match-winner market prior; historical darts results are not yet imported.",
         )
 
     if code == "table_tennis":
@@ -198,17 +1231,13 @@ def statistical_baseline(features: FixtureFeatures, sport: str) -> StatisticalBa
         )
 
     if code == "ice_hockey":
-        expected_home, expected_away = _expected_scores(features, draw_allowed=False, sport=code)
-        home_goalie = _team_strength(features.home, features.home.home_win_rate)
-        away_goalie = _team_strength(features.away, features.away.away_win_rate)
-        margin = (expected_home - expected_away) + 2.4 * (home_goalie - away_goalie) + 0.25
-        home_probability = float(np.clip(_normal_cdf(margin / 1.85), 0.05, 0.95))
+        expected_home, expected_away, _, _, final_probabilities = _ice_hockey_distribution(features)
         return StatisticalBaseline(
             "goal_distribution_goalie_adjusted",
             expected_home,
             expected_away,
-            np.asarray([home_probability, 1.0 - home_probability]),
-            "Goalie-adjusted goal distribution; overtime/shootout resolved as a two-way market.",
+            np.asarray(final_probabilities, dtype=float),
+            "Goalie-adjusted regulation goal distribution with an overtime/shootout split for the two-way winner.",
         )
 
     if code == "cricket":
@@ -588,6 +1617,208 @@ def table_tennis_first_game_prediction(features: FixtureFeatures, quality: float
         line=line,
         sport="table_tennis",
     )
+
+
+def boxing_market_predictions(features: FixtureFeatures, quality: float) -> list:
+    """Market-prior or combat-length prior probabilities for boxing markets."""
+    from app.mathmodel import confidence_for
+    from app.schemas import MarketPrediction, OutcomePrediction
+    from app.sports import get_market
+
+    markets: list[MarketPrediction] = []
+    total_rounds_over = features.market.boxing_total_rounds_over_probability
+    total_rounds_line = features.market.boxing_total_rounds_line
+    distance_yes_market = features.market.boxing_goes_distance_yes_probability
+
+    # When the bookmaker posts a distance market, use its de-vigged price.
+    # Otherwise use a transparent combat-length prior so the market is still
+    # available on bouts whose bookmaker only lists the winner.
+    if distance_yes_market is not None:
+        distance_yes = float(np.clip(distance_yes_market, 0.02, 0.98))
+        distance_source = "the de-vigged SportyBet distance market"
+    else:
+        distance_yes = 0.55
+        distance_source = (
+            "a combat-length prior (55% distance baseline); the bookmaker has not posted "
+            "a distance market for this bout"
+        )
+
+    distance_yes_pct = round(distance_yes * 100.0, 2)
+    distance_no_pct = round(100.0 - distance_yes_pct, 2)
+    distance_spec = get_market("boxing", "fight_goes_distance")
+    markets.append(
+        MarketPrediction(
+            code=distance_spec.code,
+            name=distance_spec.name,
+            category=distance_spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="yes",
+                    label="Yes",
+                    probability=distance_yes_pct,
+                    confidence=confidence_for(distance_yes_pct, 2, quality),
+                    explanation=(
+                        f"The fight going the distance is {distance_yes_pct:.1f}% from {distance_source}."
+                    ),
+                ),
+                OutcomePrediction(
+                    code="no",
+                    label="No",
+                    probability=distance_no_pct,
+                    confidence=confidence_for(distance_no_pct, 2, quality),
+                    explanation=(
+                        f"The fight not going the distance is {distance_no_pct:.1f}% from {distance_source}."
+                    ),
+                ),
+            ],
+        )
+    )
+
+    total_rounds_spec = get_market("boxing", "total_rounds")
+
+    if total_rounds_over is not None and total_rounds_line is not None:
+        over = float(np.clip(total_rounds_over, 0.02, 0.98))
+        over_pct = round(over * 100.0, 2)
+        under_pct = round(100.0 - over_pct, 2)
+        source = "the de-vigged SportyBet round-total market"
+        markets.append(
+            MarketPrediction(
+                code=total_rounds_spec.code,
+                name=total_rounds_spec.name,
+                category=total_rounds_spec.category,
+                outcomes=[
+                    OutcomePrediction(
+                        code="over",
+                        label=f"Over {total_rounds_line:g}",
+                        probability=over_pct,
+                        confidence=confidence_for(over_pct, 2, quality),
+                        explanation=(
+                            f"Over {total_rounds_line:g} rounds is {over_pct:.1f}% from {source}."
+                        ),
+                        line=float(total_rounds_line),
+                    ),
+                    OutcomePrediction(
+                        code="under",
+                        label=f"Under {total_rounds_line:g}",
+                        probability=under_pct,
+                        confidence=confidence_for(under_pct, 2, quality),
+                        explanation=(
+                            f"Under {total_rounds_line:g} rounds is {under_pct:.1f}% from {source}."
+                        ),
+                        line=float(total_rounds_line),
+                    ),
+                ],
+            )
+        )
+    else:
+        scheduled_rounds = 10
+        if total_rounds_line is not None:
+            scheduled_rounds = max(4, int(round(float(total_rounds_line) + 1.5)))
+        line = float(scheduled_rounds) - 1.5
+        early_weights = [round_number**1.15 for round_number in range(1, scheduled_rounds)]
+        early_total = sum(early_weights) or 1.0
+        distribution: dict[int, float] = {
+            round_number: (1.0 - distance_yes) * weight / early_total
+            for round_number, weight in zip(range(1, scheduled_rounds), early_weights, strict=True)
+        }
+        distribution[scheduled_rounds] = distance_yes
+        mean_rounds = sum(round_number * probability for round_number, probability in distribution.items())
+        variance_rounds = sum(
+            ((round_number - mean_rounds) ** 2) * probability
+            for round_number, probability in distribution.items()
+        )
+        std_rounds = max(0.75, math.sqrt(max(0.0, variance_rounds)))
+        over = sum(
+            probability for round_number, probability in distribution.items() if round_number > line
+        )
+        over_pct = round(min(99.9, max(0.1, over * 100.0)), 2)
+        under_pct = round(100.0 - over_pct, 2)
+        source = (
+            f"a combat-length prior ({scheduled_rounds}-round scheduled distance, "
+            f"{distance_yes * 100.0:.0f}% distance baseline); the bookmaker has not posted "
+            "a round total for this bout"
+        )
+        markets.append(
+            MarketPrediction(
+                code=total_rounds_spec.code,
+                name=total_rounds_spec.name,
+                category=total_rounds_spec.category,
+                outcomes=[
+                    OutcomePrediction(
+                        code="over",
+                        label=f"Over {line:g}",
+                        probability=over_pct,
+                        confidence=confidence_for(over_pct, 2, quality),
+                        explanation=f"Over {line:g} rounds is {over_pct:.1f}% from {source}.",
+                        line=line,
+                        predicted_value=round(mean_rounds, 4),
+                        residual_std=round(std_rounds, 4),
+                    ),
+                    OutcomePrediction(
+                        code="under",
+                        label=f"Under {line:g}",
+                        probability=under_pct,
+                        confidence=confidence_for(under_pct, 2, quality),
+                        explanation=f"Under {line:g} rounds is {under_pct:.1f}% from {source}.",
+                        line=line,
+                        predicted_value=round(mean_rounds, 4),
+                        residual_std=round(std_rounds, 4),
+                    ),
+                ],
+            )
+        )
+
+    return markets
+
+
+def darts_market_predictions(features: FixtureFeatures, quality: float) -> list:
+    """Market-prior probabilities for the darts first-leg checkout total."""
+    from app.mathmodel import confidence_for
+    from app.schemas import MarketPrediction, OutcomePrediction
+    from app.sports import get_market
+
+    spec = get_market("darts", "first_leg_checkout_total")
+    line = (
+        float(features.market.first_leg_checkout_line)
+        if features.market.first_leg_checkout_line is not None
+        else float(spec.line or 40.5)
+    )
+    under_probability = features.market.first_leg_checkout_under_probability
+    under = float(under_probability) if under_probability is not None else 0.55
+    under = float(np.clip(under, 0.02, 0.98))
+    under_pct = round(under * 100.0, 2)
+    over_pct = round(100.0 - under_pct, 2)
+    return [
+        MarketPrediction(
+            code=spec.code,
+            name=spec.name,
+            category=spec.category,
+            outcomes=[
+                OutcomePrediction(
+                    code="under",
+                    label=f"Under {line:g}",
+                    probability=under_pct,
+                    confidence=confidence_for(under_pct, 2, quality),
+                    explanation=(
+                        f"Under {line:g} is {under_pct:.1f}% from the de-vigged first-leg checkout total "
+                        "market prior; historical darts leg-checkout data is not yet imported."
+                    ),
+                    line=line,
+                ),
+                OutcomePrediction(
+                    code="over",
+                    label=f"Over {line:g}",
+                    probability=over_pct,
+                    confidence=confidence_for(over_pct, 2, quality),
+                    explanation=(
+                        f"Over {line:g} is {over_pct:.1f}% from the de-vigged first-leg checkout total "
+                        "market prior; historical darts leg-checkout data is not yet imported."
+                    ),
+                    line=line,
+                ),
+            ],
+        )
+    ]
 
 
 def basketball_free_throws_prediction(features: FixtureFeatures, quality: float):

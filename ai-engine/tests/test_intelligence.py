@@ -130,7 +130,7 @@ def make_matches(sport: str = "football", count: int = 120, seed: int = 3) -> li
 
 def test_sport_market_catalog_covers_all_sports_and_requested_markets() -> None:
     overview = sports_overview()["sports"]
-    assert set(overview) == {"football", "basketball", "tennis", "table_tennis", "boxing", "rugby", "ice_hockey", "cricket"}
+    assert set(overview) == {"football", "basketball", "tennis", "table_tennis", "boxing", "darts", "rugby", "ice_hockey", "cricket"}
 
     expected_markets = {
         "football": {"match_result", "double_chance", "btts", "over_under_2_5", "correct_score", "ht_result"},
@@ -138,6 +138,7 @@ def test_sport_market_catalog_covers_all_sports_and_requested_markets() -> None:
         "tennis": {"match_result", "set_winner", "total_games", "total_sets", "game_handicap", "aces", "double_faults"},
         "table_tennis": {"match_result", "total_points", "point_spread"},
         "boxing": {"match_result"},
+        "darts": {"match_result", "first_leg_checkout_total"},
         "rugby": {"match_result", "handicap", "total_points", "team_points", "winning_margin", "total_tries"},
         "ice_hockey": {"match_result", "puck_line", "total_goals", "team_goals", "period_results", "player_shots"},
         "cricket": {"match_result", "innings_winner", "total_runs", "team_runs", "total_wickets", "player_runs", "player_wickets", "over_predictions"},

@@ -91,7 +91,7 @@ class BuilderController extends Controller
                 $integration->slug => $this->bookmakers->supportedMarketCodes($integration),
             ])
             ->all();
-        $isBookable = function (Fixture $fixture, Prediction $prediction) use ($enabledBookmakers, $supportedByBookmaker): bool {
+        $isBookable = function (Fixture $fixture, Prediction $prediction) use ($enabledBookmakers): bool {
             $market = $prediction->market;
 
             if (! $market) {
@@ -102,23 +102,7 @@ class BuilderController extends Controller
                 return true;
             }
 
-            foreach ($enabledBookmakers as $integration) {
-                if (! in_array($market->code, $supportedByBookmaker[$integration->slug] ?? [], true)) {
-                    continue;
-                }
-
-                if (MarketAvailability::supportsSelection(
-                    $fixture,
-                    $integration->slug,
-                    $market->code,
-                    $prediction->outcome_code,
-                    $prediction->line,
-                ) !== false) {
-                    return true;
-                }
-            }
-
-            return false;
+            return $this->bookmakers->supportsDirectCode($fixture, $market->code);
         };
 
         $available = $fixtures
@@ -172,6 +156,24 @@ class BuilderController extends Controller
                         continue;
                     }
 
+                    if ($prediction->fixture && $prediction->fixture->kickoff_at?->gt(
+                        now()->addDays(BettingSlipService::BOOKMAKER_LISTING_WINDOW_DAYS),
+                    )) {
+                        $blockers[] = $prediction->fixture->fixtureLabel().' — listed closer to kick-off';
+
+                        continue;
+                    }
+
+                    if ($prediction->fixture && ! in_array(
+                        $integration->slug,
+                        $this->bookmakers->directBookmakersForFixture($prediction->fixture, $market->code),
+                        true,
+                    )) {
+                        $blockers[] = $prediction->fixture->fixtureLabel().' — '.$market->name;
+
+                        continue;
+                    }
+
                     // An unpriced line fails at the bookmaker even when it
                     // carries the market, so check the exact line too.
                     if ($prediction->fixture && MarketAvailability::supportsSelection(
@@ -206,6 +208,7 @@ class BuilderController extends Controller
                 $demoSports,
             )),
             'markets' => PredictionMarket::active()
+                ->whereHas('predictions', fn (Builder $prediction) => $prediction->where('is_recommended', true))
                 ->when(! $this->access->hasPremium($user), fn ($query) => $query->whereIn('code', config('plans.free_markets', [])))
                 ->get(),
             'filters' => $filters,
@@ -243,6 +246,10 @@ class BuilderController extends Controller
             }
 
             return redirect()->route('pricing')->with('error', 'That market is part of Pro access. Choose a plan to unlock it.');
+        }
+
+        if (! $this->bookmakers->supportsDirectCode($prediction->fixture, $prediction->market->code)) {
+            return $fail('No enabled bookmaker is currently listing this fixture for a direct code. Choose a different recommended pick.');
         }
 
         $ids = $this->selectedIds();

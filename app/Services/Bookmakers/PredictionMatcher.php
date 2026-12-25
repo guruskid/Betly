@@ -146,7 +146,12 @@ class PredictionMatcher
         'ajman' => 'ajman',
         'baku' => 'baku sportinq',
         'baku sc' => 'baku sportinq',
+        'baku sportinq' => 'baku sportinq',
         'cabrayil' => 'cebrayil',
+        'rahmatganj' => 'rahmatgonj',
+        'rahmatganj mfs' => 'rahmatgonj mfs',
+        'muang thong united' => 'muangthong united',
+        'llanelli town' => 'llanelli',
     ];
 
     /**
@@ -159,16 +164,40 @@ class PredictionMatcher
      */
     public function match(array $selection): ?Prediction
     {
+        $direct = $this->matchOrientation($selection, false);
+
+        if ($direct !== null) {
+            return $direct;
+        }
+
         $home = (string) ($selection['home'] ?? '');
         $away = (string) ($selection['away'] ?? '');
+
+        if ($home === '' || $away === '') {
+            return null;
+        }
+
+        return $this->matchOrientation($selection, true);
+    }
+
+    /**
+     * @param  array<string, mixed>  $selection
+     */
+    private function matchOrientation(array $selection, bool $reversed): ?Prediction
+    {
+        $selectionHome = (string) ($selection['home'] ?? '');
+        $selectionAway = (string) ($selection['away'] ?? '');
+        $queryHome = $reversed ? $selectionAway : $selectionHome;
+        $queryAway = $reversed ? $selectionHome : $selectionAway;
+        $orientedSelection = $reversed ? $this->selectionForReversedFixture($selection) : $selection;
 
         $best = null;
         $bestScore = 0;
 
-        foreach ($this->candidateFixtures($home, $away) as $fixture) {
+        foreach ($this->candidateFixtures($queryHome, $queryAway, $reversed) as $fixture) {
             $score = min(
-                $this->teamMatchScore($fixture->homeTeam->name, $home),
-                $this->teamMatchScore($fixture->awayTeam->name, $away),
+                $this->teamMatchScore($fixture->homeTeam->name, $queryHome),
+                $this->teamMatchScore($fixture->awayTeam->name, $queryAway),
             );
 
             if ($score === 0) {
@@ -182,7 +211,7 @@ class PredictionMatcher
                 continue;
             }
 
-            $prediction = $this->matchingPrediction($fixture, $selection);
+            $prediction = $this->matchingPrediction($fixture, $orientedSelection);
 
             if ($prediction === null) {
                 continue;
@@ -200,12 +229,78 @@ class PredictionMatcher
     }
 
     /**
+     * Neutral-venue sports can list the same pairing in either player order.
+     *
+     * @param  array<string, mixed>  $selection
+     * @return array<string, mixed>
+     */
+    private function selectionForReversedFixture(array $selection): array
+    {
+        $marketCode = (string) ($selection['market_code'] ?? '');
+        $outcomeCode = (string) ($selection['outcome_code'] ?? '');
+
+        $marketFlips = [
+            'home_team_goals' => 'away_team_goals',
+            'away_team_goals' => 'home_team_goals',
+            'home_multigoals' => 'away_multigoals',
+            'away_multigoals' => 'home_multigoals',
+            'home_lead_by_one' => 'away_lead_by_one',
+            'away_lead_by_one' => 'home_lead_by_one',
+            'home_win_either_half' => 'away_win_either_half',
+            'away_win_either_half' => 'home_win_either_half',
+            'home_win_to_nil' => 'away_win_to_nil',
+            'away_win_to_nil' => 'home_win_to_nil',
+            'excluded_goals_home' => 'excluded_goals_away',
+            'excluded_goals_away' => 'excluded_goals_home',
+        ];
+
+        if (isset($marketFlips[$marketCode])) {
+            $selection['market_code'] = $marketFlips[$marketCode];
+
+            return $selection;
+        }
+
+        $outcomeFlips = [
+            'match_result' => ['home' => 'away', 'away' => 'home'],
+            'draw_no_bet' => ['home' => 'away', 'away' => 'home', 'home_dnb' => 'away_dnb', 'away_dnb' => 'home_dnb'],
+            'double_chance' => ['home_or_draw' => 'away_or_draw', 'away_or_draw' => 'home_or_draw'],
+            'double_chance_1up' => ['home_or_draw' => 'draw_or_away', 'draw_or_away' => 'home_or_draw'],
+            'point_spread' => ['home' => 'away', 'away' => 'home'],
+            'handicap' => ['home' => 'away', 'away' => 'home'],
+        ];
+
+        if (isset($outcomeFlips[$marketCode][$outcomeCode])) {
+            $selection['outcome_code'] = $outcomeFlips[$marketCode][$outcomeCode];
+
+            if (in_array($marketCode, ['point_spread', 'handicap'], true) && isset($selection['line']) && is_numeric($selection['line'])) {
+                $selection['line'] = -1.0 * (float) $selection['line'];
+            }
+        }
+
+        return $selection;
+    }
+
+    /**
      * @param  array<string, mixed>  $selection
      */
     private function matchingPrediction(Fixture $fixture, array $selection): ?Prediction
     {
         $marketCode = $selection['market_code'] ?? null;
         $outcomeCode = $selection['outcome_code'] ?? null;
+        $fixtureSport = strtolower((string) ($fixture->sport ?: $fixture->league?->sport ?: ''));
+
+        // Boxing round totals arrive from bookmakers as plain "Over/Under"
+        // lines, which the generic parser maps to football over/under codes.
+        // Route those lines to the boxing total-rounds market on boxing fixtures.
+        if ($fixtureSport === 'boxing' && is_string($marketCode) && str_starts_with($marketCode, 'over_under_')) {
+            $outcomeText = strtolower((string) ($selection['outcome'] ?? ''));
+            $outcomeCode = str_contains((string) $outcomeCode, 'under') || str_contains($outcomeText, 'under')
+                ? 'under'
+                : 'over';
+            $selection['market_code'] = 'total_rounds';
+            $selection['outcome_code'] = $outcomeCode;
+            $marketCode = 'total_rounds';
+        }
 
         if ($marketCode === null && $this->isSpecialUnmodelledMarket((string) ($selection['market'] ?? ''))) {
             return null;
@@ -255,7 +350,7 @@ class PredictionMatcher
     {
         $marketCode = (string) $prediction->market?->code;
 
-        if (! in_array($marketCode, ['point_spread', 'total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'home_team_goals', 'away_team_goals'], true)) {
+        if (! in_array($marketCode, ['point_spread', 'game_handicap', 'handicap', 'total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'home_team_goals', 'away_team_goals', 'total_games', 'total_sets', 'total_rounds', 'total_runs', 'team_runs'], true)) {
             return $prediction;
         }
 
@@ -283,10 +378,10 @@ class PredictionMatcher
         $code = (string) $prediction->outcome_code;
 
         $probability = match (true) {
-            $marketCode === 'point_spread' && $code === 'home' => $threshold,
-            $marketCode === 'point_spread' && $code === 'away' => 1.0 - $threshold,
-            in_array($marketCode, ['total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'home_team_goals', 'away_team_goals'], true) && $code === 'over' => $threshold,
-            in_array($marketCode, ['total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'home_team_goals', 'away_team_goals'], true) && $code === 'under' => 1.0 - $threshold,
+            in_array($marketCode, ['point_spread', 'game_handicap', 'handicap'], true) && $code === 'home' => $threshold,
+            in_array($marketCode, ['point_spread', 'game_handicap', 'handicap'], true) && $code === 'away' => 1.0 - $threshold,
+            in_array($marketCode, ['total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'home_team_goals', 'away_team_goals', 'total_games', 'total_sets', 'total_rounds', 'total_runs', 'team_runs'], true) && $code === 'over' => $threshold,
+            in_array($marketCode, ['total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'home_team_goals', 'away_team_goals', 'total_games', 'total_sets', 'total_rounds', 'total_runs', 'team_runs'], true) && $code === 'under' => 1.0 - $threshold,
             default => null,
         };
 
@@ -345,16 +440,39 @@ class PredictionMatcher
      */
     public function fixtureFor(array $selection): ?Fixture
     {
+        $direct = $this->fixtureForOrientation($selection, false);
+
+        if ($direct !== null) {
+            return $direct;
+        }
+
         $home = (string) ($selection['home'] ?? '');
         $away = (string) ($selection['away'] ?? '');
+
+        if ($home === '' || $away === '') {
+            return null;
+        }
+
+        return $this->fixtureForOrientation($selection, true);
+    }
+
+    /**
+     * @param  array<string, mixed>  $selection
+     */
+    private function fixtureForOrientation(array $selection, bool $reversed): ?Fixture
+    {
+        $selectionHome = (string) ($selection['home'] ?? '');
+        $selectionAway = (string) ($selection['away'] ?? '');
+        $queryHome = $reversed ? $selectionAway : $selectionHome;
+        $queryAway = $reversed ? $selectionHome : $selectionAway;
 
         $best = null;
         $bestScore = 0;
 
-        foreach ($this->candidateFixtures($home, $away) as $fixture) {
+        foreach ($this->candidateFixtures($queryHome, $queryAway, $reversed) as $fixture) {
             $score = min(
-                $this->teamMatchScore($fixture->homeTeam->name, $home),
-                $this->teamMatchScore($fixture->awayTeam->name, $away),
+                $this->teamMatchScore($fixture->homeTeam->name, $queryHome),
+                $this->teamMatchScore($fixture->awayTeam->name, $queryAway),
             );
 
             if ($score > $bestScore) {
@@ -373,7 +491,7 @@ class PredictionMatcher
     /**
      * @return Collection<int, Fixture>
      */
-    private function candidateFixtures(string $home, string $away): Collection
+    private function candidateFixtures(string $home, string $away, bool $reversed = false): Collection
     {
         $homeTokens = $this->distinctiveTokens($home);
         $awayTokens = $this->distinctiveTokens($away);
@@ -382,13 +500,25 @@ class PredictionMatcher
             return collect();
         }
 
-        $query = Fixture::query()
-            ->whereBetween('kickoff_at', [now()->subDays(3), now()->addDays(30)]);
+        $query = Fixture::query();
+        $lookback = $reversed ? now()->subDays(400) : now()->subDays(3);
+
+        $query->where(function (Builder $window) use ($lookback): void {
+            $window->whereBetween('kickoff_at', [$lookback, now()->addDays(30)])
+                ->orWhere(function (Builder $tennisWindow): void {
+                    $tennisWindow->where('sport', 'table_tennis')
+                        ->whereBetween('kickoff_at', [now()->subDays(400), now()->addDays(30)]);
+                });
+        });
+
+        if ($reversed) {
+            $query->whereIn('sport', ['table_tennis', 'tennis', 'darts', 'boxing']);
+        }
 
         $this->applyTeamTokens($query, 'homeTeam', $homeTokens);
         $this->applyTeamTokens($query, 'awayTeam', $awayTokens);
 
-        $ids = $query->orderBy('kickoff_at')->limit(40)->pluck('id');
+        $ids = $query->orderByDesc('kickoff_at')->limit(40)->pluck('id');
 
         if ($ids->isEmpty()) {
             return collect();

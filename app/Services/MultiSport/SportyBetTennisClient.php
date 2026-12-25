@@ -22,6 +22,8 @@ class SportyBetTennisClient
 {
     private const FEED = 'https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents';
 
+    private const EVENT = 'https://www.sportybet.com/api/ng/factsCenter/event';
+
     private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36';
 
     private const SPORT_ID = 'sr:sport:5';
@@ -127,6 +129,132 @@ class SportyBetTennisClient
         }
 
         return is_array($cached) ? $cached : [];
+    }
+
+    /**
+     * Pre-match match-winner odds for a tennis event.
+     *
+     * SportyBet can return several "Winner" markets for the same event
+     * (pre-match and live products); the pre-match product is selected so the
+     * model uses the real bookmaker line rather than an in-play 50/50 book.
+     *
+     * @return array{source: string, home: float, away: float}|null
+     */
+    public function eventOdds(string $eventId): ?array
+    {
+        if (trim($eventId) === '') {
+            return null;
+        }
+
+        $headers = [
+            'Accept' => 'application/json, text/plain, */*',
+            'Origin' => 'https://www.sportybet.com',
+            'Referer' => 'https://www.sportybet.com/ng/',
+            'Current-Country' => 'NG',
+            'User-Agent' => self::USER_AGENT,
+        ];
+
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            try {
+                $response = Http::withHeaders($headers)
+                    ->connectTimeout(8)
+                    ->timeout($this->timeout)
+                    ->get(self::EVENT, [
+                        'eventId' => $eventId,
+                        '_t' => (int) (microtime(true) * 1000),
+                    ]);
+
+                $body = $response->json() ?? [];
+
+                if ((int) ($body['bizCode'] ?? 0) !== 10000) {
+                    if ($attempt < 3) {
+                        usleep(2_000_000 * $attempt);
+
+                        continue;
+                    }
+
+                    return null;
+                }
+
+                $candidates = [];
+
+                foreach ((array) data_get($body, 'data.markets', []) as $market) {
+                    if (! is_array($market)) {
+                        continue;
+                    }
+
+                    $marketId = (string) ($market['id'] ?? '');
+                    $description = strtolower((string) ($market['desc'] ?? $market['name'] ?? ''));
+
+                    if ($marketId !== '186' && $description !== 'winner' && ! str_contains($description, 'match winner')) {
+                        continue;
+                    }
+
+                    $prices = [];
+
+                    foreach ((array) ($market['outcomes'] ?? []) as $outcome) {
+                        if (! is_array($outcome)) {
+                            continue;
+                        }
+
+                        if (isset($outcome['isActive']) && (int) $outcome['isActive'] === 0) {
+                            continue;
+                        }
+
+                        if (! is_numeric($outcome['odds'] ?? null) || (float) $outcome['odds'] <= 1.0) {
+                            continue;
+                        }
+
+                        $outcomeId = (string) ($outcome['id'] ?? '');
+                        $label = strtolower((string) ($outcome['desc'] ?? ''));
+
+                        if ($outcomeId === '4' || str_contains($label, 'home')) {
+                            $prices['home'] = (float) $outcome['odds'];
+                        } elseif ($outcomeId === '5' || str_contains($label, 'away')) {
+                            $prices['away'] = (float) $outcome['odds'];
+                        }
+                    }
+
+                    if (! isset($prices['home'], $prices['away'])) {
+                        continue;
+                    }
+
+                    $priority = (int) ($market['product'] ?? 0) === 3
+                        ? 2
+                        : ((int) ($market['status'] ?? 0) === 0 ? 1 : 0);
+
+                    $candidates[] = [
+                        'priority' => $priority,
+                        'home' => $prices['home'],
+                        'away' => $prices['away'],
+                    ];
+                }
+
+                if ($candidates === []) {
+                    return null;
+                }
+
+                usort($candidates, fn (array $left, array $right): int => $right['priority'] <=> $left['priority']);
+                $chosen = $candidates[0];
+
+                return [
+                    'source' => 'sportybet',
+                    'home' => $chosen['home'],
+                    'away' => $chosen['away'],
+                ];
+            } catch (Throwable $exception) {
+                Log::warning('SportyBet tennis event odds request failed', [
+                    'event_id' => $eventId,
+                    'error' => $exception->getMessage(),
+                ]);
+
+                if ($attempt < 3) {
+                    usleep(1_000_000 * $attempt);
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

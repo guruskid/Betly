@@ -97,6 +97,22 @@ class DemoSportsSeeder extends Seeder
             ],
             'results' => [[1, 0], [0, 1]],
         ],
+        'darts' => [
+            'league' => 'PDC World Championship',
+            'short' => 'PDC',
+            'country' => 'International',
+            'teams' => [
+                'Luke Littler' => 'Littler',
+                'Luke Humphries' => 'Humphries',
+                'Michael van Gerwen' => 'van Gerwen',
+                'Gerwyn Price' => 'Price',
+                'Michael Smith' => 'M Smith',
+                'Rob Cross' => 'Cross',
+                'Stephen Bunting' => 'Bunting',
+                'Dave Chisnall' => 'Chisnall',
+            ],
+            'results' => [[3, 1], [2, 3]],
+        ],
         'rugby' => [
             'league' => 'United Rugby Championship',
             'short' => 'URC',

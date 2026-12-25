@@ -1304,6 +1304,35 @@ class AppState extends ChangeNotifier {
     return slip;
   }
 
+  /// Create another slip for an explicit selection snapshot (used when the
+  /// user changes bookmaker on the finished-slip screen).
+  Future<RemoteSlip> createSlipForSelections(
+    Bookmaker bookmaker,
+    List<BuilderSelection> selections,
+  ) async {
+    if (_usesDemoRepository) {
+      throw const AppException(
+        'Connect the Betly API to create a live slip and request a code.',
+      );
+    }
+    final ids = selections
+        .map((selection) => int.tryParse(selection.prediction.id))
+        .whereType<int>()
+        .toList();
+    if (ids.isEmpty || ids.length != selections.length) {
+      throw const AppException(
+        'This slip contains demo selections. Reload live predictions and try again.',
+      );
+    }
+    final slip = await _repository.createSlip(
+      bookmaker: bookmaker.slug,
+      predictionIds: ids,
+    );
+    _rememberSlip(slip);
+    _notify();
+    return slip;
+  }
+
   Future<RemoteSlip> retrySlipCode(RemoteSlip slip) async {
     if (_usesDemoRepository) {
       throw const AppException(

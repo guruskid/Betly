@@ -88,6 +88,12 @@ final class TeamNameMatcher
         'baku' => 'baku sportinq',
         'baku sc' => 'baku sportinq',
         'cabrayil' => 'cebrayil',
+        'rahmatganj' => 'rahmatgonj',
+        'rahmatganj mfs' => 'rahmatgonj mfs',
+        'muang thong united' => 'muangthong united',
+        'llanelli town' => 'llanelli',
+        'hapoel katamon' => 'hapoel jerusalem',
+        'hapoel katamon jerusalem' => 'hapoel jerusalem',
     ];
 
     public static function matches(string $feed, string $ours): bool

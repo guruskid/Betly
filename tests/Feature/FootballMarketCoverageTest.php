@@ -47,10 +47,26 @@ class FootballMarketCoverageTest extends TestCase
         $this->assertSame(['home_multigoals', '1_3'], $resolver->canonicalCodes('Home Multigoals', '1-3'));
         $this->assertSame(['away_multigoals', '1_3'], $resolver->canonicalCodes('Away Multigoals', '1-3'));
         $this->assertSame(['home_lead_by_one', 'yes'], $resolver->canonicalCodes('Home Team to lead by 1 Goal at any time', 'Yes'));
+        $this->assertSame(['first_leg_checkout_total', 'under'], $resolver->canonicalCodes('1st leg checkout total', 'Under 40.5'));
+        $this->assertSame(40.5, $resolver->canonicalLine('1st leg checkout total', 'Under 40.5'));
         $this->assertSame(['away_team_goals', 'over'], $resolver->canonicalCodes('Goal Bounds - Away', '1-3+'));
         $this->assertSame(0.5, $resolver->canonicalLine('Goal Bounds - Away', '1-3+'));
         $this->assertSame([null, null], $resolver->canonicalCodes('1X2 - 2UP', 'Home'));
-        $this->assertSame([null, null], $resolver->canonicalCodes('Double Chance - 1UP', 'Draw or Away'));
+        $this->assertSame(['double_chance_1up', 'draw_or_away'], $resolver->canonicalCodes('Double Chance - 1UP', 'Draw or Away'));
+        $this->assertSame(['double_chance_1up', 'home_or_draw'], $resolver->canonicalCodes('Double Chance - 1UP', 'Home or Draw'));
+        $this->assertSame(['away_lead_by_one', 'yes'], $resolver->canonicalCodes('1X2 - 1UP', 'Away'));
+        $this->assertSame(['home_lead_by_one', 'yes'], $resolver->canonicalCodes('1X2 - 1UP', 'Home'));
+        $this->assertSame(['away_win_either_half', 'yes'], $resolver->canonicalCodes('Away Team to Win Either Half', 'Yes'));
+        $this->assertSame(['home_win_either_half', 'no'], $resolver->canonicalCodes('Home Team to Win Either Half', 'No'));
+        $this->assertSame(['both_halves_under_1_5', 'no'], $resolver->canonicalCodes('Both Halves Under 1.5', 'No'));
+        $this->assertSame(['draw_or_btts', 'yes'], $resolver->canonicalCodes('Draw or GG', 'Yes'));
+        $this->assertSame(['away_win_to_nil', 'no'], $resolver->canonicalCodes('Away Team to Win to Nil', 'No'));
+        $this->assertSame(['home_win_to_nil', 'yes'], $resolver->canonicalCodes('Home Team to Win to Nil', 'Yes'));
+        $this->assertSame(['excluded_goals_away', '1'], $resolver->canonicalCodes('Excluded Number of Goals - Away', '1'));
+        $this->assertSame(['excluded_goals_first_half', '1'], $resolver->canonicalCodes('Excluded Number of Goals - First Half', '1'));
+        $this->assertSame(['excluded_goals_home', '3plus'], $resolver->canonicalCodes('Excluded Number of Goals - Home', '3+'));
+        $this->assertSame(['over_under_5_5', 'under_5_5'], $resolver->canonicalCodes('Over/Under', 'Under 6'));
+        $this->assertSame(['over_under_5_5', 'over_5_5'], $resolver->canonicalCodes('Over/Under', 'Over 5.5'));
     }
 
     public function test_bookmaker_support_includes_half_time_goal_lines(): void
@@ -85,5 +101,7 @@ class FootballMarketCoverageTest extends TestCase
     {
         $this->assertTrue(TeamNameMatcher::matches('Cardiff Metropolitan University FC', 'Cardiff Met'));
         $this->assertTrue(TeamNameMatcher::matches('Cardiff Met', 'Cardiff Metropolitan University FC'));
+        $this->assertTrue(TeamNameMatcher::matches('Hapoel Jerusalem FC', 'Hapoel Katamon'));
+        $this->assertTrue(TeamNameMatcher::matches('Hapoel Katamon', 'Hapoel Jerusalem FC'));
     }
 }

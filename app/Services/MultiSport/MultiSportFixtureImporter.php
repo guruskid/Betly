@@ -7,6 +7,7 @@ use App\Models\Fixture;
 use App\Models\League;
 use App\Models\Team;
 use App\Services\Football\TeamNameKey;
+use App\Services\Football\TeamNameMatcher;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -242,14 +243,16 @@ class MultiSportFixtureImporter
                     : $candidates;
 
                 $matches = $filtered->filter(
-                    fn (Team $candidate): bool => TeamNameKey::matchesKey($key, TeamNameKey::for($candidate->name)),
+                    fn (Team $candidate): bool => TeamNameKey::matchesKey($key, TeamNameKey::for($candidate->name))
+                        || TeamNameMatcher::matches($name, $candidate->name),
                 );
 
                 if ($matches->count() === 1) {
                     $team = $matches->first();
                 } else {
                     $allMatches = $candidates->filter(
-                        fn (Team $candidate): bool => TeamNameKey::matchesKey($key, TeamNameKey::for($candidate->name)),
+                        fn (Team $candidate): bool => TeamNameKey::matchesKey($key, TeamNameKey::for($candidate->name))
+                            || TeamNameMatcher::matches($name, $candidate->name),
                     );
 
                     $team = $allMatches->count() === 1 ? $allMatches->first() : null;

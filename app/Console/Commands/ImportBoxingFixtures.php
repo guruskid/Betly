@@ -41,7 +41,7 @@ class ImportBoxingFixtures extends Command
                 }
 
                 $eventId = (string) data_get($payload, 'event_id', '');
-                $odds = $client->winnerOdds($eventId);
+                $odds = $client->eventOdds($eventId);
 
                 if ($odds === null) {
                     continue;

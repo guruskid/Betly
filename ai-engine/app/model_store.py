@@ -600,6 +600,8 @@ def should_promote_candidate(
 
 DRAW_SUPPORTED_SPORTS = {"rugby", "cricket"}
 GENERIC_DEFAULTS: dict[str, tuple[float, ...]] = {
+    "boxing": (0.50, 0.50),
+    "darts": (0.50, 0.50),
     "basketball": (0.53, 0.47),
     "tennis": (0.50, 0.50),
     "ice_hockey": (0.53, 0.47),
@@ -849,14 +851,22 @@ def predict_other_sport(
 
     quality = data_quality(features.home, features.away, features.h2h, features.league.sample_size)
     if (
-        normalized == "boxing"
+        normalized in {"boxing", "darts", "tennis"}
         and features.market.available
-        and features.market.home_probability is not None
-        and features.market.away_probability is not None
+        and (
+            (
+                features.market.home_probability is not None
+                and features.market.away_probability is not None
+            )
+            or (
+                normalized == "darts"
+                and features.market.first_leg_checkout_under_probability is not None
+            )
+        )
     ):
-        # The de-vigged fight-winner market is real probability data even though
-        # historical boxing records are not imported yet; keep it below the
-        # "high confidence" band but publishable on the board.
+        # The de-vigged market is real probability data even though historical
+        # combat/darts/player records are not imported at every level yet; keep
+        # it below the "high confidence" band but publishable on the board.
         quality = max(quality, 0.35)
     percentages = [round(float(value) * 100, 2) for value in blended]
     difference = round(100.0 - sum(percentages), 2)
@@ -923,10 +933,40 @@ def predict_other_sport(
 
         markets.extend(basketball_market_predictions(features, quality))
 
+    if normalized == "tennis":
+        from app.statistical_models import tennis_market_predictions
+
+        markets.extend(tennis_market_predictions(features, quality, float(blended[0])))
+
     if normalized == "table_tennis":
         from app.statistical_models import table_tennis_market_predictions
 
         markets.extend(table_tennis_market_predictions(features, quality))
+
+    if normalized == "boxing":
+        from app.statistical_models import boxing_market_predictions
+
+        markets.extend(boxing_market_predictions(features, quality))
+
+    if normalized == "rugby":
+        from app.statistical_models import rugby_market_predictions
+
+        markets.extend(rugby_market_predictions(features, quality, [float(value) for value in blended]))
+
+    if normalized == "cricket":
+        from app.statistical_models import cricket_market_predictions
+
+        markets.extend(cricket_market_predictions(features, quality, [float(value) for value in blended]))
+
+    if normalized == "ice_hockey":
+        from app.statistical_models import ice_hockey_market_predictions
+
+        markets.extend(ice_hockey_market_predictions(features, quality))
+
+    if normalized == "darts":
+        from app.statistical_models import darts_market_predictions
+
+        markets.extend(darts_market_predictions(features, quality))
 
     return FixturePrediction(
         fixture_id=features.fixture.fixture_id,

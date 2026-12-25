@@ -62,7 +62,7 @@ class SportyBetTableTennisClient
                         ->get(self::FEED, [
                             'sportId' => self::SPORT_ID,
                             'marketId' => '1',
-                            'pageSize' => 100,
+                            'pageSize' => 10,
                             'pageNum' => $pageNum,
                             'option' => 1,
                             'timeline' => $timeline,
@@ -78,9 +78,9 @@ class SportyBetTableTennisClient
                         $success = true;
                         $attempted = true;
                         $data = is_array($body['data'] ?? null) ? $body['data'] : [];
-                        $pageSize = max(1, (int) ($data['pageSize'] ?? 100));
+                        $pageSize = max(1, (int) ($data['pageSize'] ?? 0));
                         $total = (int) ($data['totalNum'] ?? 0);
-                        $totalPages = $total > 0 ? min(5, (int) ceil($total / $pageSize)) : 1;
+                        $pageEvents = 0;
 
                         foreach ((array) ($data['tournaments'] ?? []) as $tournament) {
                             foreach ((array) ($tournament['events'] ?? []) as $event) {
@@ -92,9 +92,20 @@ class SportyBetTableTennisClient
 
                                 if ($row !== null) {
                                     $events[] = $row;
+                                    $pageEvents++;
                                 }
                             }
                         }
+
+                        // SportyBet caps this feed at ten rows per page even
+                        // when a larger pageSize is requested, and omits
+                        // pageSize from the response. Derive the effective page
+                        // size from the rows returned so pages 2+ are fetched.
+                        if ($pageSize <= 1 || $pageSize > 10) {
+                            $pageSize = max(1, $pageEvents);
+                        }
+
+                        $totalPages = $total > 0 ? min(40, (int) ceil($total / $pageSize)) : 1;
 
                         break;
                     }
@@ -126,9 +137,9 @@ class SportyBetTableTennisClient
             $pageNum++;
 
             if ($totalPages !== null && $pageNum <= $totalPages) {
-                usleep(400_000);
+                usleep(500_000);
             }
-        } while ($totalPages !== null && $pageNum <= $totalPages);
+        } while ($totalPages !== null && $pageNum <= $totalPages && count($events) < $total);
 
         SportsApiLog::create([
             'provider' => 'sportybet-table-tennis',

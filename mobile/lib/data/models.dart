@@ -680,6 +680,8 @@ class Prediction {
     this.isBest = false,
     this.resultStatus,
     this.actualOutcome,
+    this.directBookable = true,
+    this.directBookmakers = const <String>[],
   });
 
   final String id;
@@ -707,11 +709,19 @@ class Prediction {
   final HistoryStatus? resultStatus;
   final String? actualOutcome;
 
+  /// Whether at least one enabled bookmaker can turn this market into a code.
+  final bool directBookable;
+
+  /// Enabled bookmaker slugs that can directly book this fixture + market.
+  final List<String> directBookmakers;
+
   Prediction copyWith({
     bool? recommended,
     bool? isBest,
     HistoryStatus? resultStatus,
     String? actualOutcome,
+    bool? directBookable,
+    List<String>? directBookmakers,
   }) {
     return Prediction(
       id: id,
@@ -730,6 +740,8 @@ class Prediction {
       isBest: isBest ?? this.isBest,
       resultStatus: resultStatus ?? this.resultStatus,
       actualOutcome: actualOutcome ?? this.actualOutcome,
+      directBookable: directBookable ?? this.directBookable,
+      directBookmakers: directBookmakers ?? this.directBookmakers,
     );
   }
 
@@ -783,6 +795,11 @@ class Prediction {
           ? null
           : _safeEnum(resultRaw, HistoryStatus.values, HistoryStatus.pending),
       actualOutcome: _optionalText(json['actual_outcome']),
+      directBookable:
+          json['direct_bookable'] == null
+          ? true
+          : _boolean(json['direct_bookable']),
+      directBookmakers: _strings(json['bookmakers']),
     );
   }
 
@@ -803,6 +820,8 @@ class Prediction {
     'is_best': isBest,
     'result_status': resultStatus?.name,
     'actual_outcome': actualOutcome,
+    'direct_bookable': directBookable,
+    'bookmakers': directBookmakers,
   };
 
   bool get hasValue => valueEdge != null && valueEdge! > 0;
@@ -1231,6 +1250,9 @@ List<Prediction> _normalizePredictions(List<Prediction> predictions) {
   final topIndexByMarket = <String, int>{};
   for (var index = 0; index < predictions.length; index++) {
     final pick = predictions[index];
+    if (!pick.directBookable) {
+      continue;
+    }
     final current = topIndexByMarket[pick.marketCode];
     if (current == null ||
         pick.probability > predictions[current].probability) {
@@ -1242,7 +1264,8 @@ List<Prediction> _normalizePredictions(List<Prediction> predictions) {
   var bestIndex = -1;
   for (var index = 0; index < predictions.length; index++) {
     final pick = predictions[index];
-    final recommended = topIndexByMarket[pick.marketCode] == index;
+    final recommended =
+        pick.directBookable && topIndexByMarket[pick.marketCode] == index;
     if (pick.isBest && recommended) {
       bestIndex = index;
     }

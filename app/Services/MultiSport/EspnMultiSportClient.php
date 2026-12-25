@@ -222,6 +222,7 @@ class EspnMultiSportClient
                             'short_name' => (string) ($athlete['shortName'] ?? $name),
                             'logo' => $athlete['flag']['href'] ?? null,
                             'score' => $sets,
+                            'linescores' => $this->tennisLinescores($competitor),
                         ];
 
                         if (($competitor['homeAway'] ?? null) === 'home') {
@@ -239,6 +240,22 @@ class EspnMultiSportClient
                     $hasScore = in_array($status, ['finished', 'live', 'halftime'], true);
                     $round = $competition['round']['displayName'] ?? null;
                     $groupName = $grouping['grouping']['displayName'] ?? $competition['type']['text'] ?? null;
+
+                    $homeLinescores = is_array($home['linescores'] ?? null) ? $home['linescores'] : [];
+                    $awayLinescores = is_array($away['linescores'] ?? null) ? $away['linescores'] : [];
+                    $setScores = [];
+                    $setCount = min(count($homeLinescores), count($awayLinescores));
+
+                    for ($setIndex = 0; $setIndex < $setCount; $setIndex++) {
+                        $setScores[] = [$homeLinescores[$setIndex], $awayLinescores[$setIndex]];
+                    }
+
+                    $tennisStats = $setScores !== [] ? [
+                        'set_scores' => $setScores,
+                        'home_games' => array_sum(array_column($setScores, 0)),
+                        'away_games' => array_sum(array_column($setScores, 1)),
+                        'total_games' => array_sum(array_map(fn (array $set): int => $set[0] + $set[1], $setScores)),
+                    ] : null;
 
                     $rows[] = $this->row([
                         'provider_id' => "espn:{$sport}:{$league['key']}:{$competitionId}",
@@ -261,13 +278,14 @@ class EspnMultiSportClient
                         'away' => $away,
                         'home_score' => $hasScore ? $home['score'] : null,
                         'away_score' => $hasScore ? $away['score'] : null,
-                        'raw' => [
+                        'raw' => array_filter([
                             'source' => 'espn',
                             'sport' => $sport,
                             'league' => $league['key'],
                             'event_id' => $competitionId,
                             'tournament' => $tournament,
-                        ],
+                            'tennis_stats' => $tennisStats,
+                        ], fn (mixed $value): bool => $value !== null),
                     ]);
                 }
             }
@@ -292,6 +310,29 @@ class EspnMultiSportClient
         }
 
         return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $competitor
+     * @return array<int, int>
+     */
+    private function tennisLinescores(array $competitor): array
+    {
+        $games = [];
+
+        foreach ((array) ($competitor['linescores'] ?? []) as $set) {
+            if (! is_array($set)) {
+                continue;
+            }
+
+            $value = $set['value'] ?? $set['displayValue'] ?? null;
+
+            if (is_numeric($value)) {
+                $games[] = (int) $value;
+            }
+        }
+
+        return $games;
     }
 
     private function isPlaceholder(string $name): bool

@@ -671,6 +671,10 @@ class BookingCodeResolver
             return 0.5;
         }
 
+        if (str_contains($marketNorm, 'checkout total') && preg_match('/([0-9]+(?:\.[0-9]+)?)/', $outcome, $lineMatch) === 1) {
+            return (float) $lineMatch[1];
+        }
+
         if (preg_match('/^(home|away)\s*\(\s*([0-9]+):([0-9]+)\s*\)$/i', $rawOutcome, $scoreLine)) {
             // European/score handicap notation "(0:2)" adds the second score to
             // the away side, so the home margin threshold is b - a.
@@ -688,10 +692,22 @@ class BookingCodeResolver
 
         [$marketCode] = $this->canonical($market, $outcome, $specifier);
 
-        if (in_array($marketCode, ['total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'team_total_goals', 'home_team_goals', 'away_team_goals'], true)) {
+        if (in_array($marketCode, ['total_points', 'team_points', 'total_free_throws', 'ht_total_points', 'first_game_total_points', 'team_total_goals', 'home_team_goals', 'away_team_goals', 'total_games', 'total_sets', 'total_rounds', 'total_runs', 'team_runs'], true)) {
             $line = $this->totalLine($specifier, $outcome);
 
             return $line !== null ? (float) $line : null;
+        }
+
+        if ($marketCode === 'game_handicap') {
+            $line = $this->totalLine($specifier, $outcome) ?? $this->totalLine($this->norm($market), null);
+
+            if ($line !== null) {
+                $signed = preg_match('/-\s*([0-9]+(?:\.[0-9]+)?)/', (string) $specifier, $negative)
+                    ? -1.0 * (float) $negative[1]
+                    : (float) $line;
+
+                return -1.0 * $signed;
+            }
         }
 
         if ($marketCode === 'point_spread') {
@@ -739,6 +755,140 @@ class BookingCodeResolver
         $m = $this->norm($market);
         $o = $this->norm($outcome);
         $rawOutcome = trim($outcome);
+
+        // Excluded Number of Goals (home, away or first half). The selected
+        // number wins unless that exact goal count occurs.
+        if (str_contains($m, 'excluded') && str_contains($m, 'goal')) {
+            $marketCode = match (true) {
+                str_contains($m, 'first half'), str_contains($m, '1st half') => 'excluded_goals_first_half',
+                str_contains($m, 'away') => 'excluded_goals_away',
+                str_contains($m, 'home') => 'excluded_goals_home',
+                default => null,
+            };
+
+            if ($marketCode === null) {
+                return [null, null];
+            }
+
+            $outcomeCode = match (true) {
+                $o === '0' => '0',
+                $o === '1' => '1',
+                $o === '2' => '2',
+                $o === '3', str_contains($o, '3 plus'), str_contains($o, '3 or more') => '3plus',
+                default => null,
+            };
+
+            return $outcomeCode !== null ? [$marketCode, $outcomeCode] : [null, null];
+        }
+
+        // Both Halves Under 1.5: yes when each half has at most one goal.
+        if (str_contains($m, 'both halves') && str_contains($m, 'under') && str_contains($market, '1.5')) {
+            $answer = str_contains($o, 'yes') ? 'yes' : (str_contains($o, 'no') ? 'no' : null);
+
+            return $answer !== null ? ['both_halves_under_1_5', $answer] : [null, null];
+        }
+
+        // Team to win either half.
+        if (str_contains($m, 'win either half') || str_contains($m, 'wins either half')) {
+            $side = str_contains($m, 'away') ? 'away' : (str_contains($m, 'home') ? 'home' : null);
+            $answer = str_contains($o, 'yes') ? 'yes' : (str_contains($o, 'no') ? 'no' : null);
+
+            return $side !== null && $answer !== null ? [$side.'_win_either_half', $answer] : [null, null];
+        }
+
+        // Team to win to nil (wins while keeping a clean sheet).
+        if (str_contains($m, 'win to nil') || str_contains($m, 'wins to nil')) {
+            $side = str_contains($m, 'away') ? 'away' : (str_contains($m, 'home') ? 'home' : null);
+            $answer = str_contains($o, 'yes') ? 'yes' : (str_contains($o, 'no') ? 'no' : null);
+
+            return $side !== null && $answer !== null ? [$side.'_win_to_nil', $answer] : [null, null];
+        }
+
+        // Draw or GG (both teams to score) is a union, not plain BTTS.
+        if (str_contains($m, 'draw or gg') || str_contains($m, 'draw or both teams')) {
+            $answer = str_contains($o, 'yes') ? 'yes' : (str_contains($o, 'no') ? 'no' : null);
+
+            return $answer !== null ? ['draw_or_btts', $answer] : [null, null];
+        }
+
+        // Double Chance - 1UP pays early when the selected side leads by one
+        // goal at any moment; the draw still settles as a normal draw.
+        if (str_contains($m, 'double chance')
+            && (str_contains($m, '1up') || str_contains($m, '1 up'))) {
+            $code = match (true) {
+                str_contains($o, 'home or draw') || str_contains($o, 'home draw') || $o === '1x' => 'home_or_draw',
+                str_contains($o, 'draw or away') || str_contains($o, 'draw away') || $o === 'x2' => 'draw_or_away',
+                default => null,
+            };
+
+            return $code !== null ? ['double_chance_1up', $code] : [null, null];
+        }
+
+        // Darts first-leg checkout total.
+        if (str_contains($m, '1st leg checkout total') || str_contains($m, 'first leg checkout total')) {
+            $side = str_contains($o, 'under') ? 'under' : (str_contains($o, 'over') ? 'over' : null);
+
+            return $side !== null ? ['first_leg_checkout_total', $side] : [null, null];
+        }
+
+        // Boxing: fight goes the distance and total rounds.
+        if (str_contains($m, 'go the distance') || str_contains($m, 'goes the distance')
+            || str_contains($m, 'fight distance')) {
+            $answer = str_contains($o, 'yes') ? 'yes' : (str_contains($o, 'no') ? 'no' : null);
+
+            return $answer !== null ? ['fight_goes_distance', $answer] : [null, null];
+        }
+
+        if (str_contains($m, 'total rounds') || str_contains($m, 'total round')
+            || str_contains($m, 'rounds over under') || str_contains($m, 'over under rounds')) {
+            $side = str_contains($o, 'under') ? 'under' : (str_contains($o, 'over') ? 'over' : null);
+
+            return $side !== null ? ['total_rounds', $side] : [null, null];
+        }
+
+        // Tennis first-set winner.
+        if ((str_contains($m, '1st set') || str_contains($m, 'first set') || str_contains($m, 'set 1'))
+            && str_contains($m, 'winner')) {
+            $side = $this->resultCode($o) ?? match (true) {
+                str_contains($o, 'home') => 'home',
+                str_contains($o, 'away') => 'away',
+                default => null,
+            };
+
+            return $side !== null ? ['set_winner', $side] : [null, null];
+        }
+
+        // Cricket total runs and home team runs.
+        if (str_contains($m, 'total runs') || str_contains($m, 'runs over under') || str_contains($m, 'over under runs')) {
+            $side = str_contains($o, 'under') ? 'under' : (str_contains($o, 'over') ? 'over' : null);
+
+            return $side !== null ? ['total_runs', $side] : [null, null];
+        }
+
+        if (str_contains($m, 'team runs') || str_contains($m, 'home team runs')
+            || (str_contains($m, 'runs') && (str_contains($o, 'over') || str_contains($o, 'under')) && ! str_contains($m, 'total'))) {
+            $side = str_contains($o, 'under') ? 'under' : (str_contains($o, 'over') ? 'over' : null);
+
+            return $side !== null ? ['team_runs', $side] : [null, null];
+        }
+
+        // Tennis total games and total sets lines. Checked before generic
+        // over/under because the market name also contains over/under wording.
+        if (! str_contains($m, 'point')
+            && (str_contains($m, 'total games') || str_contains($m, 'game total')
+                || (str_contains($m, 'games') && (str_contains($m, 'over') || str_contains($m, 'under'))))) {
+            $side = str_contains($o, 'under') ? 'under' : (str_contains($o, 'over') ? 'over' : null);
+
+            return $side !== null ? ['total_games', $side] : [null, null];
+        }
+
+        if (! str_contains($m, 'point')
+            && (str_contains($m, 'total sets') || str_contains($m, 'set total')
+                || (str_contains($m, 'sets') && (str_contains($m, 'over') || str_contains($m, 'under'))))) {
+            $side = str_contains($o, 'under') ? 'under' : (str_contains($o, 'over') ? 'over' : null);
+
+            return $side !== null ? ['total_sets', $side] : [null, null];
+        }
 
         // Result-or-over 2.5 combos ("Draw or Over 2.5", "Away or Over 2.5").
         if (str_contains($m, 'or over 2 5')) {
@@ -822,10 +972,32 @@ class BookingCodeResolver
             }
         }
 
+        // 1X2-1UP pays early when the selected side leads by one goal at any
+        // time; otherwise it settles as that side's match result. Since a
+        // winner must have led at some point, the winning event is exactly
+        // "team ever leads", which the lead_by_one model already measures.
+        if ((str_contains($m, '1x2') || str_contains($m, 'match result')) && str_contains($m, '1up')) {
+            return match ($this->resultCode($o)) {
+                'home' => ['home_lead_by_one', 'yes'],
+                'away' => ['away_lead_by_one', 'yes'],
+                default => [null, null],
+            };
+        }
+
         // Penalty-shootout and 1UP/2UP outcomes cannot be reduced to a single 1X2 pick.
         if (str_contains($m, '1up') || str_contains($m, '1 up')
             || str_contains($m, '2up') || str_contains($m, '2 up')) {
             return [null, null];
+        }
+
+        // Home team points total ("Home Team Over/Under", "Home O/U").
+        if ((str_contains($m, 'home o/u')
+            || str_contains($m, 'home team total')
+            || str_contains($m, 'over/under home')
+            || str_contains($m, 'home team over under')
+            || str_contains($m, 'home team points'))
+            && (str_contains($o, 'over') || str_contains($o, 'under'))) {
+            return ['team_points', str_contains($o, 'under') ? 'under' : 'over'];
         }
 
         // SportyBet team totals ("Modern Sport FC Over/Under"). The home/away
@@ -838,6 +1010,36 @@ class BookingCodeResolver
             if ($side !== null) {
                 return ['team_total_goals', $side];
             }
+        }
+
+        // Tennis game handicap ("Game Handicap" Home (-3.5)).
+        if (str_contains($m, 'game handicap') || str_contains($m, 'games handicap')) {
+            $side = null;
+
+            if (preg_match('/^(home|away)\b/i', $rawOutcome, $sideMatch)) {
+                $side = strtolower($sideMatch[1]);
+            } else {
+                $side = $this->resultCode($o);
+            }
+
+            return $side !== null ? ['game_handicap', $side] : [null, null];
+        }
+
+        // Rugby handicap ("Handicap" Home (-7.5)).
+        if (str_contains($m, 'handicap')
+            && ! str_contains($m, 'game')
+            && ! str_contains($m, 'point')
+            && ! str_contains($m, 'asian')
+            && preg_match('/\d+\s+\d+/', $m) !== 1) {
+            $side = null;
+
+            if (preg_match('/^(home|away)\b/i', $rawOutcome, $sideMatch)) {
+                $side = strtolower($sideMatch[1]);
+            } else {
+                $side = $this->resultCode($o);
+            }
+
+            return $side !== null ? ['handicap', $side] : [null, null];
         }
 
         // Basketball handicap selections carry their signed line in the
@@ -860,7 +1062,11 @@ class BookingCodeResolver
 
         // Basketball team totals ("Home O/U (incl. overtime)"), checked before
         // total points because the wording also contains "over/under".
-        if ((str_contains($m, 'home o/u') || str_contains($m, 'home team total') || str_contains($m, 'over/under home'))
+        if ((str_contains($m, 'home o/u')
+            || str_contains($m, 'home team total')
+            || str_contains($m, 'over/under home')
+            || str_contains($m, 'home team over under')
+            || str_contains($m, 'home team points'))
             && (str_contains($o, 'over') || str_contains($o, 'under'))) {
             return ['team_points', str_contains($o, 'under') ? 'under' : 'over'];
         }

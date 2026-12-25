@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\FixtureStatus;
+use App\Services\Bookmakers\BettingSlipService;
 use App\Services\Football\TeamNameKey;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -451,6 +452,12 @@ class Fixture extends Model
     {
         return $this->status->isOpenForPredictions()
             && $this->kickoff_at->isAfter(static::predictionCutoff());
+    }
+
+    public function isWithinBookmakerListingWindow(): bool
+    {
+        return $this->kickoff_at !== null
+            && $this->kickoff_at->lte(now()->addDays(BettingSlipService::BOOKMAKER_LISTING_WINDOW_DAYS));
     }
 
     public function topPrediction(): HasOne

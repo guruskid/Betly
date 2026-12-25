@@ -13,6 +13,7 @@ use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
+use App\Services\Bookmakers\BookmakerManager;
 use App\Services\Football\TeamNameMatcher;
 use App\Services\Prediction\PredictionAnalysisService;
 use App\Support\SportCatalog;
@@ -24,9 +25,13 @@ class MobileDataService
     /** @var array<string, bool> */
     private array $marketAccess = [];
 
+    /** @var array<int, string>|null */
+    private ?array $bookableMarketCodes = null;
+
     public function __construct(
         private readonly PlanAccessService $access,
         private readonly PredictionAnalysisService $analysis,
+        private readonly BookmakerManager $bookmakers,
     ) {}
 
     /**
@@ -172,8 +177,11 @@ class MobileDataService
      */
     public function markets(): array
     {
+        $bookable = $this->directlyBookableMarketCodes();
+
         return PredictionMarket::query()
             ->active()
+            ->when($bookable !== [], fn (Builder $query) => $query->whereIn('code', $bookable))
             ->get(['code', 'name', 'category'])
             ->map(fn (PredictionMarket $market): array => [
                 'code' => $market->code,
@@ -204,10 +212,21 @@ class MobileDataService
             ->sortByDesc('probability')
             ->values();
 
+        $bookableMap = $visiblePredictions
+            ->mapWithKeys(fn (Prediction $prediction): array => [
+                $prediction->id => $this->canBookDirectlyForFixture($fixture, $prediction->market?->code),
+            ]);
+
+        $bookablePredictions = $visiblePredictions
+            ->filter(fn (Prediction $prediction): bool => (bool) ($bookableMap[$prediction->id] ?? false))
+            ->values();
+
         // The served recommendation always follows the model favourite for
-        // each market, even if a legacy row still carries an old value-gate
-        // flag. The client applies the same rule to cached snapshots.
-        $recommendedByMarket = $visiblePredictions
+        // each directly bookable market, even if a legacy row still carries an
+        // old value-gate flag. The client applies the same rule to cached
+        // snapshots. Unbookable markets stay visible as analysis only but can
+        // never become a headline pick or checkout suggestion.
+        $recommendedByMarket = $bookablePredictions
             ->groupBy('prediction_market_id')
             ->map(fn (Collection $group): int => (int) $group->sortByDesc('probability')->first()->id);
 
@@ -282,6 +301,11 @@ class MobileDataService
                     [
                         'recommended' => ($recommendedByMarket[$prediction->prediction_market_id] ?? null) === $prediction->id,
                         'is_best' => $best !== null && $prediction->id === $best->id,
+                        'direct_bookable' => (bool) ($bookableMap[$prediction->id] ?? false),
+                        'bookmakers' => $this->bookmakers->directBookmakersForFixture(
+                            $fixture,
+                            (string) ($prediction->market?->code ?? ''),
+                        ),
                     ],
                 ))
                 ->all(),
@@ -291,6 +315,50 @@ class MobileDataService
                 || (bool) ($fixture->getAttribute('has_analysis') ?? false),
             'analysis' => $analysisPayload,
         ];
+    }
+
+    /**
+     * Market codes at least one enabled bookmaker can turn into a direct
+     * booking code. Empty means no bookmaker integrations are enabled, so
+     * callers should not filter (offline/demo analysis).
+     *
+     * @return array<int, string>
+     */
+    private function directlyBookableMarketCodes(): array
+    {
+        if ($this->bookableMarketCodes !== null) {
+            return $this->bookableMarketCodes;
+        }
+
+        return $this->bookableMarketCodes = $this->bookmakers->directlyBookableMarketCodes();
+    }
+
+    private function canBookDirectlyForFixture(Fixture $fixture, ?string $marketCode): bool
+    {
+        if ($marketCode === null || $marketCode === '') {
+            return false;
+        }
+
+        if ($this->bookmakers->enabled()->isEmpty()) {
+            return true;
+        }
+
+        return $this->bookmakers->supportsDirectCode($fixture, $marketCode);
+    }
+
+    private function canBookDirectly(?string $marketCode): bool
+    {
+        if ($marketCode === null || $marketCode === '') {
+            return false;
+        }
+
+        $bookable = $this->directlyBookableMarketCodes();
+
+        if ($bookable === []) {
+            return true;
+        }
+
+        return in_array($marketCode, $bookable, true);
     }
 
     /**

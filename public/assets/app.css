@@ -14,3 +14,4 @@
 .sport-tab.is-active .sport-tab-icon{background:rgba(255,255,255,.16);color:#fff}
 .sport-tab-svg{height:.875rem;width:.875rem;flex-shrink:0}
 .sport-tab-label{white-space:nowrap}
+@keyframes betly-live-blink{0%,100%{opacity:1;filter:drop-shadow(0 0 2px currentColor)}50%{opacity:.25;filter:drop-shadow(0 0 5px currentColor)}}.live-nav-icon{animation:betly-live-blink 1.15s ease-in-out infinite}

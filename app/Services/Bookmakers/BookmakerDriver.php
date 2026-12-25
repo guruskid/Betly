@@ -13,6 +13,12 @@ interface BookmakerDriver
 
     public function supportsDirectBooking(BookmakerIntegration $integration): bool;
 
+    /**
+     * Whether this driver can book every selection on the slip directly.
+     * When false, the slip still exists as a copy-ready manual transfer list.
+     */
+    public function supportsSlip(BettingSlip $slip): bool;
+
     public function createBooking(BettingSlip $slip, BookmakerIntegration $integration): BookingResult;
 
     /**

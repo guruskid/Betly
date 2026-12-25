@@ -10,6 +10,7 @@ use App\Models\Prediction;
 use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
+use App\Services\Bookmakers\BookmakerManager;
 use App\Services\PredictionNotificationDispatcher;
 use App\Support\SportCatalog;
 use Illuminate\Database\QueryException;
@@ -27,6 +28,7 @@ class PredictionService
         private readonly PredictionNotificationDispatcher $notifications,
         private readonly PredictionAnalysisService $analysis,
         private readonly MarketOddsResolver $oddsResolver,
+        private readonly BookmakerManager $bookmakers,
     ) {}
 
     /**
@@ -347,6 +349,7 @@ class PredictionService
                             $reliable,
                             $hasOdds,
                             $requireOdds,
+                            $fixture,
                         ) ? $top : null;
 
                         if ($shouldRecommend !== null) {
@@ -482,6 +485,7 @@ class PredictionService
                     $hasReliableData,
                     $requireOdds,
                     (string) $market->code,
+                    $fixture,
                 );
                 $keepCodes = $outcomes->pluck('code')->all();
 
@@ -692,6 +696,7 @@ class PredictionService
         bool $hasReliableData,
         bool $requireOdds,
         string $marketCode,
+        ?Fixture $fixture = null,
     ): ?string {
         $top = $outcomes
             ->sortByDesc(fn (array $outcome): float => (float) ($outcome['probability'] ?? 0))
@@ -710,6 +715,7 @@ class PredictionService
             $hasReliableData,
             $prices !== [],
             $requireOdds,
+            $fixture,
         )) {
             return null;
         }
@@ -730,8 +736,13 @@ class PredictionService
         bool $hasReliableData,
         bool $hasOdds,
         bool $requireOdds,
+        ?Fixture $fixture = null,
     ): bool {
         if (! $hasReliableData) {
+            return false;
+        }
+
+        if (! $this->supportsDirectRecommendation($marketCode, $fixture)) {
             return false;
         }
 
@@ -748,6 +759,28 @@ class PredictionService
         }
 
         return in_array($confidence, [PredictionConfidence::High, PredictionConfidence::Medium], true);
+    }
+
+    /**
+     * Do not publish a "recommended pick" for a market none of the enabled
+     * bookmakers can actually turn into a direct code. Those probabilities can
+     * still appear on the analysis board, but every headline pick and builder
+     * recommendation must be something a user can act on.
+     */
+    private function supportsDirectRecommendation(string $marketCode, ?Fixture $fixture = null): bool
+    {
+        if ($this->bookmakers->enabled()->isEmpty()) {
+            return true;
+        }
+
+        if ($fixture !== null) {
+            // Recommendations may cover far-future fixtures for analysis, so do
+            // not apply the 45-day booking window here. Fixture coverage and
+            // bookmaker market support still have to line up.
+            return $this->bookmakers->directBookmakersForFixture($fixture, $marketCode, false) !== [];
+        }
+
+        return in_array($marketCode, $this->bookmakers->directlyBookableMarketCodes(), true);
     }
 
     public function lockStartedPredictions(): int

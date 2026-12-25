@@ -98,6 +98,8 @@ Route::post('/builder/create-slip', [BuilderController::class, 'store'])->name('
 
 Route::get('/slip/{bettingSlip:share_token}', [BettingSlipController::class, 'show'])->name('slips.show');
 Route::post('/slip/{bettingSlip:share_token}/generate-code', [BettingSlipController::class, 'generateCode'])->name('slips.generate')->middleware(['throttle:10,1', 'not-self-excluded']);
+Route::post('/slip/{bettingSlip:share_token}/bookmaker', [BettingSlipController::class, 'changeBookmaker'])->name('slips.bookmaker')->middleware(['throttle:10,1', 'not-self-excluded']);
+Route::delete('/slip/{bettingSlip:share_token}/selection/{selection}', [BettingSlipController::class, 'removeSelection'])->name('slips.remove-selection')->middleware(['throttle:10,1', 'not-self-excluded']);
 Route::get('/slip/{bettingSlip:share_token}/selections.txt', [BettingSlipController::class, 'selections'])->name('slips.selections');
 Route::get('/slip/{bettingSlip:share_token}/copy.json', [BettingSlipController::class, 'copyPayload'])->name('slips.copy');
 

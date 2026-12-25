@@ -44,6 +44,13 @@ return [
     'minimum_recommended_probability' => (float) env('AI_MIN_RECOMMENDED_PROBABILITY', 40),
     'never_recommend_markets' => ['correct_score', 'htft'],
 
+    /*
+    | Markets that none of the enabled bookmakers can turn into a direct
+    | booking code are also withheld from recommended picks automatically.
+    | Their probabilities remain available for analysis, but they never
+    | become builder recommendations that require a manual transfer list.
+    */
+
     'model_intelligence' => [
         'minimum_evaluation_samples' => (int) env('AI_MIN_EVALUATION_SAMPLES', 30),
         'calibration_method' => env('AI_CALIBRATION_METHOD', 'auto'),
@@ -141,6 +148,10 @@ return [
         ],
         'boxing' => [
             'label' => 'Boxing',
+            'enabled' => true,
+        ],
+        'darts' => [
+            'label' => 'Darts',
             'enabled' => true,
         ],
         'rugby' => [

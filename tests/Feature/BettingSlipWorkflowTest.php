@@ -134,10 +134,263 @@ class BettingSlipWorkflowTest extends TestCase
 
         $this->actingAs($user)->get(route('builder.index'))
             ->assertOk()
-            ->assertSee('Not available for this slip')
-            ->assertSee('Not available for this slip')
+            ->assertDontSee('Not available for this slip')
             ->assertSee('Total Goals 0.5')
+            ->assertSee('Create BetKing slip')
+            ->assertSee('Create Bet9ja slip')
+            ->assertDontSee('Create SportyBet manual slip')
+            ->assertDontSee('Manual transfer list — Total Goals 0.5')
             ->assertDontSee('Create SportyBet slip');
+    }
+
+    public function test_a_goal_streak_slip_uses_a_manual_transfer_fallback_instead_of_blocking(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds_bookmakers' => ['sportybet' => ['match_result' => ['home' => 1.5, 'draw' => 4.0, 'away' => 6.0]]],
+            ],
+        ]);
+        $market = PredictionMarket::where('code', 'home_team_streak_3')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'no',
+            'outcome_label' => 'No',
+            'probability' => 88.0,
+            'confidence' => PredictionConfidence::High,
+            'is_recommended' => true,
+        ]);
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $this->actingAs($user)->post(route('builder.add', $prediction))->assertRedirect();
+
+        $this->actingAs($user)->get(route('builder.index'))
+            ->assertOk()
+            ->assertDontSee('Not available for this slip')
+            ->assertSee('Create SportyBet slip')
+            ->assertDontSee('Create BetKing manual slip')
+            ->assertDontSee('Create Bet9ja manual slip')
+            ->assertDontSee('Manual transfer list')
+            ->assertSee('Home Team To Score 3 or More Goals in a Row');
+
+        $this->actingAs($user)->post(route('builder.store'), ['bookmaker' => 'betking'])->assertRedirect();
+
+        $slip = BettingSlip::latest('id')->firstOrFail();
+        $this->assertSame(1, $slip->selections_count);
+
+        $this->actingAs($user)->post(route('slips.generate', $slip->share_token))->assertRedirect();
+
+        $slip->refresh();
+        $this->assertNull($slip->code);
+        $this->assertSame(BookingCodeStatus::Manual, $slip->code_status);
+        $this->assertDatabaseCount('bookmaker_booking_codes', 0);
+        $this->assertStringContainsString('copy-ready manual transfer list', (string) $slip->meta['booking_message']);
+        $this->assertStringNotContainsString('Nothing was created', (string) $slip->meta['booking_message']);
+        $this->assertStringNotContainsString('remove those markets', (string) $slip->meta['booking_message']);
+
+        $this->actingAs($user)->get(route('slips.show', $slip->share_token))
+            ->assertOk()
+            ->assertSee('How to transfer manually')
+            ->assertSee('copy-ready manual transfer list')
+            ->assertDontSee('Nothing was created')
+            ->assertDontSee('Ready to generate your BetKing code');
+    }
+
+    public function test_unbookable_market_slip_is_a_final_manual_transfer_without_a_retry_action(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'ht_over_under_3_5')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'under_3_5',
+            'outcome_label' => 'Under 3.5 First-Half Goals',
+            'probability' => 88.0,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.8,
+            'is_recommended' => true,
+        ]);
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $slip = app(BettingSlipService::class)->create($user, 'sportybet', [$prediction->id]);
+
+        $this->actingAs($user)->post(route('slips.generate', $slip->share_token))->assertRedirect();
+
+        $slip->refresh();
+        $this->assertNull($slip->code);
+        $this->assertSame(BookingCodeStatus::Manual, $slip->code_status);
+
+        $this->actingAs($user)->get(route('slips.show', $slip->share_token))
+            ->assertOk()
+            ->assertSee('Manual transfer list ready')
+            ->assertSee('does not offer a direct booking code for: Half-time Goals 3.5')
+            ->assertSee('How to transfer manually')
+            ->assertDontSee('Prepare SportyBet Manual Transfer')
+            ->assertDontSee('Change bookmaker')
+            ->assertDontSee('No enabled bookmaker offers that market for a direct code');
+    }
+
+    public function test_a_manual_slip_can_be_switched_to_a_direct_bookmaker_without_reselecting(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'away_team_streak_3')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'no',
+            'outcome_label' => 'No',
+            'probability' => 88.0,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.8,
+            'is_recommended' => true,
+        ]);
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $slip = app(BettingSlipService::class)->create($user, 'betking', [$prediction->id]);
+
+        $this->actingAs($user)->get(route('slips.show', $slip->share_token))
+            ->assertOk()
+            ->assertSee('Change bookmaker')
+            ->assertSee('Switch to SportyBet')
+            ->assertDontSee('Switch to Bet9ja')
+            ->assertDontSee('Switch to BetKing');
+
+        $this->actingAs($user)->post(route('slips.bookmaker', $slip->share_token), [
+            'bookmaker' => 'sportybet',
+        ])->assertRedirect();
+
+        $switched = BettingSlip::latest('id')->firstOrFail();
+
+        $this->assertNotSame($slip->id, $switched->id);
+        $this->assertSame('sportybet', $switched->bookmaker->slug);
+        $this->assertSame(1, $switched->selections_count);
+        $this->assertSame($prediction->id, $switched->selections()->value('prediction_id'));
+    }
+
+    public function test_a_manual_slip_can_remove_a_blocking_selection_and_become_direct(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $matchMarket = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $streakMarket = PredictionMarket::where('code', 'away_team_streak_3')->firstOrFail();
+        $matchPrediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $matchMarket->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 58.0,
+            'confidence' => PredictionConfidence::Medium,
+            'data_quality' => 0.8,
+            'is_recommended' => true,
+        ]);
+        $streakFixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $streakPrediction = Prediction::factory()->create([
+            'fixture_id' => $streakFixture->id,
+            'prediction_market_id' => $streakMarket->id,
+            'outcome_code' => 'no',
+            'outcome_label' => 'No',
+            'probability' => 82.0,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.8,
+            'is_recommended' => true,
+        ]);
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $slip = app(BettingSlipService::class)->create($user, 'betking', [$matchPrediction->id, $streakPrediction->id]);
+        $selection = $slip->selections()->where('prediction_id', $streakPrediction->id)->firstOrFail();
+
+        $this->actingAs($user)->get(route('slips.show', $slip->share_token))
+            ->assertOk()
+            ->assertSee('Remove selection')
+            ->assertSee(route('slips.remove-selection', [$slip->share_token, $selection->id]), false);
+
+        $this->actingAs($user)->delete(route('slips.remove-selection', [$slip->share_token, $selection->id]))
+            ->assertRedirect();
+
+        $slip->refresh();
+        $this->assertSame(1, $slip->selections_count);
+        $this->assertSame($matchPrediction->id, $slip->selections()->value('prediction_id'));
+        $this->assertSame(BookingCodeStatus::Unavailable, $slip->code_status);
+
+        $this->actingAs($user)->get(route('slips.show', $slip->share_token))
+            ->assertOk()
+            ->assertSee('Ready to generate your BetKing code')
+            ->assertDontSee($streakFixture->homeTeam->name);
+    }
+
+    public function test_far_future_goal_streak_slip_explains_the_match_is_not_listed_yet(): void
+    {
+        $this->seed();
+        Http::fake();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDays(120)]);
+        $market = PredictionMarket::where('code', 'away_team_streak_3')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'no',
+            'outcome_label' => 'No',
+            'probability' => 91.0,
+            'confidence' => PredictionConfidence::High,
+            'is_recommended' => true,
+        ]);
+
+        $user = User::factory()->create();
+        app(SubscriptionService::class)->activate(
+            $user,
+            Plan::where('slug', 'pro-monthly')->firstOrFail(),
+        );
+
+        $this->actingAs($user)->post(route('builder.add', $prediction))
+            ->assertRedirect()
+            ->assertSessionHas('error');
+        $this->assertSame([], session('builder.selections', []));
+
+        $slip = app(BettingSlipService::class)->create($user, 'sportybet', [$prediction->id]);
+
+        $this->actingAs($user)->post(route('slips.generate', $slip->share_token))->assertRedirect();
+
+        $slip->refresh();
+        $this->assertNull($slip->code);
+        $this->assertSame(BookingCodeStatus::Manual, $slip->code_status);
+        $this->assertDatabaseCount('bookmaker_booking_codes', 0);
+        $this->assertStringContainsString('more than 45 days away', (string) $slip->meta['booking_message']);
+        $this->assertStringContainsString('No code was fabricated', (string) $slip->meta['booking_message']);
+        $this->assertStringNotContainsString('Nothing was created', (string) $slip->meta['booking_message']);
+
+        $this->actingAs($user)->get(route('slips.show', $slip->share_token))
+            ->assertOk()
+            ->assertSee('These matches are not listed yet')
+            ->assertSee('more than 45 days away')
+            ->assertDontSee('Ready to generate your SportyBet code');
     }
 
     public function test_the_builder_does_not_recommend_a_market_no_bookmaker_offers(): void
@@ -214,10 +467,10 @@ class BettingSlipWorkflowTest extends TestCase
 
         $this->actingAs($user)->get(route('builder.index'))
             ->assertOk()
-            ->assertSee('Not available for this slip')
-            ->assertSee('Macará vs Aucas — Total Goals 0.5')
+            ->assertDontSee('Not available for this slip')
             ->assertSee('Create BetKing slip')
-            // SportyBet has no 0.5 line and Bet9ja does not cover this match.
+            ->assertDontSee('Create Bet9ja manual slip')
+            ->assertDontSee('Create SportyBet manual slip')
             ->assertDontSee('Create Bet9ja slip')
             ->assertDontSee('Create SportyBet slip');
     }

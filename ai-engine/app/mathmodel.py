@@ -400,6 +400,26 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
         outcome.explanation = _explain(features, "double_chance", outcome.label, outcome.probability, model)
     markets.append(_market("double_chance", "Double Chance", "result", dc_outcomes))
 
+    # Double chance with 1UP early payout: the backed side leads by one goal
+    # at any time, or the match finishes level.
+    one_up_outcomes = []
+    for combo_code, combo_name, target_rate, other_rate, side in (
+        ("home_or_draw", "Home or Draw", float(model.expected_home), float(model.expected_away), "home"),
+        ("draw_or_away", "Draw or Away", float(model.expected_away), float(model.expected_home), "away"),
+    ):
+        probability = _double_chance_1up_probability(target_rate, other_rate) * 100.0
+        probability = round(min(99.9, max(0.1, probability)), 2)
+        outcome = _outcome(combo_code, combo_name, probability, quality, 2)
+        outcome.explanation = (
+            f"{combo_name} lands if the {side} side leads by one goal at any point or the match ends drawn; "
+            f"modelled probability {probability:.1f}%."
+        )
+        if combo_code == "home_or_draw":
+            one_up_outcomes = [outcome]
+        else:
+            one_up_outcomes.append(outcome)
+    markets.append(_market("double_chance_1up", "Double Chance - 1UP", "result", one_up_outcomes))
+
     # Draw no bet (conditional on a decisive result)
     decisive = model.home_probability + model.away_probability
     if decisive > 0:
@@ -416,7 +436,7 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
     markets.append(_market("draw_no_bet", "Draw No Bet", "result", dnb))
 
     # Total goals
-    for line, code in ((0.5, "over_under_0_5"), (1.5, "over_under_1_5"), (2.5, "over_under_2_5"), (3.5, "over_under_3_5"), (4.5, "over_under_4_5")):
+    for line, code in ((0.5, "over_under_0_5"), (1.5, "over_under_1_5"), (2.5, "over_under_2_5"), (3.5, "over_under_3_5"), (4.5, "over_under_4_5"), (5.5, "over_under_5_5")):
         over = _goal_probabilities(matrix, line, True) * 100
         under = 100 - over
         outcomes = [
@@ -505,6 +525,24 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
         outcome.explanation = _explain(features, "btts", outcome.label, outcome.probability, model)
     markets.append(_market("btts", "Both Teams To Score", "goals", btts))
 
+    # Draw or GG: union of a draw and both teams scoring.
+    draw_or_btts_yes = 0.0
+    for home_goals in range(matrix.shape[0]):
+        for away_goals in range(matrix.shape[1]):
+            if home_goals == away_goals or (home_goals > 0 and away_goals > 0):
+                draw_or_btts_yes += float(matrix[home_goals, away_goals])
+    draw_or_btts_yes = round(min(99.9, max(0.1, draw_or_btts_yes * 100.0)), 2)
+    draw_or_btts_outcomes = [
+        _outcome("yes", "Yes", draw_or_btts_yes, quality, 2),
+        _outcome("no", "No", round(100.0 - draw_or_btts_yes, 2), quality, 2),
+    ]
+    for outcome in draw_or_btts_outcomes:
+        outcome.explanation = (
+            f"Draw or GG wins when the match ends level or both teams score; "
+            f"model probability {draw_or_btts_yes:.1f}%."
+        )
+    markets.append(_market("draw_or_btts", "Draw or GG", "goals", draw_or_btts_outcomes))
+
     # Half-time
     ht_matrix = half_time_matrix(model.expected_home, model.expected_away)
     ht_home = float(np.tril(ht_matrix, -1).sum()) * 100
@@ -550,6 +588,83 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
 
     # Half-time / full-time
     second_half = score_matrix(model.expected_home * 0.56, model.expected_away * 0.56, maximum=6, rho=-0.04)
+
+    # Win either half, both halves under 1.5 and first-half excluded goals.
+    ht_under_1_5 = sum(
+        float(ht_matrix[i, j])
+        for i in range(ht_matrix.shape[0])
+        for j in range(ht_matrix.shape[1])
+        if i + j <= 1
+    )
+    second_half_under_1_5 = sum(
+        float(second_half[i, j])
+        for i in range(second_half.shape[0])
+        for j in range(second_half.shape[1])
+        if i + j <= 1
+    )
+    both_halves_yes = round(
+        min(99.9, max(0.1, ht_under_1_5 * second_half_under_1_5 * 100.0)),
+        2,
+    )
+    both_halves_outcomes = [
+        _outcome("yes", "Yes", both_halves_yes, quality, 2),
+        _outcome("no", "No", round(100.0 - both_halves_yes, 2), quality, 2),
+    ]
+    for outcome in both_halves_outcomes:
+        outcome.explanation = (
+            f"Both halves under 1.5 requires each half to stay at zero or one goal; "
+            f"model probability {both_halves_yes:.1f}%."
+        )
+    markets.append(_market("both_halves_under_1_5", "Both Halves Under 1.5", "halftime", both_halves_outcomes))
+
+    for either_code, either_name, side in (
+        ("home_win_either_half", "Home Team to Win Either Half", "home"),
+        ("away_win_either_half", "Away Team to Win Either Half", "away"),
+    ):
+        def _half_win_probability(grid: np.ndarray, want_home: bool) -> float:
+            total = 0.0
+            for home_goals in range(grid.shape[0]):
+                for away_goals in range(grid.shape[1]):
+                    if (want_home and home_goals > away_goals) or (not want_home and away_goals > home_goals):
+                        total += float(grid[home_goals, away_goals])
+            return total
+
+        first_half_win = _half_win_probability(ht_matrix, side == "home")
+        second_half_win = _half_win_probability(second_half, side == "home")
+        either_yes = round(
+            min(99.9, max(0.1, (1.0 - (1.0 - first_half_win) * (1.0 - second_half_win)) * 100.0)),
+            2,
+        )
+        either_outcomes = [
+            _outcome("yes", "Yes", either_yes, quality, 2),
+            _outcome("no", "No", round(100.0 - either_yes, 2), quality, 2),
+        ]
+        for outcome in either_outcomes:
+            outcome.explanation = (
+                f"The {side} side wins either half with modelled probability {either_yes:.1f}% "
+                f"from separate first- and second-half scoring distributions."
+            )
+        markets.append(_market(either_code, either_name, "halftime", either_outcomes))
+
+    ht_goal_pmf = np.zeros(ht_matrix.shape[0] + ht_matrix.shape[1] - 1, dtype=float)
+    for home_goals in range(ht_matrix.shape[0]):
+        for away_goals in range(ht_matrix.shape[1]):
+            ht_goal_pmf[home_goals + away_goals] += float(ht_matrix[home_goals, away_goals])
+    excluded_outcomes = _excluded_goal_outcomes(ht_goal_pmf, quality)
+    for outcome in excluded_outcomes:
+        outcome.explanation = (
+            f"First-half excluded goals {outcome.label} wins unless the first half finishes with "
+            f"exactly that goal count; model probability {outcome.probability:.1f}%."
+        )
+    markets.append(
+        _market(
+            "excluded_goals_first_half",
+            "Excluded Number of Goals - First Half",
+            "halftime",
+            excluded_outcomes,
+        )
+    )
+
     htft = {
         "home_home": 0.0, "home_draw": 0.0, "home_away": 0.0,
         "draw_home": 0.0, "draw_draw": 0.0, "draw_away": 0.0,
@@ -793,6 +908,23 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
         )
     markets.append(_market("home_clean_sheet", "Home Team Clean Sheet", "defence", clean_sheet_outcomes))
 
+    # Win to nil for both sides: win with the opponent held scoreless.
+    for nil_code, nil_name, nil_probability in (
+        ("home_win_to_nil", "Home Team to Win to Nil", float(matrix[1:, 0].sum()) * 100.0),
+        ("away_win_to_nil", "Away Team to Win to Nil", float(matrix[0, 1:].sum()) * 100.0),
+    ):
+        nil_yes = round(min(99.9, max(0.1, nil_probability)), 2)
+        nil_outcomes = [
+            _outcome("yes", "Yes", nil_yes, quality, 2),
+            _outcome("no", "No", round(100.0 - nil_yes, 2), quality, 2),
+        ]
+        for outcome in nil_outcomes:
+            outcome.explanation = (
+                f"{nil_name} requires the side to win with its opponent scoring zero; "
+                f"model probability {nil_yes:.1f}%."
+            )
+        markets.append(_market(nil_code, nil_name, "defence", nil_outcomes))
+
     # Team total goals for both sides.
     for code, name, expected, label in (
         ("home_team_goals", "Home Team Total Goals", float(model.expected_home), "Home"),
@@ -833,6 +965,22 @@ def build_markets(features: FixtureFeatures, model: GoalModel, quality: float) -
             ),
         ]
         markets.append(_market(code, name, "team_totals", team_outcomes))
+
+    # Excluded goal counts for each side: the selection loses only when that
+    # exact number of team goals is scored.
+    home_goal_pmf = matrix.sum(axis=1)
+    away_goal_pmf = matrix.sum(axis=0)
+    for excluded_code, excluded_name, goal_pmf in (
+        ("excluded_goals_home", "Excluded Number of Goals - Home", home_goal_pmf),
+        ("excluded_goals_away", "Excluded Number of Goals - Away", away_goal_pmf),
+    ):
+        excluded_outcomes = _excluded_goal_outcomes(goal_pmf, quality)
+        for outcome in excluded_outcomes:
+            outcome.explanation = (
+                f"{excluded_name} {outcome.label} wins unless the side finishes with exactly that many goals; "
+                f"model probability {outcome.probability:.1f}%."
+            )
+        markets.append(_market(excluded_code, excluded_name, "goals", excluded_outcomes))
 
     # Correct score — top six scorelines
     flat_indices = np.dstack(np.unravel_index(np.argsort(matrix.ravel())[::-1], matrix.shape))[0]
@@ -917,6 +1065,72 @@ def _card_market(features: FixtureFeatures, quality: float) -> list[OutcomePredi
 
 def _poisson_cdf(maximum: int, lam: float) -> float:
     return float(sum(math.exp(-lam) * (lam**k) / math.factorial(k) for k in range(maximum + 1)))
+
+
+def _excluded_goal_outcomes(goal_pmf: np.ndarray, quality: float) -> list[OutcomePrediction]:
+    """Probabilities for the Excluded Number of Goals selections.
+
+    Each selection wins unless the exact excluded count occurs. The "3+"
+    selection loses when three or more goals are scored, so it wins at 0-2.
+    """
+    values = np.asarray(goal_pmf, dtype=float)
+    total = float(values.sum())
+    if total > 0:
+        values = values / total
+
+    def _at(index: int) -> float:
+        return float(values[index]) if index < len(values) else 0.0
+
+    probabilities = (
+        ("0", "0", 1.0 - _at(0)),
+        ("1", "1", 1.0 - _at(1)),
+        ("2", "2", 1.0 - _at(2)),
+        ("3plus", "3+", _at(0) + _at(1) + _at(2)),
+    )
+
+    return [
+        _outcome(code, label, round(min(99.9, max(0.1, probability * 100.0)), 2), quality, 4)
+        for code, label, probability in probabilities
+    ]
+
+
+def _double_chance_1up_probability(target_rate: float, other_rate: float, max_goals: int = 18) -> float:
+    """P(target side ever leads by one at any time OR the match ends drawn)."""
+    target = max(0.0, float(target_rate))
+    other = max(0.0, float(other_rate))
+    total = target + other
+
+    if total <= 1e-9:
+        return 1.0
+
+    target_probability = target / total
+    states: dict[tuple[int, bool], float] = {(0, False): 1.0}
+    poisson_weight = math.exp(-total)
+    failure_probability = 0.0
+
+    for goals in range(1, max_goals + 1):
+        poisson_weight *= total / goals
+        next_states: dict[tuple[int, bool], float] = {}
+
+        for (margin, led), state_probability in states.items():
+            target_margin = margin + 1
+            target_led = led or target_margin > 0
+            key = (target_margin, target_led)
+            next_states[key] = next_states.get(key, 0.0) + state_probability * target_probability
+
+            other_margin = margin - 1
+            other_led = led or other_margin > 0
+            key = (other_margin, other_led)
+            next_states[key] = next_states.get(key, 0.0) + state_probability * (1.0 - target_probability)
+
+        states = next_states
+        failure_probability += poisson_weight * sum(
+            state_probability
+            for (margin, led), state_probability in states.items()
+            if not led and margin != 0
+        )
+
+    return float(min(1.0, max(0.0, 1.0 - failure_probability)))
 
 
 def _goal_range_probability(

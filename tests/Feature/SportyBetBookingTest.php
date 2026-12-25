@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\BookingCodeStatus;
 use App\Models\BettingSlip;
 use App\Models\BettingSlipSelection;
 use App\Models\Fixture;
@@ -49,6 +50,10 @@ class SportyBetBookingTest extends TestCase
         $this->assertFalse($result->isConfirmed());
         $this->assertNull($result->code);
         $this->assertNull($slip->fresh()->code);
+        $this->assertSame(BookingCodeStatus::Manual, $result->status);
+        $this->assertStringContainsString('does not currently list', $result->message);
+        $this->assertStringContainsString('copy-ready manual transfer list', $result->message);
+        $this->assertStringNotContainsString('Nothing was created', $result->message);
     }
 
     public function test_the_half_goal_line_is_refused_locally_without_calling_sportybet(): void
@@ -131,6 +136,34 @@ class SportyBetBookingTest extends TestCase
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'factsCenter/event'));
     }
 
+    public function test_goal_streak_market_is_booked_with_sportybet_market_60022(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'away_team_streak_3',
+            outcomeCode: 'no',
+            outcomeLabel: 'No',
+        );
+
+        $this->fakeSportyBet([], marketId: '60022', outcomeId: '76');
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('TESTSPORTY', $result->code);
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_ends_with($request->url(), '/orders/share')) {
+                return false;
+            }
+
+            $leg = $request->data()['selections'][0] ?? [];
+
+            return ($leg['marketId'] ?? null) === '60022'
+                && ($leg['outcomeId'] ?? null) === '76'
+                && ($leg['specifier'] ?? null) === null;
+        });
+    }
+
     public function test_half_time_goal_line_code_uses_market_68_and_the_line(): void
     {
         [$slip] = $this->slipWithSelection(
@@ -174,7 +207,7 @@ class SportyBetBookingTest extends TestCase
         $this->assertFalse($result->isConfirmed());
         $this->assertNull($slip->fresh()->code);
         $this->assertStringContainsString('Half-time Goals 3.5', $result->message);
-        $this->assertStringContainsString('No enabled bookmaker offers that market', $result->message);
+        $this->assertStringContainsString('manual-transfer only', $result->message);
 
         Http::assertNothingSent();
     }

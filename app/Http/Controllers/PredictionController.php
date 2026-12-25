@@ -11,6 +11,7 @@ use App\Models\PredictionAnalysis;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Services\Billing\PlanAccessService;
+use App\Services\Bookmakers\BookmakerManager;
 use App\Services\Prediction\KeystoneService;
 use App\Services\Prediction\LeagueTableResolver;
 use App\Services\Prediction\PredictionAnalysisService;
@@ -144,6 +145,7 @@ class PredictionController extends Controller
         });
 
         $markets = PredictionMarket::active()
+            ->whereHas('predictions', fn (Builder $prediction) => $prediction->where('is_recommended', true))
             ->when(! $access->hasPremium($user), fn ($query) => $query->whereIn('code', config('plans.free_markets', [])))
             ->get();
 
@@ -162,7 +164,8 @@ class PredictionController extends Controller
                 fn (Builder $query) => $query
                     ->openForPredictions()
                     ->forSport($activeSport)
-                    ->when($sampleFallback, fn (Builder $query) => $query->demo(), fn (Builder $query) => $query->real()),
+                    ->when($sampleFallback, fn (Builder $query) => $query->demo(), fn (Builder $query) => $query->real())
+                    ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData()),
                 $activeSport,
             ),
             'markets' => $markets,
@@ -269,6 +272,7 @@ class PredictionController extends Controller
 
         $user = request()->user();
         $fixture->loadMissing(['predictions.market', 'recommendedPredictions.market']);
+        $bookableMarketCodes = app(BookmakerManager::class)->directlyBookableMarketCodes();
 
         // The engine reports the sample quality behind each output. A score
         // below the floor means it only saw league base rates, so the result
@@ -284,7 +288,8 @@ class PredictionController extends Controller
         $fixture->setRelation(
             'recommendedPredictions',
             $access->accessiblePredictions($fixture->recommendedPredictions, $user)
-                ->filter(fn (Prediction $prediction): bool => $prediction->hasReliableData())
+                ->filter(fn (Prediction $prediction): bool => $prediction->hasReliableData()
+                    && $prediction->isDirectlyBookable($fixture))
                 ->values(),
         );
 
@@ -298,6 +303,13 @@ class PredictionController extends Controller
             ->sortBy(fn (Collection $group) => $group->first()->market->sort_order);
 
         $bestPrediction = $access->bestAccessiblePrediction($fixture, $user);
+
+        if ($bestPrediction !== null && ! $bestPrediction->isDirectlyBookable($fixture)) {
+            $bestPrediction = $fixture->recommendedPredictions
+                ->sortByDesc(fn (Prediction $prediction): float => (float) $prediction->probability)
+                ->first();
+        }
+
         $valuePredictions = $reliablePredictions
             ->filter(fn (Prediction $prediction): bool => $prediction->value_edge !== null && (float) $prediction->value_edge > 0)
             ->sortByDesc('value_edge')
@@ -344,6 +356,7 @@ class PredictionController extends Controller
             'analysis' => $analysis,
             'analysisPending' => $analysis === null && $analysisService->isPending($fixture),
             'isWatched' => request()->user()?->watchedFixtures()->whereKey($fixture->id)->exists() ?? false,
+            'bookableMarketCodes' => $bookableMarketCodes,
         ]);
     }
 

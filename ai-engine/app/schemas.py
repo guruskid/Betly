@@ -118,6 +118,11 @@ class MarketFeatures(BaseModel):
     home_team_points_line: float | None = Field(default=None, ge=0, le=500)
     away_team_points_line: float | None = Field(default=None, ge=0, le=500)
     free_throws_total_line: float | None = Field(default=None, ge=0, le=300)
+    first_leg_checkout_under_probability: float | None = Field(default=None, ge=0, le=1)
+    first_leg_checkout_line: float | None = Field(default=None, ge=0, le=500)
+    boxing_total_rounds_line: float | None = Field(default=None, ge=0, le=20)
+    boxing_total_rounds_over_probability: float | None = Field(default=None, ge=0, le=1)
+    boxing_goes_distance_yes_probability: float | None = Field(default=None, ge=0, le=1)
 
 
 class FixtureContext(BaseModel):
@@ -130,6 +135,8 @@ class FixtureContext(BaseModel):
     data_source: Literal["provider", "demo", "unknown"] = "unknown"
     pipeline: Literal["pre_match", "in_play"] = "pre_match"
     event_timestamp: datetime | None = None
+    round: str | None = None
+    tournament: str | None = None
 
 
 class FixtureFeatures(BaseModel):

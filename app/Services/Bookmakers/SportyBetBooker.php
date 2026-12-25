@@ -69,6 +69,9 @@ class SportyBetBooker
         'ht_over_under_0_5' => ['market' => '68', 'line' => 0.5, 'outcomes' => ['over_0_5' => '12', 'under_0_5' => '13']],
         'ht_over_under_1_5' => ['market' => '68', 'line' => 1.5, 'outcomes' => ['over_1_5' => '12', 'under_1_5' => '13']],
         'ht_over_under_2_5' => ['market' => '68', 'line' => 2.5, 'outcomes' => ['over_2_5' => '12', 'under_2_5' => '13']],
+        'home_team_streak_3' => ['market' => '60021', 'line' => null, 'outcomes' => ['yes' => '74', 'no' => '76']],
+        'away_team_streak_3' => ['market' => '60022', 'line' => null, 'outcomes' => ['yes' => '74', 'no' => '76']],
+        'any_team_streak_3' => ['market' => '60020', 'line' => null, 'outcomes' => ['yes' => '74', 'no' => '76']],
         // Basketball lines are dynamic: legFor() builds the specifier from
         // the stored prediction line. Market ids: 223 handicap, 225 total,
         // 227 home team total.
@@ -95,6 +98,9 @@ class SportyBetBooker
         'Half-time Goals 0.5' => 'ht_over_under_0_5',
         'Half-time Goals 1.5' => 'ht_over_under_1_5',
         'Half-time Goals 2.5' => 'ht_over_under_2_5',
+        'Home Team To Score 3 or More Goals in a Row' => 'home_team_streak_3',
+        'Away Team To Score 3 or More Goals in a Row' => 'away_team_streak_3',
+        'Any Team To Score 3 or More Goals in a Row' => 'any_team_streak_3',
         'Point Spread' => 'point_spread',
         'Total Points' => 'total_points',
         'Team Points' => 'team_points',

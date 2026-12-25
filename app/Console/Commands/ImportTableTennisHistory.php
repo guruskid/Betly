@@ -279,7 +279,7 @@ class ImportTableTennisHistory extends Command
     {
         if (! preg_match('/<p class="text-sm font-medium[^"]*">(\d)-(\d)<\/p>/', $segment, $scoreMatch)
             || ! preg_match('/>(\d+)<!-- --> pts</', $segment, $pointsMatch)
-            || ! preg_match('/>(\d{2}\/\d{2}\/\d{2}, [^<]+)</', $segment, $dateMatch)) {
+            || ! preg_match('/>(\d{1,2}\/\d{1,2}\/\d{2}, [^<]+)</', $segment, $dateMatch)) {
             return null;
         }
 

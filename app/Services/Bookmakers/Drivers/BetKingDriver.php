@@ -30,6 +30,11 @@ class BetKingDriver extends ConfigurableBookmakerDriver
         return $integration->is_enabled;
     }
 
+    public function supportsSlip(BettingSlip $slip): bool
+    {
+        return $this->booker->supports($slip);
+    }
+
     public function createBooking(BettingSlip $slip, BookmakerIntegration $integration): BookingResult
     {
         return $this->booker->book($slip);

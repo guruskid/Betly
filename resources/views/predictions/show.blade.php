@@ -137,6 +137,8 @@
                                     <a href="{{ route('pricing') }}" class="inline-flex items-center gap-1 rounded-lg bg-[#f7f7f2] px-3 py-1.5 text-[10px] font-bold text-[#103d2a] transition hover:bg-white"><i data-lucide="lock" class="h-3 w-3"></i> Unlock</a>
                                 @elseif ($fixtureInSlip)
                                     <span class="inline-flex items-center gap-1 rounded-lg bg-[#f7f7f2] px-3 py-1.5 text-[10px] font-bold text-[#103d2a]"><i data-lucide="check" class="h-3 w-3"></i> In slip</span>
+                                @elseif (! $bestPrediction->isDirectlyBookable($fixture))
+                                    <span class="inline-flex items-center gap-1 rounded-lg bg-[#f7f7f2] px-3 py-1.5 text-[10px] font-bold text-[#103d2a]"><i data-lucide="clock" class="h-3 w-3"></i> {{ $fixture->isWithinBookmakerListingWindow() ? 'Unavailable' : 'Listed later' }}</span>
                                 @else
                                     <form method="POST" action="{{ route('builder.add', $bestPrediction) }}">
                                         @csrf
@@ -181,11 +183,13 @@
                     data-share-url="{{ route('predictions.show', $fixture) }}"
                     aria-label="Share prediction analysis"
                 ><i data-lucide="share-2" class="h-3 w-3"></i> Share</button>
-                @if ($bestPrediction && $fixture->isPredictionOpen() && ! $fixtureInSlip && ! $bestLocked)
+                @if ($bestPrediction && $fixture->isPredictionOpen() && ! $fixtureInSlip && ! $bestLocked && $bestPrediction->isDirectlyBookable($fixture))
                     <form method="POST" action="{{ route('builder.add', $bestPrediction) }}">
                         @csrf
                         <button type="submit" class="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-[10px] font-semibold text-[#f7f5ee] transition hover:bg-white/10"><i data-lucide="layers" class="h-3 w-3"></i> Add best pick</button>
                     </form>
+                @elseif ($bestPrediction && $fixture->isPredictionOpen() && ! $fixtureInSlip && ! $bestLocked)
+                    <span class="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 text-[10px] font-semibold text-[#9ebbaa]"><i data-lucide="clock" class="h-3 w-3"></i> {{ $fixture->isWithinBookmakerListingWindow() ? 'Not available for direct code' : 'Listed closer to kick-off' }}</span>
                 @elseif ($bestLocked)
                     <a href="{{ route('pricing') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-[10px] font-semibold text-[#f7f5ee] transition hover:bg-white/10"><i data-lucide="lock" class="h-3 w-3"></i> Unlock with Pro</a>
                 @endif
@@ -234,6 +238,7 @@
                                 $outcomes = $group->sortByDesc('probability');
                             @endphp
                             @php $marketLocked = ! $accountHasPremium && ! in_array($market->code, $freeMarkets, true); @endphp
+                            @php $marketBookable = $top->isDirectlyBookable($fixture); @endphp
                             @if ($marketLocked)
                                 <div class="overflow-hidden rounded-lg border border-[#e3e6df] bg-[#fbfcfa]">
                                     <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] px-3 py-2">
@@ -262,13 +267,15 @@
                                             @unless ($group->contains(fn ($prediction): bool => $prediction->is_recommended))
                                                 <span class="rounded-full border border-[#e3e8e2] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-slate-500">No strong call</span>
                                             @endunless
-                                            @if (! $fixtureInSlip && $fixture->isPredictionOpen())
+                                            @if (! $fixtureInSlip && $fixture->isPredictionOpen() && $marketBookable)
                                                 <form method="POST" action="{{ route('builder.add', $top) }}">
                                                     @csrf
                                                     <button type="submit" class="inline-flex items-center gap-1 rounded-md border border-[#cfe0d4] bg-[#f3f8f4] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047] transition hover:border-[#1f7a4d] hover:bg-[#e9f3ec]" title="Add {{ $top->outcome_label }} to slip">
                                                         <i data-lucide="plus" class="h-2.5 w-2.5"></i> Add
                                                     </button>
                                                 </form>
+                                            @elseif (! $fixtureInSlip && $fixture->isPredictionOpen() && ! $marketBookable)
+                                                <span class="rounded-full border border-[#e3e8e2] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-slate-500" title="No enabled bookmaker currently lists this fixture and market for a direct code">{{ $fixture->isWithinBookmakerListingWindow() ? 'Manual only' : 'Listed closer to kick-off' }}</span>
                                             @elseif ($fixtureInSlip)
                                                 <span class="text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">In slip</span>
                                             @endif

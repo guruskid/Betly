@@ -84,6 +84,13 @@
         </div>
     </div>
 
+    @php
+        $hasLiveMatches = \App\Models\Fixture::query()
+            ->liveNow()
+            ->whereHas('predictions', fn ($prediction) => $prediction->recommended()->reliableData())
+            ->exists();
+    @endphp
+
     <header class="site-header sticky top-0 z-50 border-b border-white/[0.07] bg-ink-950">
         <div class="shell flex h-16 items-center justify-between gap-4">
             <div class="flex items-center gap-8">
@@ -91,7 +98,12 @@
                 <nav class="hidden items-center gap-7 lg:flex" aria-label="Primary">
                     <a href="{{ route('home') }}" class="nav-link {{ request()->routeIs('home') ? 'nav-link-active' : '' }}">Dashboard</a>
                     <a href="{{ route('predictions.index') }}" class="nav-link {{ request()->routeIs('predictions.*') ? 'nav-link-active' : '' }}">Predictions</a>
-                    <a href="{{ route('live.index') }}" class="nav-link {{ request()->routeIs('live.*') ? 'nav-link-active' : '' }}">Live</a>
+                    <a href="{{ route('live.index') }}" class="nav-link {{ request()->routeIs('live.*') ? 'nav-link-active' : '' }} inline-flex items-center gap-1.5">
+                        Live
+                        @if ($hasLiveMatches)
+                            <i data-lucide="activity" class="live-nav-icon h-3.5 w-3.5 text-rose-300" data-live-indicator title="Live matches in play" aria-label="Live matches in play"></i>
+                        @endif
+                    </a>
                     <a href="{{ route('analyzer.index') }}" class="nav-link {{ request()->routeIs('analyzer.*') ? 'nav-link-active' : '' }}">Analyzer</a>
                     <a href="{{ route('results.index') }}" class="nav-link {{ request()->routeIs('results.*') ? 'nav-link-active' : '' }}">Results</a>
                     <a href="{{ route('bookmakers.index') }}" class="nav-link {{ request()->routeIs('bookmakers.*') ? 'nav-link-active' : '' }}">Bookmakers</a>
@@ -199,7 +211,7 @@
                     <nav class="grid gap-1">
                     <a href="{{ route('home') }}" class="admin-link {{ request()->routeIs('home') ? 'admin-link-active' : '' }}"><i data-lucide="home" class="h-4 w-4"></i> Dashboard</a>
                     <a href="{{ route('predictions.index') }}" class="admin-link {{ request()->routeIs('predictions.*') ? 'admin-link-active' : '' }}"><i data-lucide="sparkles" class="h-4 w-4"></i> Predictions</a>
-                    <a href="{{ route('live.index') }}" class="admin-link {{ request()->routeIs('live.*') ? 'admin-link-active' : '' }}"><i data-lucide="activity" class="h-4 w-4"></i> Live</a>
+                    <a href="{{ route('live.index') }}" class="admin-link {{ request()->routeIs('live.*') ? 'admin-link-active' : '' }}"><i data-lucide="activity" class="h-4 w-4 {{ $hasLiveMatches ? 'live-nav-icon text-rose-300' : '' }}" @if ($hasLiveMatches) data-live-indicator title="Live matches in play" aria-label="Live matches in play" @endif></i> Live</a>
                     <a href="{{ route('analyzer.index') }}" class="admin-link {{ request()->routeIs('analyzer.*') ? 'admin-link-active' : '' }}"><i data-lucide="scan-search" class="h-4 w-4"></i> Analyzer</a>
                     <a href="{{ route('results.index') }}" class="admin-link {{ request()->routeIs('results.*') ? 'admin-link-active' : '' }}"><i data-lucide="bar-chart-3" class="h-4 w-4"></i> Results</a>
                     <a href="{{ route('bookmakers.index') }}" class="admin-link {{ request()->routeIs('bookmakers.*') ? 'admin-link-active' : '' }}"><i data-lucide="wallet" class="h-4 w-4"></i> Bookmakers</a>

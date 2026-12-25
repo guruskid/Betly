@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\FixtureStatus;
+use App\Enums\PredictionConfidence;
 use App\Models\Fixture;
 use App\Models\Prediction;
 use App\Models\PredictionHistory;
@@ -44,6 +45,133 @@ class PredictionGenerationTest extends TestCase
             'outcome_code' => 'draw',
             'is_recommended' => false,
         ]);
+    }
+
+    public function test_unbookable_markets_are_stored_but_never_published_as_recommended(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => true,
+                    'data_quality' => 0.75,
+                    'expected_goals' => ['home' => 1.5, 'away' => 1.0, 'total' => 2.5],
+                    'markets' => [
+                        [
+                            'code' => 'match_result',
+                            'name' => 'Match Result',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 56.0, 'confidence' => 'medium', 'explanation' => 'Home edge.'],
+                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 24.0, 'confidence' => 'low', 'explanation' => 'Draw.'],
+                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 20.0, 'confidence' => 'low', 'explanation' => 'Away.'],
+                            ],
+                        ],
+                        [
+                            'code' => 'ht_over_under_3_5',
+                            'name' => 'Half-time Goals 3.5',
+                            'category' => 'halftime',
+                            'outcomes' => [
+                                ['code' => 'over_3_5', 'label' => 'Over 3.5 First-Half Goals', 'probability' => 88.0, 'confidence' => 'high', 'explanation' => 'x'],
+                                ['code' => 'under_3_5', 'label' => 'Under 3.5 First-Half Goals', 'probability' => 12.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => true],
+            ]),
+        ]);
+
+        $result = app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame([], $result['errors']);
+
+        $unsupported = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'ht_over_under_3_5'))
+            ->get();
+
+        $this->assertCount(2, $unsupported);
+        $this->assertSame(0, $unsupported->where('is_recommended', true)->count());
+
+        $recommended = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('is_recommended', true)
+            ->with('market')
+            ->get();
+
+        $this->assertCount(1, $recommended);
+        $this->assertSame('match_result', $recommended->first()->market->code);
+    }
+
+    public function test_recommendations_require_a_bookmaker_listing_the_fixture_and_supporting_the_market(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds_bookmakers' => [
+                    'betking' => ['match_result' => ['home' => 1.8, 'draw' => 3.4, 'away' => 4.4]],
+                ],
+            ],
+        ]);
+
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => true,
+                    'data_quality' => 0.75,
+                    'expected_goals' => ['home' => 1.5, 'away' => 1.0, 'total' => 2.5],
+                    'markets' => [
+                        [
+                            'code' => 'match_result',
+                            'name' => 'Match Result',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 56.0, 'confidence' => 'medium', 'explanation' => 'x'],
+                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 24.0, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 20.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'away_team_streak_3',
+                            'name' => 'Away Team To Score 3 or More Goals in a Row',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'yes', 'label' => 'Yes', 'probability' => 20.0, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'no', 'label' => 'No', 'probability' => 80.0, 'confidence' => 'high', 'explanation' => 'x'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => true],
+            ]),
+        ]);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $recommended = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('is_recommended', true)
+            ->with('market')
+            ->get();
+
+        $this->assertCount(1, $recommended);
+        $this->assertSame('match_result', $recommended->first()->market->code);
+
+        $this->assertSame(0, Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'away_team_streak_3'))
+            ->where('is_recommended', true)
+            ->count());
     }
 
     public function test_markets_without_a_configured_market_row_are_skipped(): void
@@ -597,6 +725,29 @@ class PredictionGenerationTest extends TestCase
             ->assertExitCode(0);
 
         $this->assertTrue($longshot->fresh()->is_recommended);
+    }
+
+    public function test_repair_clears_legacy_recommendations_for_unbookable_markets(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
+        $market = PredictionMarket::where('code', 'ht_over_under_3_5')->firstOrFail();
+        $stale = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'under_3_5',
+            'outcome_label' => 'Under 3.5 First-Half Goals',
+            'probability' => 82.0,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.8,
+            'is_recommended' => true,
+        ]);
+
+        $result = app(PredictionService::class)->repairUnlockedRecommendations();
+
+        $this->assertGreaterThanOrEqual(1, $result['cleared']);
+        $this->assertFalse($stale->fresh()->is_recommended);
     }
 
     public function test_low_confidence_and_novelty_markets_are_not_recommended(): void

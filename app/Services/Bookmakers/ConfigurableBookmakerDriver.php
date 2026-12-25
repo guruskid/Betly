@@ -27,6 +27,11 @@ abstract class ConfigurableBookmakerDriver implements BookmakerDriver
         return $integration->supportsAuthorisedBooking();
     }
 
+    public function supportsSlip(BettingSlip $slip): bool
+    {
+        return true;
+    }
+
     public function createBooking(BettingSlip $slip, BookmakerIntegration $integration): BookingResult
     {
         $payload = $this->buildPayload($slip, $integration);

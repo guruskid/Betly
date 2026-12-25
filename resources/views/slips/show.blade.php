@@ -14,8 +14,41 @@
     $failed = $slip->code_status === \App\Enums\BookingCodeStatus::Failed;
     $instructions = $slip->meta['manual_instructions'] ?? null;
     $hasSampleLegs = $slip->selections->contains(fn ($selection): bool => $selection->fixture?->isSample() ?? false);
-    $directSupported = $bookmaker !== null
-        && app(\App\Services\Bookmakers\BookmakerManager::class)->driver($bookmaker)->supportsDirectBooking($bookmaker);
+    $bookmakerManager = app(\App\Services\Bookmakers\BookmakerManager::class);
+    $driver = $bookmaker !== null ? $bookmakerManager->driver($bookmaker) : null;
+    $directSupported = $driver !== null && $driver->supportsDirectBooking($bookmaker);
+    $listingWindowDays = \App\Services\Bookmakers\BettingSlipService::BOOKMAKER_LISTING_WINDOW_DAYS;
+    $futureSelections = $slip->selections
+        ->filter(fn ($selection): bool => $selection->kickoff_at !== null
+            && $selection->kickoff_at->gt(now()->addDays($listingWindowDays)))
+        ->values();
+    $hasFutureSelections = $futureSelections->isNotEmpty();
+    $manualStatus = $slip->code_status === \App\Enums\BookingCodeStatus::Manual;
+    $slipDirect = $directSupported && $driver !== null && $driver->supportsSlip($slip) && ! $hasFutureSelections && ! $manualStatus;
+    $supportedMarketCodes = $bookmaker !== null
+        ? $bookmakerManager->supportedMarketCodes($bookmaker)
+        : [];
+    $unsupportedMarketNames = $slip->selections
+        ->filter(fn ($selection): bool => ! in_array(
+            $selection->prediction?->market?->code,
+            $supportedMarketCodes,
+            true,
+        ))
+        ->map(fn ($selection): string => (string) ($selection->market_name ?: $selection->prediction?->market?->name))
+        ->filter()
+        ->unique()
+        ->values();
+    $manualFinal = $directSupported
+        && $manualStatus
+        && ! $hasFutureSelections
+        && ! $hasSampleLegs;
+    $manualOnlyMarket = $manualFinal && $unsupportedMarketNames->isNotEmpty();
+    $directBookmakers = collect($bookmakerOptions ?? [])
+        ->where('direct', true)
+        ->values();
+    $alternativeDirectBookmakers = $directBookmakers
+        ->where('current', false)
+        ->values();
     $premium = app(\App\Services\Billing\PlanAccessService::class)->hasPremium($slip->user);
     $manualInstructions = $instructions ?? 'Copy the selections below into the '.($bookmaker?->name ?? 'bookmaker').' app, enter your own stake and place the slip.';
 @endphp
@@ -110,10 +143,14 @@
                                             These matches cannot be booked
                                         @elseif ($failed)
                                             Code generation failed
-                                        @elseif ($directSupported)
+                                        @elseif ($slipDirect)
                                             Ready to generate your {{ $bookmaker?->name }} code
+                                        @elseif ($hasFutureSelections)
+                                            These matches are not listed yet
+                                        @elseif ($manual)
+                                            Manual transfer list ready
                                         @else
-                                            No booking code has been generated
+                                            Manual transfer list required
                                         @endif
                                     </h2>
                                     <p class="mt-1.5 text-xs leading-relaxed text-slate-400">
@@ -121,10 +158,18 @@
                                             This slip was built from Betly's sample dataset, which no real bookmaker lists.
                                         @elseif ($failed)
                                             {{ $slip->meta['booking_message'] ?? 'The bookmaker API did not return a confirmed code. Nothing was fabricated.' }}
-                                        @elseif ($directSupported)
+                                        @elseif ($slipDirect)
                                             {{ $bookmaker?->name }} creates the code for this slip. It is shown only after {{ $bookmaker?->name }} confirms it.
+                                        @elseif ($hasFutureSelections)
+                                            {{ $bookmaker?->name }} has not listed these matches yet because they are more than {{ $listingWindowDays }} days away:
+                                            {{ $futureSelections->map(fn ($selection) => $selection->home_team_name.' vs '.$selection->away_team_name.' ('.$selection->kickoff_at->format('j M Y').')')->implode(', ') }}.
+                                            Bookmakers open these markets closer to kick-off. Use the copy-ready manual transfer list below, and try generating a code again nearer match day.
+                                        @elseif ($manualOnlyMarket)
+                                            {{ $bookmaker?->name }} does not offer a direct booking code for: {{ $unsupportedMarketNames->implode(', ') }}. This slip is saved as a copy-ready manual transfer list — no direct code exists for this market and no code was fabricated.
+                                        @elseif (! empty($slip->meta['booking_message']))
+                                            {{ $slip->meta['booking_message'] }}
                                         @else
-                                            {{ $slip->meta['booking_message'] ?? 'Direct booking-code creation is not configured for this bookmaker. Use the manual transfer list below and create a real code inside the bookmaker app.' }}
+                                            One or more selections are not listed for a direct {{ $bookmaker?->name }} code. Use the copy-ready manual transfer list below and create a real code inside the bookmaker app.
                                         @endif
                                     </p>
                                 </div>
@@ -171,10 +216,10 @@
                                     </div>
                                 </div>
                             @else
-                                @if ($instructions)
+                                @if ($instructions || ! $slipDirect)
                                     <div class="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-4">
                                         <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">How to transfer manually</p>
-                                        <p class="mt-2 text-xs leading-relaxed text-slate-300">{{ $instructions }}</p>
+                                        <p class="mt-2 text-xs leading-relaxed text-slate-300">{{ $instructions ?? $manualInstructions }}</p>
                                         <div class="mt-3 flex flex-wrap gap-2">
                                             <button type="button" x-data="copyButton(@js($selectionText))" @click="copy()" class="btn-secondary btn-sm"><i data-lucide="copy" class="h-3.5 w-3.5"></i> <span x-text="copied ? 'Copied' : 'Copy selections'">Copy selections</span></button>
                                             <a href="{{ route('slips.selections', $slip->share_token) }}" class="btn-ghost btn-sm"><i data-lucide="download" class="h-3.5 w-3.5"></i> Download list</a>
@@ -182,28 +227,72 @@
                                         </div>
                                     </div>
                                 @endif
-                                <form method="POST" action="{{ route('slips.generate', $slip->share_token) }}" data-ajax="true" class="mt-4">
-                                    @csrf
-                                    <button type="submit" class="btn-primary w-full" onclick="window.setButtonLoading(this)">
-                                        <i data-lucide="wand-2" class="h-4 w-4"></i>
-                                        @if ($directSupported)
-                                            Generate {{ $bookmaker?->name }} Code
-                                        @else
-                                            Prepare {{ $bookmaker?->name }} Manual Transfer
-                                        @endif
-                                    </button>
-                                    <p class="mt-2 text-center text-[9px] text-slate-600">
-                                        @if ($directSupported)
-                                            This can take up to 30 seconds while {{ $bookmaker?->name }} checks its live fixture list. It is shown only after {{ $bookmaker?->name }} confirms it.
-                                        @else
-                                            This bookmaker has no public code endpoint. This action confirms the manual fallback — no fake code is returned.
-                                        @endif
-                                    </p>
-                                </form>
+                                @if (! $manualFinal)
+                                    <form method="POST" action="{{ route('slips.generate', $slip->share_token) }}" data-ajax="true" class="mt-4">
+                                        @csrf
+                                        <button type="submit" class="btn-primary w-full" onclick="window.setButtonLoading(this)">
+                                            <i data-lucide="wand-2" class="h-4 w-4"></i>
+                                            @if ($slipDirect)
+                                                Generate {{ $bookmaker?->name }} Code
+                                            @else
+                                                Prepare {{ $bookmaker?->name }} Manual Transfer
+                                            @endif
+                                        </button>
+                                        <p class="mt-2 text-center text-[9px] text-slate-600">
+                                            @if ($slipDirect)
+                                                This can take up to 30 seconds while {{ $bookmaker?->name }} checks its live fixture list. It is shown only after {{ $bookmaker?->name }} confirms it.
+                                            @else
+                                                This slip uses a market the bookmaker does not list directly. This action confirms the manual fallback — no fake code is returned.
+                                            @endif
+                                        </p>
+                                    </form>
+                                @endif
                             @endif
                         </div>
                     @endif
                 </div>
+
+                @if ($alternativeDirectBookmakers->isNotEmpty())
+                    <div class="surface p-5">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="repeat-2" class="h-4 w-4 text-electric-300"></i>
+                            <h2 class="font-display text-[16px] font-bold text-white">Change bookmaker</h2>
+                        </div>
+                        <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
+                            Switch this slip to a bookmaker that can generate a real code for every selection. Manual-only options are hidden.
+                        </p>
+                        <div class="mt-3 grid gap-2 sm:grid-cols-2">
+                            @foreach ($directBookmakers as $option)
+                                @if ($option['current'])
+                                    <div class="flex items-center gap-3 rounded-xl border border-electric-400/35 bg-electric-400/[0.08] p-3">
+                                        <span class="grid h-8 min-w-8 place-items-center rounded-lg bg-electric-400/15 text-[9px] font-bold text-electric-300"><i data-lucide="check" class="h-3.5 w-3.5"></i></span>
+                                        <div class="min-w-0">
+                                            <p class="text-[11px] font-semibold text-white">{{ $option['name'] }}</p>
+                                            <p class="text-[9px] text-electric-200/80">Current · direct code available</p>
+                                        </div>
+                                    </div>
+                                @else
+                                    <form method="POST" action="{{ route('slips.bookmaker', $slip->share_token) }}">
+                                        @csrf
+                                        <input type="hidden" name="bookmaker" value="{{ $option['slug'] }}">
+                                        <button type="submit" class="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 text-left transition hover:border-electric-400/30 hover:bg-electric-400/[0.04]">
+                                            @if (! empty($option['logo_url']))
+                                                <img src="{{ $option['logo_url'] }}" alt="{{ $option['name'] }}" class="h-6 w-auto">
+                                            @else
+                                                <span class="text-[11px] font-semibold text-white">{{ $option['name'] }}</span>
+                                            @endif
+                                            <div class="ml-auto text-right">
+                                                <p class="text-[11px] font-semibold text-white">Switch to {{ $option['name'] }}</p>
+                                                <p class="text-[9px] text-electric-200/70">Real code, verified automatically</p>
+                                            </div>
+                                            <i data-lucide="arrow-right" class="h-3.5 w-3.5 shrink-0 text-slate-500"></i>
+                                        </button>
+                                    </form>
+                                @endif
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
 
                 {{-- Selections --}}
                 <div class="surface overflow-hidden">
@@ -233,6 +322,15 @@
                                         <p class="font-mono text-sm font-bold text-electric-300">{{ number_format((float) $selection->probability, 1) }}%</p>
                                         <p class="text-[9px] text-slate-600">{{ $selection->odds ? 'odds '.number_format((float) $selection->odds, 2) : 'no odds' }}</p>
                                     </div>
+                                    @unless ($isConfirmed)
+                                        <form method="POST" action="{{ route('slips.remove-selection', [$slip->share_token, $selection->id]) }}" data-ajax="true">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-slate-500 transition hover:border-rose-400/30 hover:text-rose-300" title="Remove selection" aria-label="Remove {{ $selection->home_team_name }} vs {{ $selection->away_team_name }}">
+                                                <i data-lucide="x" class="h-3.5 w-3.5"></i>
+                                            </button>
+                                        </form>
+                                    @endunless
                                 </div>
                             </div>
                         @endforeach

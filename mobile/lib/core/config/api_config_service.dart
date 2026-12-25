@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -15,56 +16,87 @@ class ApiConfigService {
   ApiConfigService._();
 
   static const _cacheKey = 'betly.api.baseUrl';
+  static const _remoteTimeout = Duration(seconds: 6);
 
-  static Future<String> resolve() async {
+  /// Reads the locally cached URL immediately and refreshes the remote config
+  /// in the background. Startup must never wait on GitHub or the reachability
+  /// probe, otherwise a slow network keeps the native splash on screen for up
+  /// to two sequential 6-second timeouts.
+  static Future<String> resolve({http.Client? client}) async {
     final preferences = await SharedPreferences.getInstance();
-    final cached = preferences.getString(_cacheKey);
+    final cached = _normalise(preferences.getString(_cacheKey) ?? '');
 
-    if (AppConfig.configUrl.isEmpty) {
-      return cached ?? AppConfig.defaultApiBaseUrl;
+    if (AppConfig.configUrl.isNotEmpty) {
+      unawaited(_refresh(preferences, client: client));
     }
 
+    return cached.isNotEmpty ? cached : AppConfig.defaultApiBaseUrl;
+  }
+
+  static Future<void> _refresh(
+    SharedPreferences preferences, {
+    http.Client? client,
+  }) async {
+    final httpClient = client ?? http.Client();
+
     try {
-      final response = await http
+      final response = await httpClient
           .get(
             Uri.parse(AppConfig.configUrl),
             headers: const <String, String>{
               'Accept': 'application/vnd.github+json',
             },
           )
-          .timeout(const Duration(seconds: 6));
+          .timeout(_remoteTimeout);
 
-      if (response.statusCode == 200) {
-        var body = response.body;
-        final envelope = jsonDecode(body);
+      if (response.statusCode != 200) {
+        return;
+      }
 
-        // GitHub's contents API wraps the file in base64 `content`.
-        if (envelope is Map && envelope['content'] is String) {
-          body = utf8.decode(
-            base64Decode((envelope['content'] as String).replaceAll('\n', '')),
-          );
-        }
+      var body = response.body;
+      final envelope = jsonDecode(body);
 
-        final decoded = jsonDecode(body);
-        final data = decoded is Map ? decoded : const <String, dynamic>{};
-        final rawCandidate =
-            (data['api_base_url'] as Object?)?.toString().trim() ??
-            (data['api_base_urls'] is List &&
-                    (data['api_base_urls'] as List).isNotEmpty
-                ? (data['api_base_urls'] as List).first.toString().trim()
-                : '');
-        final candidate = _normalise(rawCandidate);
+      // GitHub's contents API wraps the file in base64 `content`.
+      if (envelope is Map && envelope['content'] is String) {
+        body = utf8.decode(
+          base64Decode((envelope['content'] as String).replaceAll('\n', '')),
+        );
+      }
 
-        if (candidate.isNotEmpty && await _isReachable(candidate)) {
-          await preferences.setString(_cacheKey, candidate);
-          return candidate;
-        }
+      final decoded = jsonDecode(body);
+      final data = decoded is Map ? decoded : const <String, dynamic>{};
+      final rawCandidate =
+          (data['api_base_url'] as Object?)?.toString().trim() ??
+          (data['api_base_urls'] is List &&
+                  (data['api_base_urls'] as List).isNotEmpty
+              ? (data['api_base_urls'] as List).first.toString().trim()
+              : '');
+      final candidate = _normalise(rawCandidate);
+
+      if (candidate.isEmpty) {
+        return;
+      }
+
+      final cached = _normalise(preferences.getString(_cacheKey) ?? '');
+      if (candidate == cached) {
+        return;
+      }
+
+      if (candidate == AppConfig.defaultApiBaseUrl) {
+        await preferences.remove(_cacheKey);
+        return;
+      }
+
+      if (await _isReachable(candidate, httpClient)) {
+        await preferences.setString(_cacheKey, candidate);
       }
     } catch (_) {
       // Keep the cached or build-time URL when the remote config is offline.
+    } finally {
+      if (client == null) {
+        httpClient.close();
+      }
     }
-
-    return cached ?? AppConfig.defaultApiBaseUrl;
   }
 
   static String _normalise(String value) {
@@ -82,14 +114,14 @@ class ApiConfigService {
     return '$trimmed/api/v1/mobile';
   }
 
-  static Future<bool> _isReachable(String baseUrl) async {
+  static Future<bool> _isReachable(String baseUrl, http.Client client) async {
     try {
-      final response = await http
+      final response = await client
           .get(
             Uri.parse('$baseUrl/plans'),
             headers: const <String, String>{'Accept': 'application/json'},
           )
-          .timeout(const Duration(seconds: 6));
+          .timeout(_remoteTimeout);
 
       return response.statusCode >= 200 && response.statusCode < 400;
     } catch (_) {

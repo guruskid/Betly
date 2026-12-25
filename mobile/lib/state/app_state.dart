@@ -52,6 +52,7 @@ class AppState extends ChangeNotifier {
   bool _isLoading = false;
   bool _hasLoaded = false;
   bool _isRefreshing = false;
+  bool _authenticatedDataLoading = false;
   bool _disposed = false;
   bool _storageLoaded = false;
   String? _token;
@@ -169,7 +170,7 @@ class AppState extends ChangeNotifier {
         100;
   }
 
-  Future<void> load() async {
+  Future<void> load({bool refreshAuthenticated = true}) async {
     if (_isRefreshing) {
       return;
     }
@@ -195,6 +196,14 @@ class AppState extends ChangeNotifier {
       return;
     }
 
+    // A cached snapshot is already usable; show it immediately instead of
+    // holding the loading screen through the network round-trip.
+    if (!_hasLoaded && _dataMode == 'cached') {
+      _hasLoaded = true;
+      _isLoading = false;
+      _notify();
+    }
+
     try {
       final data = await _repository.fetchBootstrap();
       if (_disposed) {
@@ -205,8 +214,18 @@ class AppState extends ChangeNotifier {
       _connectionLost = false;
       _errorMessage = null;
       _lastSyncedAt = DateTime.now();
+      if (!_hasLoaded || _isLoading) {
+        _hasLoaded = true;
+        _isLoading = false;
+        _notify();
+      }
       await _persistBootstrap(data);
-      await _loadAuthenticatedData();
+      if (_disposed) {
+        return;
+      }
+      if (refreshAuthenticated) {
+        unawaited(_loadAuthenticatedData());
+      }
     } on AppException catch (error) {
       if (_disposed) {
         return;
@@ -361,12 +380,8 @@ class AppState extends ChangeNotifier {
           );
         }
       }
-      try {
-        _token = await _storage.readToken();
-        _repository.setAccessToken(_token);
-      } catch (_) {
-        _token = null;
-      }
+      _token = await _readStoredToken();
+      _repository.setAccessToken(_token);
       final synced = DateTime.tryParse(_storage.lastSyncedAt ?? '');
       if (synced != null) {
         _lastSyncedAt = synced.toLocal();
@@ -382,6 +397,14 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       // Storage is an enhancement: private browsing or a platform plugin failure
       // must not prevent the demo or network client from rendering.
+    }
+  }
+
+  Future<String?> _readStoredToken() async {
+    try {
+      return await _storage.readToken().timeout(const Duration(seconds: 4));
+    } catch (_) {
+      return null;
     }
   }
 
@@ -438,53 +461,98 @@ class AppState extends ChangeNotifier {
     _applyNotificationReadState();
   }
 
+  Future<(T?, AppException?)> _settle<T>(Future<T> future) async {
+    try {
+      return (await future, null);
+    } on AppException catch (error) {
+      return (null, error);
+    } catch (_) {
+      return (null, null);
+    }
+  }
+
   Future<void> _loadAuthenticatedData() async {
-    if (_token == null) {
+    final token = _token;
+    if (token == null || _usesDemoRepository || _authenticatedDataLoading) {
       return;
     }
+    _authenticatedDataLoading = true;
+
     try {
-      final user = await _repository.currentUser();
+      // These reads are independent, so run them together instead of paying
+      // three sequential round-trips before the account data appears.
+      final userFuture = _settle<AppUser?>(_repository.currentUser());
+      final notificationsFuture = _settle<List<AppNotification>>(
+        _repository.fetchNotifications(),
+      );
+      final savedFuture = _settle<List<String>>(
+        _repository.fetchSavedPredictionIds(),
+      );
+      final userResult = await userFuture;
+      final notificationsResult = await notificationsFuture;
+      final savedResult = await savedFuture;
+
+      if (_disposed || _token != token) {
+        return;
+      }
+
+      AppException? revoked;
+      for (final error in <AppException?>[
+        userResult.$2,
+        notificationsResult.$2,
+        savedResult.$2,
+      ]) {
+        if (error != null && error.sessionRevoked) {
+          revoked = error;
+          break;
+        }
+      }
+      if (revoked != null) {
+        await _handleRevokedSession(revoked.message);
+
+        return;
+      }
+
+      var changed = false;
+      final user = userResult.$1;
       if (user != null) {
         _applyUser(user);
-        await _storage.setUserJson(jsonEncode(user.toJson()));
+        changed = true;
+        try {
+          await _storage.setUserJson(jsonEncode(user.toJson()));
+        } catch (_) {
+          // The in-memory session remains valid when persistence fails.
+        }
       }
-    } on AppException catch (error) {
-      if (error.sessionRevoked) {
-        await _handleRevokedSession(error.message);
 
-        return;
-      }
-      // Public bootstrap remains usable when /auth/me is temporarily unavailable.
-    }
-    try {
-      final notifications = await _repository.fetchNotifications();
-      if (notifications.isNotEmpty) {
+      final notifications = notificationsResult.$1;
+      if (notifications != null && notifications.isNotEmpty) {
         _notifications = notifications;
         _applyNotificationReadState();
+        changed = true;
       }
-    } on AppException catch (error) {
-      if (error.sessionRevoked) {
-        await _handleRevokedSession(error.message);
 
-        return;
+      final ids = savedResult.$1;
+      if (ids != null) {
+        _savedPredictionIds
+          ..clear()
+          ..addAll(ids);
+        changed = true;
+        try {
+          await _storage.setSavedPredictionIds(_savedPredictionIds);
+        } catch (_) {
+          // Keep the in-memory saved picks if the local write fails.
+        }
       }
-      // Keep the last known inbox.
-    }
-    try {
-      final ids = await _repository.fetchSavedPredictionIds();
-      _savedPredictionIds
-        ..clear()
-        ..addAll(ids);
-      await _storage.setSavedPredictionIds(_savedPredictionIds);
-    } on AppException catch (error) {
-      if (error.sessionRevoked) {
-        await _handleRevokedSession(error.message);
 
-        return;
+      if (changed && !_disposed) {
+        _notify();
       }
-      // Keep the locally persisted saved picks.
+
+      unawaited(_syncPushToken());
+    } finally {
+      _authenticatedDataLoading = false;
     }
-    await _syncPushToken();
   }
 
   Future<void> _handleRevokedSession(String message) async {
@@ -520,9 +588,15 @@ class AppState extends ChangeNotifier {
     if (_token == null || _usesDemoRepository || !_notificationsEnabled) {
       return;
     }
-    final token = await PushNotifications.instance.currentToken();
-    if (token != null && token.isNotEmpty) {
-      await _registerPushToken(token);
+    try {
+      final token = await PushNotifications.instance.currentToken().timeout(
+        const Duration(seconds: 5),
+      );
+      if (token != null && token.isNotEmpty && _token != null && !_disposed) {
+        await _registerPushToken(token);
+      }
+    } catch (_) {
+      // Push registration must never block sign-in or browsing.
     }
   }
 
@@ -598,21 +672,38 @@ class AppState extends ChangeNotifier {
     }
     _token = token;
     _repository.setAccessToken(token);
+    _applyUser(user);
     try {
       if (_rememberSignIn) {
-        await _storage.writeToken(token);
-        await _storage.setUserJson(jsonEncode(user.toJson()));
+        await Future.wait<void>([
+          _storage.writeToken(token),
+          _storage.setUserJson(jsonEncode(user.toJson())),
+        ]).timeout(const Duration(seconds: 4));
       } else {
-        await _storage.writeToken(null);
-        await _storage.setUserJson(null);
+        await Future.wait<void>([
+          _storage.writeToken(null),
+          _storage.setUserJson(null),
+        ]).timeout(const Duration(seconds: 4));
       }
     } catch (_) {
       // Authentication remains valid for the current process.
     }
-    _applyUser(user);
-    await _loadAuthenticatedData();
+    if (_disposed) {
+      return;
+    }
     _notify();
-    await load();
+
+    // Don't hold the login button on the profile, inbox, saved picks and feed
+    // refresh. They sync after the session is already usable.
+    unawaited(_refreshAfterAuthentication());
+  }
+
+  Future<void> _refreshAfterAuthentication() async {
+    await load(refreshAuthenticated: false);
+    if (_disposed || _token == null) {
+      return;
+    }
+    await _loadAuthenticatedData();
   }
 
   Future<void> signOut() async {

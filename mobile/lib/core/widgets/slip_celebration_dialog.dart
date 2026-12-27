@@ -19,7 +19,7 @@ class SlipCelebrationDialog extends StatelessWidget {
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 36, vertical: 28),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 300, maxHeight: 700),
+        constraints: const BoxConstraints(maxWidth: 300, maxHeight: 620),
         child: TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0.94, end: 1),
         duration: const Duration(milliseconds: 420),
@@ -317,38 +317,38 @@ class _TrophyBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 168,
-      height: 168,
+      width: 148,
+      height: 148,
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
           Container(
-            width: 168,
-            height: 168,
+            width: 148,
+            height: 148,
             decoration: const BoxDecoration(
               color: Color(0x141F7A4D),
               shape: BoxShape.circle,
             ),
           ),
           Container(
-            width: 148,
-            height: 148,
+            width: 130,
+            height: 130,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(color: const Color(0x261F7A4D)),
             ),
           ),
           Container(
-            width: 128,
-            height: 128,
+            width: 114,
+            height: 114,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(color: const Color(0x1F1F7A4D)),
             ),
           ),
           Container(
-            width: 106,
-            height: 106,
+            width: 92,
+            height: 92,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: const LinearGradient(
@@ -367,7 +367,7 @@ class _TrophyBadge extends StatelessWidget {
             ),
             child: const Icon(
               Icons.emoji_events_rounded,
-              size: 56,
+              size: 48,
               color: Color(0xFFF5D78A),
             ),
           ),

@@ -1,5 +1,11 @@
+import 'dart:convert';
+
 import 'package:betly_mobile/app.dart';
+import 'package:betly_mobile/core/storage/app_storage.dart';
+import 'package:betly_mobile/data/models.dart';
+import 'package:betly_mobile/data/repository/app_repository.dart';
 import 'package:betly_mobile/data/repository/demo_repository.dart';
+import 'package:betly_mobile/data/sample_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -225,6 +231,14 @@ void main() {
     expect(find.text('Bet slip'), findsWidgets);
     expect(find.text('Your slip is empty'), findsOneWidget);
     expect(find.text('Slip history'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('builder-tab-count-Bet slip')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('builder-tab-count-Slip history')),
+      findsNothing,
+    );
 
     await tester.tap(find.text('Slip history'));
     await tester.pump();
@@ -232,6 +246,60 @@ void main() {
 
     expect(find.text('Slip history'), findsWidgets);
     expect(find.textContaining('No saved slips yet'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('builder tabs show selection and slip history counters', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final storage = MemoryAppStorage();
+    await storage.writeToken('token-1');
+    await storage.setUserJson(
+      jsonEncode(
+        const AppUser(
+          id: '1',
+          name: 'Member',
+          email: 'member@example.test',
+          pro: true,
+        ).toJson(),
+      ),
+    );
+
+    await tester.pumpWidget(
+      BetlyApp(repository: _SlipHistoryRepository(), storage: storage),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 450));
+
+    await tester.tap(find.text('Add').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('Bet slip · 1'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final slipBadge = find.byKey(
+      const ValueKey<String>('builder-tab-count-Bet slip'),
+    );
+    final historyBadge = find.byKey(
+      const ValueKey<String>('builder-tab-count-Slip history'),
+    );
+    expect(slipBadge, findsOneWidget);
+    expect(
+      find.descendant(of: slipBadge, matching: find.text('1')),
+      findsOneWidget,
+    );
+    expect(historyBadge, findsOneWidget);
+    expect(
+      find.descendant(of: historyBadge, matching: find.text('2')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -556,6 +624,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+class _SlipHistoryRepository extends DemoAppRepository {
+  @override
+  Future<BootstrapData> fetchBootstrap() async => BootstrapData(
+    fixtures: SampleData.fixtureViews,
+    history: SampleData.history,
+    stats: SampleData.stats,
+    dataMode: 'live',
+  );
+
+  @override
+  Future<AppUser?> currentUser() async => const AppUser(
+    id: '1',
+    name: 'Member',
+    email: 'member@example.test',
+    pro: true,
+  );
+
+  @override
+  Future<List<AppNotification>> fetchNotifications() async =>
+      const <AppNotification>[];
+
+  @override
+  Future<List<String>> fetchSavedPredictionIds() async => const <String>[];
+
+  @override
+  Future<List<RemoteSlip>> fetchSlips() async => <RemoteSlip>[
+    _remoteSlip(1),
+    _remoteSlip(2),
+  ];
+}
+
+RemoteSlip _remoteSlip(int id) => RemoteSlip(
+  id: id,
+  shareToken: 'token-$id',
+  shareUrl: 'https://betly.ng/s/token-$id',
+  bookmaker: 'SportyBet',
+  stake: 0,
+  selectionsCount: 1,
+  combinedProbability: 70,
+  fairOdds: null,
+  potentialReturn: null,
+  code: null,
+  codeStatus: 'unavailable',
+  codeLabel: 'No code',
+  codeMessage: null,
+  manualInstructions: null,
+  createdAt: DateTime(2026, 12, 20),
+  selections: const <RemoteSlipSelection>[],
+);
 
 double _slipOpacity(WidgetTester tester, Finder fab) {
   final wrapper = tester.widget<AnimatedOpacity>(

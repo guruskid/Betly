@@ -91,6 +91,8 @@ class _BuilderScreenState extends State<BuilderScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                     child: _BuilderTabs(
                       index: _tabIndex,
+                      selectionCount: selections.length,
+                      historyCount: state.slips.length,
                       onChanged: (index) => setState(() => _tabIndex = index),
                     ),
                   ),
@@ -866,9 +868,16 @@ class _BuilderScreenState extends State<BuilderScreen> {
 }
 
 class _BuilderTabs extends StatelessWidget {
-  const _BuilderTabs({required this.index, required this.onChanged});
+  const _BuilderTabs({
+    required this.index,
+    required this.selectionCount,
+    required this.historyCount,
+    required this.onChanged,
+  });
 
   final int index;
+  final int selectionCount;
+  final int historyCount;
   final ValueChanged<int> onChanged;
 
   @override
@@ -887,6 +896,7 @@ class _BuilderTabs extends StatelessWidget {
             child: _BuilderTab(
               label: 'Bet slip',
               icon: Icons.receipt_long_outlined,
+              count: selectionCount,
               selected: index == 0,
               onTap: () => onChanged(0),
             ),
@@ -905,6 +915,7 @@ class _BuilderTabs extends StatelessWidget {
             child: _BuilderTab(
               label: 'Slip history',
               icon: Icons.history_rounded,
+              count: historyCount,
               selected: index == 2,
               onTap: () => onChanged(2),
             ),
@@ -921,17 +932,20 @@ class _BuilderTab extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.onTap,
+    this.count,
   });
 
   final String label;
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final foreground = selected ? colors.onBrand : colors.muted;
+    final badgeCount = count ?? 0;
     return Material(
       color: selected ? colors.brand : Colors.transparent,
       borderRadius: BorderRadius.circular(9),
@@ -940,21 +954,52 @@ class _BuilderTab extends StatelessWidget {
         borderRadius: BorderRadius.circular(9),
         child: SizedBox(
           height: 38,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Icon(icon, size: 14, color: foreground),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontFamily: AppTheme.bodyFamily,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: foreground,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Icon(icon, size: 14, color: foreground),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFamily,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: foreground,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                if (badgeCount > 0) ...<Widget>[
+                  const SizedBox(width: 5),
+                  Container(
+                    key: ValueKey<String>('builder-tab-count-$label'),
+                    constraints: const BoxConstraints(minWidth: 16),
+                    height: 16,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: selected ? colors.onBrand : colors.brandSoft,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      badgeCount > 99 ? '99+' : '$badgeCount',
+                      style: TextStyle(
+                        fontFamily: AppTheme.monoFamily,
+                        fontSize: 8.5,
+                        height: 1,
+                        fontWeight: FontWeight.w700,
+                        color: colors.brand,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),

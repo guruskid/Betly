@@ -42,7 +42,24 @@ return [
     | outright because their top outcome is never reliable enough to call.
     */
     'minimum_recommended_probability' => (float) env('AI_MIN_RECOMMENDED_PROBABILITY', 40),
-    'never_recommend_markets' => ['correct_score', 'htft'],
+    'never_recommend_markets' => [
+        'correct_score',
+        'htft',
+        // Goal-timeline gimmicks have no reliable settlement source and stay
+        // on the analysis board only.
+        'home_team_streak_3',
+        'away_team_streak_3',
+        'any_team_streak_3',
+        // Goal-timeline markets cannot be settled from a final score.
+        'home_lead_by_one',
+        'away_lead_by_one',
+        'double_chance_1up',
+    ],
+    // Draw-exposed "no draw" is not a genuine double chance; a single draw
+    // kills the slip, so keep it out of published picks.
+    'never_recommend_outcomes' => [
+        'double_chance' => ['home_or_away'],
+    ],
 
     /*
     | Markets that none of the enabled bookmakers can turn into a direct
@@ -105,6 +122,18 @@ return [
         'minimum_data_quality' => (float) env('AI_ANALYSIS_MIN_DATA_QUALITY', 0.35),
         'max_fixtures_per_run' => (int) env('AI_ANALYSIS_MAX_FIXTURES', 4),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Bookmaker lookups
+    |--------------------------------------------------------------------------
+    |
+    | Bet9ja rejects non-Nigerian datacenter IPs with HTTP 403. The analyzer
+    | retries that public coupon lookup through this reader service so valid
+    | codes still resolve. Set an empty value to disable the fallback.
+    |
+    */
+    'bet9ja_lookup_reader_url' => env('BET9JA_LOOKUP_READER_URL', 'https://r.jina.ai'),
 
     /*
     |--------------------------------------------------------------------------

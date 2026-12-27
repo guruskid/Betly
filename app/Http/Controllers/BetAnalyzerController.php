@@ -436,6 +436,7 @@ class BetAnalyzerController extends Controller
                 'prediction_id' => $best->id,
                 'can_add' => $best->fixture?->isPredictionOpen() ?? false,
                 'fixture' => $row['fixture'],
+                'kickoff' => $row['kickoff'] ?? $best->fixture?->kickoff_at,
                 'market_code' => $best->market->code,
                 'market' => $this->marketLabel($best->market->code, $best->market->name),
                 'outcome_code' => $best->outcome_code,

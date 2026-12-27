@@ -19,6 +19,7 @@
     $freeMarkets = config('plans.free_markets', []);
     $bestLocked = $selectedPrediction && ! $accountHasPremium && ! in_array($selectedPrediction->market->code, $freeMarkets, true);
     $planLimit = $accountMaxSelections ?? config('plans.free_builder_limit', 3);
+    $planLimitLabel = $planLimit >= PHP_INT_MAX ? 'unlimited' : $planLimit;
     $liveSettled = (int) ($stats['settled'] ?? 0);
     $backtestSettled = (int) ($stats['backtest_settled'] ?? 0);
     $showBacktest = $liveSettled === 0 && $backtestSettled > 0;
@@ -99,7 +100,7 @@
                             $listFixtureInSlip = $slipSelections->contains(fn ($selection) => $selection->fixture_id === $fixture->id);
                             $pickLocked = $pick && ! $accountHasPremium && ! in_array($pick->market->code, $freeMarkets, true);
                         @endphp
-                        <div class="flex items-stretch border-l-2 transition {{ $isSelected ? 'border-[#1f7a4d] bg-[#edf4ee]' : 'border-transparent hover:bg-[#f4f7f2]' }}">
+                        <div class="flex items-stretch border-l-2 transition {{ $isSelected ? 'border-[#1f7a4d] bg-[#edf4ee]' : 'border-transparent hover:bg-[#f4f7f2]' }}" data-builder-sync="fixture-row-{{ $fixture->id }}">
                         <a href="{{ $link }}" data-ajax="true" @if ($isSelected) data-current="1" @endif class="min-w-0 flex-1 px-3 py-2.5">
                             <div class="flex items-center justify-between gap-2 text-[9px] text-slate-500">
                                 <span class="flex min-w-0 items-center gap-1.5">
@@ -238,7 +239,10 @@
                             <div class="rounded-xl bg-[#edf4ee] p-3.5">
                                 <div class="flex items-start justify-between gap-3">
                                     <div class="min-w-0">
-                                        <p class="text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">Best pick · {{ $selectedPrediction->market->name }}</p>
+                                        <p class="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">
+                                            <span>Best pick · {{ $selectedPrediction->market->name }}</span>
+                                            <x-market-help :market="$selectedPrediction->market" />
+                                        </p>
                                         <p class="mt-1 text-[15px] font-bold text-slate-200">{{ $selectedPrediction->outcome_label }}</p>
                                     </div>
                                     <p class="shrink-0 font-display text-2xl font-bold tabular text-[#1d7047]">{{ number_format((float) $selectedPrediction->probability, 1) }}<span class="text-xs">%</span></p>
@@ -255,7 +259,7 @@
                                     </p>
                                 @endif
                                 <p class="mt-2 line-clamp-2 text-[10px] leading-relaxed text-slate-500">{{ $selectedPrediction->explanation }}</p>
-                                <div class="mt-3 flex items-center gap-2">
+                                <div class="mt-3 flex items-center gap-2" data-builder-sync="selected-pick-actions">
                                     @if ($bestLocked)
                                         <a href="{{ route('pricing') }}" class="inline-flex items-center gap-1.5 rounded-lg bg-[#1f7a4d] px-3 py-1.5 text-[10px] font-bold text-white hover:bg-[#19633f]"><i data-lucide="lock" class="h-3 w-3"></i> Unlock with Pro</a>
                                     @elseif ($fixtureInSlip)
@@ -368,7 +372,10 @@
                                     @if ($marketLocked)
                                         <div class="overflow-hidden rounded-lg border border-[#e3e6df] bg-[#fbfcfa]">
                                             <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] px-3 py-2">
-                                                <p class="text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">{{ $market->name }}</p>
+                                                <p class="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">
+                                                    <span>{{ $market->name }}</span>
+                                                    <x-market-help :market="$market" />
+                                                </p>
                                                 <span class="rounded-full bg-[#edf4ee] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">Pro</span>
                                             </div>
                                             <div class="relative px-3 py-2.5">
@@ -384,8 +391,11 @@
                                     @else
                                         <div class="rounded-lg border border-[#e8ece7]">
                                             <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] bg-[#fafcf9] px-3 py-2">
-                                                <p class="text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">{{ $market->name }}</p>
-                                                <div class="flex items-center gap-1.5">
+                                                <p class="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">
+                                                    <span>{{ $market->name }}</span>
+                                                    <x-market-help :market="$market" />
+                                                </p>
+                                                <div class="flex items-center gap-1.5" data-builder-sync="market-{{ $market->id }}-actions">
                                                     @unless ($group->contains(fn ($prediction): bool => $prediction->is_recommended))
                                                         <span class="rounded-full border border-[#e3e8e2] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-slate-500">No strong call</span>
                                                     @endunless
@@ -450,7 +460,7 @@
                 <div class="flex items-center justify-between border-b border-[#e8ece7] px-4 py-3">
                     <div>
                         <p class="font-display text-base font-bold text-slate-200">Bet slip</p>
-                        <p class="text-[9px] text-slate-500">{{ $slipSelections->count() }} of {{ $planLimit }} selections</p>
+                        <p class="text-[9px] text-slate-500">{{ $slipSelections->count() }} of {{ $planLimitLabel }} selections</p>
                     </div>
                     @if ($slipSelections->isNotEmpty())
                         <form method="POST" action="{{ route('builder.clear') }}" data-ajax="true">
@@ -503,15 +513,19 @@
                     <p class="mt-1 text-[8px] text-slate-500">*Product of model probabilities; selections may be correlated.</p>
 
                     @if ($slipSelections->isNotEmpty())
-                        <form method="POST" action="{{ route('builder.store') }}" class="mt-3 space-y-1.5">
-                            @csrf
-                            @foreach ($bookmakers as $bookmaker)
-                                <button type="submit" name="bookmaker" value="{{ $bookmaker->slug }}" class="flex w-full items-center justify-between rounded-lg border border-[#d9ded7] px-3 py-2 text-left transition hover:border-[#1f7a4d] hover:bg-[#f5f8f4]">
-                                    <span class="text-[10px] font-semibold text-slate-200">Create {{ $bookmaker->name }} slip</span>
-                                    <i data-lucide="arrow-right" class="h-3 w-3 text-slate-500"></i>
-                                </button>
-                            @endforeach
-                        </form>
+                        @if ($bookmakers->isNotEmpty())
+                            <form method="POST" action="{{ route('builder.store') }}" class="mt-3 space-y-1.5">
+                                @csrf
+                                @foreach ($bookmakers as $bookmaker)
+                                    <button type="submit" name="bookmaker" value="{{ $bookmaker->slug }}" class="flex w-full items-center justify-between rounded-lg border border-[#d9ded7] px-3 py-2 text-left transition hover:border-[#1f7a4d] hover:bg-[#f5f8f4]">
+                                        <span class="text-[10px] font-semibold text-slate-200">Create {{ $bookmaker->name }} slip</span>
+                                        <i data-lucide="arrow-right" class="h-3 w-3 text-slate-500"></i>
+                                    </button>
+                                @endforeach
+                            </form>
+                        @else
+                            <p class="mt-3 rounded-lg border border-amber-400/15 bg-amber-400/[0.05] px-3 py-2 text-[9px] leading-relaxed text-amber-100/75">No single bookmaker currently lists every pick in this slip. Remove an unsupported pick to create an automatic code.</p>
+                        @endif
                         <a href="{{ route('builder.index') }}" class="mt-2 block text-center text-[9px] font-semibold text-slate-500 hover:text-slate-200">Open full builder</a>
                     @else
                         <p class="mt-3 text-[9px] leading-relaxed text-slate-500">Bookmaker slips can only be created once you add a selection. Betly never invents a booking code.</p>
@@ -522,7 +536,7 @@
 
         <a href="#bet-slip" class="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between brand-band rounded-xl px-4 py-3 text-white shadow-lg lg:hidden">
             <span class="text-[11px] font-semibold">Bet slip</span>
-            <span class="flex items-center gap-2 text-[10px] text-[#b9d1c1]">{{ $slipSelections->count() }} selections <i data-lucide="arrow-down" class="h-3.5 w-3.5"></i></span>
+            <span class="flex items-center gap-2 text-[10px] text-[#b9d1c1]" data-builder-sync="mobile-slip-count">{{ $slipSelections->count() }} selections <i data-lucide="arrow-down" class="h-3.5 w-3.5"></i></span>
         </a>
     </div>
 @endsection

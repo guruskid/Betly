@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Fixture;
 use App\Services\Bookmakers\BookingCodeResolver;
 use App\Services\Bookmakers\BookmakerManager;
+use App\Services\Bookmakers\MarketAvailability;
 use App\Services\Bookmakers\SlipTextParser;
 use App\Services\Football\TeamNameMatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -79,9 +81,40 @@ class FootballMarketCoverageTest extends TestCase
             foreach (['ht_over_under_0_5', 'ht_over_under_1_5', 'ht_over_under_2_5'] as $market) {
                 $this->assertContains($market, $supported, "{$bookmaker} should book {$market}");
             }
-
-            $this->assertNotContains('ht_over_under_3_5', $supported, "{$bookmaker} does not offer a 3.5 first-half line");
         }
+
+        $this->assertNotContains('ht_over_under_3_5', $manager->supportedMarketCodes('bet9ja'));
+        $this->assertNotContains('ht_over_under_3_5', $manager->supportedMarketCodes('betking'));
+        $this->assertNotContains('ht_over_under_3_5', $manager->supportedMarketCodes('sportybet'));
+    }
+
+    public function test_complete_bookmaker_snapshot_absence_is_definitive(): void
+    {
+        $fixture = Fixture::factory()->create([
+            'external_payload' => [
+                'odds_bookmakers' => [
+                    'betking' => [
+                        'markets' => [
+                            'match_result' => ['home' => 2.48, 'draw' => 3.25, 'away' => 2.77],
+                        ],
+                        'markets_complete' => true,
+                    ],
+                ],
+            ],
+        ]);
+
+        $this->assertTrue(MarketAvailability::supportsSelection(
+            $fixture,
+            'betking',
+            'match_result',
+            'home',
+        ));
+        $this->assertFalse(MarketAvailability::supportsSelection(
+            $fixture,
+            'betking',
+            'home_win_either_half',
+            'no',
+        ));
     }
 
     public function test_team_total_markets_resolve_the_named_side(): void
@@ -103,5 +136,12 @@ class FootballMarketCoverageTest extends TestCase
         $this->assertTrue(TeamNameMatcher::matches('Cardiff Met', 'Cardiff Metropolitan University FC'));
         $this->assertTrue(TeamNameMatcher::matches('Hapoel Jerusalem FC', 'Hapoel Katamon'));
         $this->assertTrue(TeamNameMatcher::matches('Hapoel Katamon', 'Hapoel Jerusalem FC'));
+        $this->assertTrue(TeamNameMatcher::matches('GD Chaves', 'Chaves'));
+        $this->assertTrue(TeamNameMatcher::matches('SCU Torreense', 'Torreense'));
+        $this->assertTrue(TeamNameMatcher::matches('Tranmere Rovers FC', 'Tranmere Rovers'));
+        $this->assertTrue(TeamNameMatcher::matches('Stevenage FC', 'Stevenage'));
+        $this->assertTrue(TeamNameMatcher::matches('Reading FC', 'Reading'));
+        $this->assertTrue(TeamNameMatcher::matches('Heart of Midlothian FC', 'Hearts'));
+        $this->assertTrue(TeamNameMatcher::matches('Hibernian FC', 'Hibernian'));
     }
 }

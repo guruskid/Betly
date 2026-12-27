@@ -65,14 +65,7 @@ class PredictionController extends Controller
                     'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
                 ]);
 
-            if (! empty($filters['q'])) {
-                $search = $filters['q'];
-                $query->where(function ($inner) use ($search): void {
-                    $inner->whereHas('homeTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
-                        ->orWhereHas('awayTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
-                        ->orWhereHas('league', fn ($league) => $league->where('name', 'like', "%{$search}%"));
-                });
-            }
+            $query->search($filters['q'] ?? null);
 
             if (! empty($filters['league'])) {
                 $query->where('league_id', $filters['league']);
@@ -186,7 +179,7 @@ class PredictionController extends Controller
      * games are removed from the prediction table, so this is where visitors
      * can still find and search them.
      */
-    public function live(Request $request, PlanAccessService $access): View
+    public function live(Request $request): View
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
@@ -194,8 +187,8 @@ class PredictionController extends Controller
         ]);
 
         $feedBase = fn (): Builder => Fixture::query()
-            ->liveNow()
-            ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData());
+            ->liveBoard()
+            ->whereHas('recommendedPredictions');
         $realSports = SportFeed::realSports($feedBase());
         $demoSports = array_values(array_diff(SportCatalog::keys(), $realSports));
 
@@ -225,29 +218,24 @@ class PredictionController extends Controller
 
         $summary = (clone $query)->toBase()->selectRaw(
             'count(*) as matches, '
+            .'sum(case when status in (?, ?) then 1 else 0 end) as live_matches, '
             .'coalesce(sum(coalesce(home_score, 0) + coalesce(away_score, 0)), 0) as goals, '
             .'count(distinct league_id) as leagues, '
             .'sum(case when status = ? then 1 else 0 end) as halftime',
-            [FixtureStatus::Halftime->value],
+            [
+                FixtureStatus::Live->value,
+                FixtureStatus::Halftime->value,
+                FixtureStatus::Halftime->value,
+            ],
         )->first();
 
         $fixtures = $query->orderBy('kickoff_at')->paginate(30)->withQueryString();
-        $user = $request->user();
-
-        $fixtures->getCollection()->each(function (Fixture $fixture) use ($access, $user): void {
-            $allRecommended = $fixture->recommendedPredictions;
-            $accessible = $access->accessiblePredictions($allRecommended, $user);
-            $fixture->setAttribute('has_premium_pick', $allRecommended->isNotEmpty() && $accessible->isEmpty());
-            $fixture->setRelation('recommendedPredictions', $accessible);
-        });
 
         return view('live.index', [
             'fixtures' => $fixtures,
             'summary' => $summary,
             'leagues' => League::filterOptions(fn (Builder $query) => SportFeed::constrain(
-                $query
-                    ->liveNow()
-                    ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData()),
+                $query->liveBoard()->whereHas('recommendedPredictions'),
                 $realSports,
                 $demoSports,
             )),

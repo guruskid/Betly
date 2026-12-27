@@ -4,7 +4,8 @@
     $pick = $fixture->bestPrediction();
     $minute = $fixture->minute !== null ? (int) $fixture->minute : null;
     $isHalfTime = $fixture->status === \App\Enums\FixtureStatus::Halftime;
-    $elapsed = $isHalfTime ? 45 : min(90, max(0, $minute ?? 0));
+    $isFinished = $fixture->status === \App\Enums\FixtureStatus::Finished;
+    $elapsed = $isFinished ? 90 : ($isHalfTime ? 45 : min(90, max(0, $minute ?? 0)));
     $progress = (int) round($elapsed / 90 * 100);
     $homeScore = $fixture->home_score ?? 0;
     $awayScore = $fixture->away_score ?? 0;
@@ -67,9 +68,9 @@
 
         <div class="mt-3">
             <div class="flex items-center justify-between gap-2 text-[8px] font-semibold uppercase tracking-[0.1em] text-slate-500">
-                <span class="flex items-center gap-1.5 text-rose-400">
-                    <span class="h-1 w-1 rounded-full bg-rose-400"></span>
-                    {{ $isHalfTime ? 'Half-time break' : ($minute !== null ? $minute."' played" : 'In play') }}
+                <span class="flex items-center gap-1.5 {{ $isFinished ? 'text-slate-400' : 'text-rose-400' }}">
+                    <span class="h-1 w-1 rounded-full {{ $isFinished ? 'bg-slate-400' : 'bg-rose-400' }}"></span>
+                    {{ $isFinished ? 'Full time' : ($isHalfTime ? 'Half-time break' : ($minute !== null ? $minute."' played" : 'In play')) }}
                 </span>
                 <span>{{ $halfTimeScore ? 'HT '.$halfTimeScore : 'Kick-off '.$fixture->kickoff_at->format('H:i') }}</span>
             </div>
@@ -98,22 +99,8 @@
                 </div>
             </div>
             <x-probability-bar :probability="$pick->probability" :confidence="$pick->confidence" class="mt-2" :show-label="false" />
-        @elseif ($fixture->has_premium_pick ?? false)
-            <div class="flex items-center justify-between gap-3">
-                <div>
-                    <p class="text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">Premium model</p>
-                    <p class="mt-1 text-[11px] font-semibold text-[#1d7047]">Unlock Pro to see the pre-match pick</p>
-                </div>
-                <a href="{{ route('pricing') }}" class="inline-flex items-center gap-1 rounded-md border border-[#d9ded7] bg-[#f7f7f2] px-2 py-1 text-[8px] font-bold uppercase tracking-[0.04em] text-[#1d7047]">
-                    <i data-lucide="lock" class="h-2.5 w-2.5"></i> Pro
-                </a>
-            </div>
         @else
-            <div class="flex items-center justify-between gap-3">
-                <div>
-                    <p class="text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">Model</p>
-                    <p class="mt-1 text-[11px] text-slate-500">No pre-match pick published</p>
-                </div>
+            <div class="flex items-center justify-end gap-3">
                 <a href="{{ route('predictions.show', $fixture) }}" class="text-[9px] font-semibold text-[#1d7047] hover:underline">Analysis</a>
             </div>
         @endif

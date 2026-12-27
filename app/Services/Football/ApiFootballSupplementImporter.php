@@ -193,7 +193,9 @@ class ApiFootballSupplementImporter
         $goalsAway = $this->integer($row['goals']['away'] ?? null);
         $htHome = $this->integer($row['half_time']['home'] ?? null);
         $htAway = $this->integer($row['half_time']['away'] ?? null);
-        $finished = $status === FixtureStatus::Finished && $goalsHome !== null && $goalsAway !== null;
+        $hasScore = $goalsHome !== null && $goalsAway !== null;
+        $hasHalfTimeScore = $htHome !== null && $htAway !== null;
+        $finished = $status === FixtureStatus::Finished && $hasScore;
         $apiId = 'api-football:'.$providerId;
 
         $fixture = Fixture::query()->where('provider_id', $apiId)->first();
@@ -222,10 +224,10 @@ class ApiFootballSupplementImporter
                 'kickoff_at' => $kickoff,
                 'status' => $status,
                 'minute' => $this->integer($row['minute'] ?? null),
-                'home_score' => $finished ? $goalsHome : null,
-                'away_score' => $finished ? $goalsAway : null,
-                'ht_home_score' => $finished ? $htHome : null,
-                'ht_away_score' => $finished ? $htAway : null,
+                'home_score' => $hasScore ? $goalsHome : null,
+                'away_score' => $hasScore ? $goalsAway : null,
+                'ht_home_score' => $hasHalfTimeScore ? $htHome : null,
+                'ht_away_score' => $hasHalfTimeScore ? $htAway : null,
                 'venue' => ($row['venue'] ?? null) ?: null,
                 'round' => $row['league']['round'] ?? null,
                 'season' => $this->integer($row['league']['season'] ?? null) ?? (int) config('football.api_football_season', 2026),
@@ -313,11 +315,14 @@ class ApiFootballSupplementImporter
                 'round' => $row['league']['round'] ?? $fixture->round,
             ];
 
-            if ($data['finished']) {
+            if ($data['goals_home'] !== null && $data['goals_away'] !== null) {
                 $updates['home_score'] = $data['goals_home'];
                 $updates['away_score'] = $data['goals_away'];
-                $updates['ht_home_score'] = $data['ht_home'] ?? $fixture->ht_home_score;
-                $updates['ht_away_score'] = $data['ht_away'] ?? $fixture->ht_away_score;
+            }
+
+            if ($data['ht_home'] !== null && $data['ht_away'] !== null) {
+                $updates['ht_home_score'] = $data['ht_home'];
+                $updates['ht_away_score'] = $data['ht_away'];
             }
 
             return $updates;

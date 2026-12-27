@@ -56,7 +56,10 @@
 
     <div class="border-t border-white/[0.06] px-4 py-3.5">
         @if ($displayPrediction)
-            <p class="truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">Best pick · {{ $displayPrediction->market->name }}</p>
+            <p class="flex items-center gap-1.5 truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+                <span class="truncate">Best pick · {{ $displayPrediction->market->name }}</span>
+                <x-market-help :market="$displayPrediction->market" />
+            </p>
             <div class="mt-1.5 flex items-end justify-between gap-3">
                 <div class="min-w-0">
                     <p class="truncate text-[13px] font-semibold text-slate-100">{{ $displayPrediction->outcome_label }}</p>

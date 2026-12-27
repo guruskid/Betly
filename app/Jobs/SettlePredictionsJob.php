@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\FixtureStatus;
 use App\Enums\PredictionStatus;
 use App\Models\Fixture;
+use App\Services\Bookmakers\BettingSlipSettlementService;
 use App\Services\Prediction\PredictionAnalyticsService;
 use App\Services\Prediction\PredictionService;
 use App\Services\Prediction\PredictionSettlementService;
@@ -20,6 +21,7 @@ class SettlePredictionsJob implements ShouldQueue
         PredictionSettlementService $settlement,
         PredictionService $predictions,
         PredictionAnalyticsService $analytics,
+        BettingSlipSettlementService $slipSettlement,
     ): void {
         $predictions->lockStartedPredictions();
         $settled = 0;
@@ -50,6 +52,8 @@ class SettlePredictionsJob implements ShouldQueue
         if ($settled > 0) {
             $analytics->clearCache();
         }
+
+        $slipSettlement->settlePending();
 
         Log::info('Prediction settlement complete', ['settled' => $settled]);
     }

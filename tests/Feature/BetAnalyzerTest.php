@@ -12,6 +12,7 @@ use App\Models\PredictionMarket;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -252,7 +253,7 @@ class BetAnalyzerTest extends TestCase
         $this->bookmaker('bet9ja', 'Bet9ja');
 
         Http::fake([
-            '*coupon.bet9ja.com/*' => Http::response([
+            '*sports.bet9ja.com/*' => Http::response([
                 'R' => 'OK',
                 'D' => ['O' => [
                     '1$S_1X2_1' => [
@@ -286,7 +287,7 @@ class BetAnalyzerTest extends TestCase
         $this->bookmaker('bet9ja', 'Bet9ja');
 
         Http::fake([
-            '*coupon.bet9ja.com/*' => Http::response([
+            '*sports.bet9ja.com/*' => Http::response([
                 'R' => 'OK',
                 'D' => [
                     'BTYPE' => 3,
@@ -312,12 +313,40 @@ class BetAnalyzerTest extends TestCase
             ->assertSee('3.85');
     }
 
+    public function test_analyzer_retries_bet9ja_lookup_through_reader_when_edge_blocks_server(): void
+    {
+        $this->bookmaker('bet9ja', 'Bet9ja');
+
+        Http::fake([
+            'https://r.jina.ai/*' => Http::response(
+                "Title:\n\nMarkdown Content:\n{\"R\":\"OK\",\"D\":{\"BTYPE\":3,\"O\":{\"878015061\$SC_H_Y\":{\"E_NAME\":\"Manchester Utd To Win, Bruno Fernandes to Score\",\"GN\":\"Manchester Utd - Leipzig\",\"M_NAME\":\"To Happen\",\"SGN\":\"Yes\",\"V\":\"3.85\",\"STARTDATEUTC\":\"2026-12-08T20:00:00Z\",\"sportName\":\"Specials Combo\"}}}}",
+                200,
+            ),
+            '*sports.bet9ja.com/*' => Http::response('<HTML><HEAD><TITLE>Access Denied</TITLE></HEAD></HTML>', 403),
+        ]);
+
+        $this->post('/analyzer', ['code' => '658H793', 'bookmaker' => 'bet9ja'])
+            ->assertOk()
+            ->assertSee('Manchester Utd vs Leipzig')
+            ->assertSee('3.85');
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_contains($request->url(), 'sports.bet9ja.com/desktop/feapi/CouponAjax/GetBookABetCouponV2')) {
+                return false;
+            }
+
+            return $request->hasHeader('Sec-Fetch-Site', 'same-origin')
+                && $request->hasHeader('Accept-Language', 'en-GB,en;q=0.9');
+        });
+        Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://r.jina.ai/https://sports.bet9ja.com/'));
+    }
+
     public function test_analyzer_explains_when_bet9ja_rejects_the_code(): void
     {
         $this->bookmaker('bet9ja', 'Bet9ja');
 
         Http::fake([
-            '*coupon.bet9ja.com/*' => Http::response([
+            '*sports.bet9ja.com/*' => Http::response([
                 'R' => 'ERROR',
                 'D' => ['ERROR_CODE' => 333, 'ERROR_MESSAGE' => '', 'ERROR_DATA' => []],
             ]),
@@ -326,6 +355,25 @@ class BetAnalyzerTest extends TestCase
         $this->post('/analyzer', ['code' => 'A1B2C3D4', 'bookmaker' => 'bet9ja'])
             ->assertOk()
             ->assertSee('Bet9ja rejected the code itself');
+    }
+
+    public function test_analyzer_explains_when_betking_rejects_the_code(): void
+    {
+        $this->bookmaker('betking', 'BetKing');
+
+        Http::fake([
+            '*betking.com/*' => Http::response([
+                'ResponseStatus' => 0,
+                'BookedCoupon' => null,
+                'OriginalEventCount' => 0,
+                'AvailableEventCount' => 0,
+            ]),
+        ]);
+
+        $this->post('/analyzer', ['code' => 'BADKING', 'bookmaker' => 'betking'])
+            ->assertOk()
+            ->assertSee('BetKing rejected the code itself')
+            ->assertSee('full booking code');
     }
 
     public function test_analyzer_uses_implied_probability_when_model_has_no_fixture(): void
@@ -364,7 +412,8 @@ class BetAnalyzerTest extends TestCase
             ->assertOk()
             ->assertSee('odds only')
             ->assertSee('1 games')
-            ->assertSee('Home Win');
+            ->assertSee('Home Win')
+            ->assertSee($fixture->kickoff_at->format('D j M, H:i'));
     }
 
     public function test_analyzer_explains_that_betbuilder_legs_need_component_selections(): void

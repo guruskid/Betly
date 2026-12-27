@@ -18,7 +18,7 @@ class TrainModelCandidatesJob implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 900;
+    public int $timeout = 3600;
 
     public function __construct(public readonly int $trainingJobId) {}
 

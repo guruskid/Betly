@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class BettingSlipService
 {
@@ -44,11 +45,13 @@ class BettingSlipService
 
         $ids = collect($predictionIds)->map(fn ($id): int => (int) $id)->unique()->values();
 
-        if ($ids->isEmpty() || $ids->count() > 20) {
-            throw ValidationException::withMessages(['selections' => 'Choose between 1 and 20 predictions.']);
+        $maxSelections = $this->access->maxBuilderSelections($user);
+
+        if ($ids->isEmpty()) {
+            throw ValidationException::withMessages(['selections' => 'Choose at least one prediction.']);
         }
 
-        if ($ids->count() > $this->access->maxBuilderSelections($user)) {
+        if ($ids->count() > $maxSelections) {
             throw ValidationException::withMessages(['selections' => 'Your current plan does not allow that many selections. Upgrade your plan to continue.']);
         }
 
@@ -153,8 +156,8 @@ class BettingSlipService
         }
 
         if (! $this->access->hasPremium($slip->user)) {
-            $message = 'A Pro plan is required to request a bookmaker code. '
-                .'Copy the selections manually or upgrade to Pro for an automatic code.';
+            $message = 'A Pro plan is required to request a bookmaker code automatically. '
+                .'Upgrade to Pro and Betly will generate and verify the code for this slip.';
 
             $slip->update([
                 'status' => BettingSlipStatus::Unsupported,
@@ -162,7 +165,7 @@ class BettingSlipService
                 'code_generated_at' => now(),
                 'meta' => array_merge($slip->meta ?? [], [
                     'booking_message' => $message,
-                    'manual_instructions' => 'Use the copied selections in the bookmaker app, or upgrade to Pro to request a code automatically.',
+                    'manual_instructions' => 'Upgrade to Pro to request the bookmaker code automatically.',
                     'plan_gate' => 'pro_required',
                 ]),
             ]);
@@ -170,25 +173,51 @@ class BettingSlipService
             return new BookingResult(BookingCodeStatus::Manual, null, $message);
         }
 
-        $execution = $this->idempotency->execute(
-            'bookmaker:generate-code',
-            $slip->uuid,
-            ['slip_id' => $slip->id, 'bookmaker_id' => $slip->bookmaker->id],
-            fn (): array => $this->generateCodeOnce($slip)->toArray(),
-        );
-
-        // Older attempts stored their failed result. Do not let that stale
-        // result block a retry after the bookmaker opens the market.
-        if ($execution['replayed']
-            && (($execution['value']['status'] ?? null) !== BookingCodeStatus::Confirmed->value)) {
-            $this->idempotency->forget('bookmaker:generate-code', $slip->uuid);
-
+        try {
             $execution = $this->idempotency->execute(
                 'bookmaker:generate-code',
                 $slip->uuid,
                 ['slip_id' => $slip->id, 'bookmaker_id' => $slip->bookmaker->id],
                 fn (): array => $this->generateCodeOnce($slip)->toArray(),
             );
+
+            // Older attempts stored their failed result. Do not let that stale
+            // result block a retry after the bookmaker opens the market.
+            if ($execution['replayed']
+                && (($execution['value']['status'] ?? null) !== BookingCodeStatus::Confirmed->value)) {
+                $this->idempotency->forget('bookmaker:generate-code', $slip->uuid);
+
+                $execution = $this->idempotency->execute(
+                    'bookmaker:generate-code',
+                    $slip->uuid,
+                    ['slip_id' => $slip->id, 'bookmaker_id' => $slip->bookmaker->id],
+                    fn (): array => $this->generateCodeOnce($slip)->toArray(),
+                );
+            }
+        } catch (Throwable $exception) {
+            try {
+                report($exception);
+            } catch (Throwable) {
+                // Logging must never prevent a saved slip from returning a
+                // clear status to the user.
+            }
+
+            $this->idempotency->forget('bookmaker:generate-code', $slip->uuid);
+
+            $message = 'Your slip was saved, but automatic code generation did not finish. '
+                .'Open the slip and try generating the code again. Nothing was created at the bookmaker.';
+
+            $slip->update([
+                'status' => BettingSlipStatus::Failed,
+                'code_status' => BookingCodeStatus::Failed,
+                'code_generated_at' => now(),
+                'meta' => array_merge($slip->meta ?? [], [
+                    'booking_message' => $message,
+                    'code_attempted_at' => now()->toIso8601String(),
+                ]),
+            ]);
+
+            return new BookingResult(BookingCodeStatus::Failed, null, $message);
         }
 
         /** @var array<string, mixed> $data */
@@ -318,8 +347,8 @@ class BettingSlipService
 
         return $bookmakerName.' has not listed these matches yet because they are more than '
             .self::BOOKMAKER_LISTING_WINDOW_DAYS.' days away: '.implode(', ', $fixtures).'. '
-            .'Bookmakers open these markets closer to kick-off. Use the copy-ready manual transfer list below, '
-            .'and try generating a code again nearer match day. No code was fabricated.';
+            .'Bookmakers open these markets closer to kick-off — try generating the automatic code again nearer match day. '
+            .'No code was fabricated.';
     }
 
     private function isBookmakerListingFailure(string $message): bool
@@ -343,8 +372,7 @@ class BettingSlipService
             $message .= '.';
         }
 
-        return $message.' This slip is saved as a copy-ready manual transfer list below — '
-            .'remove any unlisted selection below to request a direct code for the rest, '
+        return $message.' Remove any unlisted selection to request an automatic code for the rest, '
             .'or try generating the code again closer to kick-off if the bookmaker lists the fixture. '
             .'No direct code was generated or invented.';
     }
@@ -373,10 +401,9 @@ class BettingSlipService
 
         if ($alternatives !== []) {
             $message .= implode(' or ', $alternatives)
-                .' can create a direct code for this slip, or use the copy-ready manual transfer list below. ';
+                .' can create a direct code for this slip. Remove the unsupported market or switch bookmaker. ';
         } else {
-            $message .= 'This market is manual-transfer only on the enabled bookmakers. '
-                .'Use the copy-ready manual transfer list below. ';
+            $message .= 'No enabled bookmaker offers an automatic code for this selection. ';
         }
 
         return $message.'No direct code was generated or invented.';

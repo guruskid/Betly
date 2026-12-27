@@ -9,6 +9,7 @@ use App\Models\Fixture;
 use App\Services\Football\TeamNameMatcher;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -55,9 +56,27 @@ class BetKingBooker
         'over_under_1_5' => ['type' => 160, 'line' => 1.5, 'names' => ['over_1_5' => 'Over', 'under_1_5' => 'Under']],
         'over_under_2_5' => ['type' => 160, 'line' => 2.5, 'names' => ['over_2_5' => 'Over', 'under_2_5' => 'Under']],
         'over_under_3_5' => ['type' => 160, 'line' => 3.5, 'names' => ['over_3_5' => 'Over', 'under_3_5' => 'Under']],
+        'over_under_4_5' => ['type' => 160, 'line' => 4.5, 'names' => ['over_4_5' => 'Over', 'under_4_5' => 'Under']],
+        'over_under_5_5' => ['type' => 160, 'line' => 5.5, 'names' => ['over_5_5' => 'Over', 'under_5_5' => 'Under']],
+        'ht_result' => ['type' => 142, 'line' => null, 'names' => ['home' => '1 HT', 'draw' => 'X HT', 'away' => '2 HT']],
+        'second_half_result' => ['type' => 9279, 'line' => null, 'names' => ['home' => 'Home', 'draw' => 'Draw', 'away' => 'Away']],
+        'ht_double_chance' => ['type' => 9588, 'line' => null, 'names' => [
+            'home_or_draw' => '1X', 'home_or_away' => '12', 'draw_or_away' => 'X2',
+        ]],
+        'second_half_double_chance' => ['type' => 10299, 'line' => null, 'names' => [
+            'home_or_draw' => '1X', 'home_or_away' => '12', 'draw_or_away' => 'X2',
+        ]],
         'ht_over_under_0_5' => ['type' => 161, 'line' => 0.5, 'names' => ['over_0_5' => 'Over', 'under_0_5' => 'Under']],
         'ht_over_under_1_5' => ['type' => 161, 'line' => 1.5, 'names' => ['over_1_5' => 'Over', 'under_1_5' => 'Under']],
         'ht_over_under_2_5' => ['type' => 161, 'line' => 2.5, 'names' => ['over_2_5' => 'Over', 'under_2_5' => 'Under']],
+        'home_clean_sheet' => ['type' => 10287, 'line' => null, 'names' => ['yes' => 'Yes', 'no' => 'No']],
+        'home_win_either_half' => ['type' => 628, 'line' => null, 'names' => ['yes' => 'Yes', 'no' => 'No']],
+        'away_win_either_half' => ['type' => 627, 'line' => null, 'names' => ['yes' => 'Yes', 'no' => 'No']],
+        'home_win_to_nil' => ['type' => 9643, 'line' => null, 'names' => ['yes' => 'Yes', 'no' => 'No']],
+        'away_win_to_nil' => ['type' => 9644, 'line' => null, 'names' => ['yes' => 'Yes', 'no' => 'No']],
+        'highest_scoring_half' => ['type' => 2001, 'line' => null, 'names' => [
+            'first_half' => 'First Half', 'second_half' => 'Second Half', 'tie' => 'Equals',
+        ]],
     ];
 
     /**
@@ -74,9 +93,21 @@ class BetKingBooker
         'Total Goals 1.5' => 'over_under_1_5',
         'Total Goals 2.5' => 'over_under_2_5',
         'Total Goals 3.5' => 'over_under_3_5',
+        'Total Goals 4.5' => 'over_under_4_5',
+        'Total Goals 5.5' => 'over_under_5_5',
+        'Half-time Result' => 'ht_result',
+        '2nd Half Result' => 'second_half_result',
         'Half-time Goals 0.5' => 'ht_over_under_0_5',
         'Half-time Goals 1.5' => 'ht_over_under_1_5',
         'Half-time Goals 2.5' => 'ht_over_under_2_5',
+        '1st Half - Double Chance' => 'ht_double_chance',
+        '2nd Half - Double Chance' => 'second_half_double_chance',
+        'Home Team Clean Sheet' => 'home_clean_sheet',
+        'Home Team to Win Either Half' => 'home_win_either_half',
+        'Away Team to Win Either Half' => 'away_win_either_half',
+        'Home Team to Win to Nil' => 'home_win_to_nil',
+        'Away Team to Win to Nil' => 'away_win_to_nil',
+        'Highest Scoring Half' => 'highest_scoring_half',
     ];
 
     public function book(BettingSlip $slip): BookingResult
@@ -115,6 +146,23 @@ class BetKingBooker
                 $odd = $this->findOdd($selection);
 
                 if (! $odd) {
+                    $event = $selection->fixture && $selection->fixture->homeTeam && $selection->fixture->awayTeam
+                        ? $this->findEvent(
+                            (string) $selection->home_team_name,
+                            (string) $selection->away_team_name,
+                            $selection->kickoff_at,
+                        )
+                        : null;
+
+                    if ($event) {
+                        return BookingResult::failed(
+                            'BetKing is not offering '.$selection->outcome_label.' for '
+                            .$selection->home_team_name.' vs '.$selection->away_team_name.'. '
+                            .'The match is listed, but that exact market/line is not available right now. '
+                            .'Nothing was created.',
+                        );
+                    }
+
                     return BookingResult::failed(
                         'BetKing does not currently list '.$selection->home_team_name.' vs '.$selection->away_team_name.' ('.$selection->outcome_label.'). '
                         .'BetKing usually lists a match only a few weeks before kick-off, so try again closer to the date. '
@@ -149,9 +197,9 @@ class BetKingBooker
             }
 
             // Never present a code the bookmaker itself cannot resolve.
-            $verified = $this->verifies($code);
+            $verification = $this->verifies($code, $odds);
 
-            if ($verified === null) {
+            if ($verification === null) {
                 return BookingResult::failed(
                     'BetKing created a code but the verification service is busy right now, so it was not stored. Wait a minute and try again.',
                     [],
@@ -159,11 +207,26 @@ class BetKingBooker
                 );
             }
 
-            if (! $verified) {
+            if ($verification['status'] !== 'verified') {
+                if ($verification['status'] === 'incomplete') {
+                    $missing = $verification['missing'] !== []
+                        ? ': '.implode(', ', $verification['missing'])
+                        : '';
+                    $response = [
+                        'code' => $code,
+                        'available' => $verification['available'],
+                        'expected' => $verification['expected'],
+                    ];
+                } else {
+                    $missing = '';
+                    $response = ['code' => $code];
+                }
+
                 return BookingResult::failed(
-                    'BetKing returned a code that could not be verified, so it was discarded. Use the manual transfer list instead.',
+                    'BetKing is still settling the odds for this coupon'.$missing.'. '
+                    .'Wait a moment and generate the code again. No incomplete code was stored.',
                     [],
-                    ['code' => $code],
+                    $response,
                 );
             }
 
@@ -301,47 +364,41 @@ class BetKingBooker
             return [];
         }
 
-        try {
-            $response = Http::withHeaders(['Accept' => 'application/json', 'User-Agent' => self::USER_AGENT])
-                ->connectTimeout(8)
-                ->timeout(30)
-                ->get(self::EVENT_DETAIL.$itemId.'/0');
+        return Cache::remember(
+            'betking:event-detail:'.$itemId,
+            now()->addMinutes(20),
+            function () use ($itemId): array {
+                try {
+                    $response = Http::withHeaders([
+                        'Accept' => 'application/json',
+                        'Accept-Encoding' => 'gzip',
+                        'User-Agent' => self::USER_AGENT,
+                    ])
+                        ->connectTimeout(8)
+                        ->timeout(30)
+                        ->get(self::EVENT_DETAIL.$itemId.'/0');
 
-            if (! $response->successful()) {
-                return [];
-            }
-
-            $payload = $response->json();
-
-            if (! is_array($payload)) {
-                return [];
-            }
-
-            $collections = [];
-
-            foreach ((array) ($payload['AreaMatches'] ?? []) as $areaMatch) {
-                foreach ((array) ($areaMatch['Items'] ?? []) as $item) {
-                    if (! is_array($item) || (int) ($item['ItemID'] ?? 0) !== $itemId) {
-                        continue;
+                    if (! $response->successful()) {
+                        return [];
                     }
 
-                    foreach ((array) ($item['OddsCollection'] ?? []) as $collection) {
-                        if (is_array($collection)) {
-                            $collections[] = $collection;
-                        }
+                    $payload = $response->json();
+
+                    if (! is_array($payload)) {
+                        return [];
                     }
+
+                    return $this->extractEventDetailCollections($payload, $itemId);
+                } catch (Throwable $exception) {
+                    Log::warning('BetKing event detail could not be loaded', [
+                        'item_id' => $itemId,
+                        'error' => $exception->getMessage(),
+                    ]);
                 }
-            }
 
-            return $collections;
-        } catch (Throwable $exception) {
-            Log::warning('BetKing event detail could not be loaded', [
-                'item_id' => $itemId,
-                'error' => $exception->getMessage(),
-            ]);
-        }
-
-        return [];
+                return [];
+            },
+        );
     }
 
     /**
@@ -372,20 +429,190 @@ class BetKingBooker
             return null;
         }
 
+        return $this->marketOddsFromEvent($event);
+    }
+
+    /**
+     * Bulk crawl BetKing event details for many fixtures in parallel batches.
+     * The CDN serves gzipped event details (~35 KB each), making complete
+     * market snapshots practical for a whole card.
+     *
+     * @param  Collection<int, Fixture>  $fixtures
+     * @return array<int, array<string, mixed>|null>
+     */
+    public function marketOddsForFixtures(Collection $fixtures): array
+    {
+        $results = [];
+        $fixtures->each(fn (Fixture $fixture) => $fixture->loadMissing(['homeTeam', 'awayTeam']));
+
+        $dates = $fixtures
+            ->filter(fn (Fixture $fixture): bool => $fixture->homeTeam && $fixture->awayTeam && $fixture->kickoff_at)
+            ->map(fn (Fixture $fixture): string => $fixture->kickoff_at->copy()->setTimezone('Africa/Lagos')->toDateString())
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($dates !== []) {
+            try {
+                $this->warmFeeds($dates);
+            } catch (Throwable $exception) {
+                Log::warning('BetKing bulk feeds could not be loaded', [
+                    'error' => $exception->getMessage(),
+                ]);
+
+                return $results;
+            }
+        }
+
+        $events = [];
+        $itemIds = [];
+
+        foreach ($fixtures as $fixture) {
+            if (! $fixture->homeTeam || ! $fixture->awayTeam || ! $fixture->kickoff_at) {
+                continue;
+            }
+
+            try {
+                $event = $this->findEvent(
+                    $fixture->homeTeam->name,
+                    $fixture->awayTeam->name,
+                    $fixture->kickoff_at,
+                );
+            } catch (Throwable) {
+                $event = null;
+            }
+
+            if (! $event) {
+                $results[$fixture->id] = null;
+
+                continue;
+            }
+
+            $events[$fixture->id] = $event;
+
+            if ((int) ($event['ItemID'] ?? 0) > 0) {
+                $itemIds[(int) $event['ItemID']] = (int) $event['ItemID'];
+            }
+        }
+
+        $this->preloadEventDetailCollections(array_values($itemIds));
+
+        foreach ($events as $fixtureId => $event) {
+            $fixture = $fixtures->firstWhere('id', $fixtureId);
+
+            if ($fixture) {
+                $itemId = (int) ($event['ItemID'] ?? 0);
+                $detailCollections = $itemId > 0
+                    ? Cache::get('betking:event-detail:'.$itemId, [])
+                    : [];
+
+                $results[$fixtureId] = $this->marketOddsFromEvent(
+                    $event,
+                    is_array($detailCollections) ? $detailCollections : [],
+                );
+            }
+        }
+
+        return $results;
+    }
+
+    /**
+     * @param  array<int, int>  $itemIds
+     */
+    private function preloadEventDetailCollections(array $itemIds): void
+    {
+        $missing = array_values(array_filter(
+            array_unique($itemIds),
+            fn (int $itemId): bool => $itemId > 0 && ! Cache::has('betking:event-detail:'.$itemId),
+        ));
+
+        foreach (array_chunk($missing, 6) as $batch) {
+            $responses = Http::pool(function ($pool) use ($batch): array {
+                return array_map(
+                    fn (int $itemId) => $pool->as((string) $itemId)
+                        ->withHeaders([
+                            'Accept' => 'application/json',
+                            'Accept-Encoding' => 'gzip',
+                            'User-Agent' => self::USER_AGENT,
+                        ])
+                        ->connectTimeout(8)
+                        ->timeout(30)
+                        ->get(self::EVENT_DETAIL.$itemId.'/0'),
+                    $batch,
+                );
+            });
+
+            foreach ($batch as $itemId) {
+                $response = $responses[(string) $itemId] ?? null;
+
+                if (! $response instanceof Response || ! $response->successful()) {
+                    continue;
+                }
+
+                $payload = $response->json();
+
+                if (! is_array($payload)) {
+                    continue;
+                }
+
+                $collections = $this->extractEventDetailCollections($payload, $itemId);
+                Cache::put('betking:event-detail:'.$itemId, $collections, now()->addMinutes(20));
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<int, array<string, mixed>>
+     */
+    private function extractEventDetailCollections(array $payload, int $itemId): array
+    {
+        $collections = [];
+
+        foreach ((array) ($payload['AreaMatches'] ?? []) as $areaMatch) {
+            foreach ((array) ($areaMatch['Items'] ?? []) as $item) {
+                if (! is_array($item) || (int) ($item['ItemID'] ?? 0) !== $itemId) {
+                    continue;
+                }
+
+                foreach ((array) ($item['OddsCollection'] ?? []) as $collection) {
+                    if (is_array($collection)) {
+                        $collections[] = $collection;
+                    }
+                }
+            }
+        }
+
+        return $collections;
+    }
+
+    /**
+     * @param  array<string, mixed>  $event
+     * @param  array<int, mixed>|null  $detailCollections
+     * @return array<string, mixed>
+     */
+    private function marketOddsFromEvent(array $event, ?array $detailCollections = null): array
+    {
         $lines = [];
 
-        foreach ([0.5, 1.5, 2.5, 3.5] as $line) {
+        foreach ([0.5, 1.5, 2.5, 3.5, 4.5, 5.5] as $line) {
             $key = str_replace('.', '_', (string) $line);
             $lines['over_'.$key] = null;
             $lines['under_'.$key] = null;
         }
 
         $markets = [];
+        $collections = (array) ($event['OddsCollection'] ?? []);
+        $detailCollections ??= $this->eventDetailCollections((int) ($event['ItemID'] ?? 0));
+
+        if ($detailCollections !== []) {
+            $collections = array_merge($collections, $detailCollections);
+        }
 
         foreach (self::MARKETS as $marketCode => $market) {
             $prices = [];
 
-            foreach (($event['OddsCollection'] ?? []) as $collection) {
+            foreach ($collections as $collection) {
                 if ((int) ($collection['OddsType']['OddsTypeID'] ?? 0) !== $market['type']) {
                     continue;
                 }
@@ -427,7 +654,8 @@ class BetKingBooker
         return [
             'source' => 'betking',
             ...$lines,
-            ...($markets !== [] ? ['markets' => $markets] : []),
+            'markets' => $markets,
+            'markets_complete' => $detailCollections !== [],
         ];
     }
 
@@ -510,7 +738,11 @@ class BetKingBooker
         $responses = Http::pool(function ($pool) use ($missing): array {
             return array_map(
                 fn (string $date) => $pool->as($date)
-                    ->withHeaders(['Accept' => 'application/json', 'User-Agent' => self::USER_AGENT])
+                    ->withHeaders([
+                        'Accept' => 'application/json',
+                        'Accept-Encoding' => 'gzip',
+                        'User-Agent' => self::USER_AGENT,
+                    ])
                     ->connectTimeout(8)
                     ->timeout(30)
                     ->get(self::FEED.'/en/'.$date.'/0/0/1/0/500'),
@@ -589,7 +821,11 @@ class BetKingBooker
             $attempts++;
 
             try {
-                $response = Http::withHeaders(['Accept' => 'application/json', 'User-Agent' => self::USER_AGENT])
+                $response = Http::withHeaders([
+                    'Accept' => 'application/json',
+                    'Accept-Encoding' => 'gzip',
+                    'User-Agent' => self::USER_AGENT,
+                ])
                     ->connectTimeout(8)
                     ->timeout(30)
                     ->get(self::FEED.'/en/'.$date.'/0/0/1/'.$skip.'/500');
@@ -799,41 +1035,146 @@ class BetKingBooker
     }
 
     /**
-     * @return bool|null True when the code resolves, false when BetKing clearly
-     *                   rejects it, and null when the verification endpoint
-     *                   itself is temporarily unavailable.
+     * Verify that the returned code resolves with every requested selection.
+     *
+     * BetKing briefly returns ResponseStatus 404 while a newly created coupon
+     * settles after an odds update, then resolves it with all selections. We
+     * retry those transient partial states before discarding the code.
+     *
+     * @param  array<int, array<string, mixed>>  $expectedOdds
+     * @return array{status: string, available: int, expected: int, missing: array<int, string>}|null
      */
-    private function verifies(string $code): ?bool
+    private function verifies(string $code, array $expectedOdds = []): ?array
     {
-        for ($attempt = 1; $attempt <= 2; $attempt++) {
+        $expectedCount = max(1, count($expectedOdds));
+        $expectedKeys = $this->selectionKeys($expectedOdds);
+
+        for ($attempt = 1; $attempt <= 4; $attempt++) {
             try {
                 $response = Http::withHeaders(['Accept' => 'application/json', 'User-Agent' => self::USER_AGENT])
                     ->connectTimeout(10)
                     ->timeout(30)
                     ->get(self::API.'/Booked/'.rawurlencode($code).'/en');
+            } catch (Throwable) {
+                if ($attempt < 4) {
+                    Sleep::usleep(500_000 * $attempt);
 
-                if ($response->successful()) {
-                    $body = $response->json() ?? [];
-
-                    return (int) ($body['ResponseStatus'] ?? 0) === 1
-                        && ! empty($body['BookedCoupon']['Odds']);
+                    continue;
                 }
 
+                return null;
+            }
+
+            if (! $response->successful()) {
                 // A readable negative answer means the code is not valid; there
                 // is no point retrying that.
                 if ($response->status() < 500 && ! in_array($response->status(), [403, 429], true)) {
-                    return false;
+                    Log::warning('BetKing code verification rejected', [
+                        'code' => $code,
+                        'status' => $response->status(),
+                        'response' => Str::limit($response->body(), 500),
+                    ]);
+
+                    return [
+                        'status' => 'invalid',
+                        'available' => 0,
+                        'expected' => $expectedCount,
+                        'missing' => [],
+                    ];
                 }
-            } catch (Throwable) {
-                // Retry a timeout or connection failure once.
+
+                if ($attempt < 4) {
+                    Sleep::usleep(500_000 * $attempt);
+
+                    continue;
+                }
+
+                return null;
             }
 
-            if ($attempt < 2) {
-                Sleep::usleep(250_000);
+            $body = $response->json() ?? [];
+            $responseStatus = (int) ($body['ResponseStatus'] ?? 0);
+            $coupon = is_array($body['BookedCoupon'] ?? null) ? $body['BookedCoupon'] : [];
+            $couponOdds = is_array($coupon['Odds'] ?? null) ? array_values($coupon['Odds']) : [];
+            $available = count($couponOdds);
+            $actualKeys = $this->selectionKeys($couponOdds);
+            $canCompareSelections = $expectedKeys !== []
+                && $actualKeys !== []
+                && ! in_array('|', $expectedKeys, true)
+                && ! in_array('|', $actualKeys, true);
+            $missingKeys = $canCompareSelections ? array_values(array_diff($expectedKeys, $actualKeys)) : [];
+            $complete = $responseStatus === 1
+                && $available >= $expectedCount
+                && $missingKeys === [];
+
+            if ($complete) {
+                return [
+                    'status' => 'verified',
+                    'available' => $available,
+                    'expected' => $expectedCount,
+                    'missing' => [],
+                ];
             }
+
+            $retryable = $responseStatus === 404
+                || ($responseStatus === 1 && ($available < $expectedCount || $missingKeys !== []));
+
+            if ($retryable && $attempt < 4) {
+                Sleep::usleep(750_000 * $attempt);
+
+                continue;
+            }
+
+            $missingLabels = [];
+
+            if ($canCompareSelections) {
+                foreach ($expectedOdds as $expected) {
+                    $key = (string) ($expected['MatchId'] ?? '').'|'.(string) ($expected['MarketTypeId'] ?? '');
+
+                    if (in_array($key, $missingKeys, true)) {
+                        $missingLabels[] = trim(($expected['MatchName'] ?? 'Selection').' — '.($expected['MarketName'] ?? 'market'));
+                    }
+                }
+            }
+
+            Log::warning('BetKing code verification failed', [
+                'code' => $code,
+                'available' => $available,
+                'expected' => $expectedCount,
+                'response_status' => $responseStatus,
+                'response' => Str::limit($response->body(), 500),
+            ]);
+
+            return [
+                'status' => $available > 0 ? 'incomplete' : 'invalid',
+                'available' => $available,
+                'expected' => $expectedCount,
+                'missing' => $missingLabels,
+            ];
         }
 
         return null;
+    }
+
+    /**
+     * @param  array<int, mixed>  $odds
+     * @return array<int, string>
+     */
+    private function selectionKeys(array $odds): array
+    {
+        $keys = [];
+
+        foreach ($odds as $odd) {
+            if (! is_array($odd)) {
+                continue;
+            }
+
+            $matchId = (string) ($odd['MatchId'] ?? '');
+            $marketTypeId = (string) ($odd['MarketTypeId'] ?? '');
+            $keys[] = $matchId !== '' && $marketTypeId !== '' ? $matchId.'|'.$marketTypeId : '|';
+        }
+
+        return $keys;
     }
 
     /**

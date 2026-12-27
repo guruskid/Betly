@@ -76,7 +76,7 @@ class _LiveScreenState extends State<LiveScreen> {
   }
 
   List<FixtureView> _liveOnly(List<FixtureView> source) {
-    // Only publish live matches that carry a reliable pre-match model call.
+    // Only list live matches that carry a published pre-match model pick.
     return source
         .where((view) => view.fixture.isInPlay && view.topPick != null)
         .toList()
@@ -852,7 +852,7 @@ class _LiveMatchCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
             child: pick == null
-                ? const _PendingPick()
+                ? const SizedBox.shrink()
                 : Row(
                     children: <Widget>[
                       Expanded(
@@ -1013,33 +1013,6 @@ class _TeamScoreRow extends StatelessWidget {
               height: 1,
               fontWeight: FontWeight.w700,
               color: leading ? colors.brand : colors.inkSoft,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PendingPick extends StatelessWidget {
-  const _PendingPick();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Row(
-      children: <Widget>[
-        Icon(Icons.schedule_rounded, size: 13, color: colors.faint),
-        const SizedBox(width: 7),
-        Expanded(
-          child: Text(
-            'No pre-match pick was published for this match. Open the analysis '
-            'for the full market breakdown.',
-            style: TextStyle(
-              fontFamily: AppTheme.bodyFamily,
-              fontSize: 10,
-              height: 1.4,
-              color: colors.muted,
             ),
           ),
         ),

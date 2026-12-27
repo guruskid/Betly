@@ -15,10 +15,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('api config resolve uses the cached URL without waiting on the network',
+  test('api config resolve points at production and drops stale cached URLs',
       () async {
     SharedPreferences.setMockInitialValues(<String, Object>{
-      'betly.api.baseUrl': 'https://cached.example.test/api/v1/mobile',
+      'betly.api.baseUrl': 'http://10.0.2.2:8000/api/v1/mobile',
     });
     final client = MockClient((request) async {
       throw http.ClientException('offline', request.url);
@@ -28,7 +28,9 @@ void main() {
       client: client,
     ).timeout(const Duration(seconds: 1));
 
-    expect(resolved, 'https://cached.example.test/api/v1/mobile');
+    expect(resolved, 'https://betly.ng/api/v1/mobile');
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('betly.api.baseUrl'), isNull);
     await Future<void>.delayed(Duration.zero);
   });
 

@@ -11,6 +11,8 @@ use App\Models\PredictionAnalysis;
 use App\Models\PredictionHistory;
 use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
+use App\Models\Team;
+use App\Models\TeamForm;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Bookmakers\BookmakerManager;
@@ -48,10 +50,6 @@ class MobileDataService
             // leave the app with nothing it could add to a slip. Live matches
             // are delivered separately by liveFixtures().
             $rows = $this->feedQuery($sport)
-                ->with([
-                    'homeTeam.form' => fn ($query) => $query->latest('played_at'),
-                    'awayTeam.form' => fn ($query) => $query->latest('played_at'),
-                ])
                 ->openForPredictions()
                 ->real()
                 ->orderBy('kickoff_at')
@@ -60,10 +58,6 @@ class MobileDataService
 
             if ($rows->isEmpty()) {
                 $rows = $this->feedQuery($sport)
-                    ->with([
-                        'homeTeam.form' => fn ($query) => $query->latest('played_at'),
-                        'awayTeam.form' => fn ($query) => $query->latest('played_at'),
-                    ])
                     ->openForPredictions()
                     ->demo()
                     ->orderBy('kickoff_at')
@@ -120,11 +114,12 @@ class MobileDataService
             ->all();
     }
 
-    private function feedQuery(string $sport): Builder
+    private function feedQuery(string $sport, bool $requirePredictions = true): Builder
     {
         return Fixture::query()
             ->where('sport', $sport)
-            ->whereHas('predictions', fn ($query) => $query->recommended()->reliableData())
+            ->when($requirePredictions, fn (Builder $query) => $query
+                ->whereHas('predictions', fn ($predictions) => $predictions->recommended()->reliableData()))
             ->withExists(['analysis as has_analysis' => fn ($analysis) => $analysis
                 ->where('status', PredictionAnalysis::STATUS_COMPLETED)
                 ->whereNotNull('payload')])
@@ -132,6 +127,8 @@ class MobileDataService
                 'league',
                 'homeTeam',
                 'awayTeam',
+                'homeTeam.form' => fn ($query) => $query->latest('played_at')->limit(8),
+                'awayTeam.form' => fn ($query) => $query->latest('played_at')->limit(8),
                 'predictions.market',
                 'predictions.result',
                 // `bestPrediction()` reads this relation; without it every
@@ -212,14 +209,25 @@ class MobileDataService
             ->sortByDesc('probability')
             ->values();
 
-        $bookableMap = $visiblePredictions
+        $bookmakerMap = $visiblePredictions
             ->mapWithKeys(fn (Prediction $prediction): array => [
-                $prediction->id => $this->canBookDirectlyForFixture($fixture, $prediction->market?->code),
+                $prediction->id => $this->bookmakers->enabled()->isEmpty()
+                    ? []
+                    : $this->bookmakers->directBookmakersForSelection(
+                        $fixture,
+                        (string) ($prediction->market?->code ?? ''),
+                        $prediction->outcome_code,
+                        $prediction->line,
+                    ),
             ]);
+        $bookableMap = $bookmakerMap
+            ->map(fn (array $bookmakers): bool => $bookmakers !== []);
 
-        $bookablePredictions = $visiblePredictions
+        $visiblePredictions = $visiblePredictions
             ->filter(fn (Prediction $prediction): bool => (bool) ($bookableMap[$prediction->id] ?? false))
             ->values();
+
+        $bookablePredictions = $visiblePredictions;
 
         // The served recommendation always follows the model favourite for
         // each directly bookable market, even if a legacy row still carries an
@@ -257,13 +265,13 @@ class MobileDataService
                 'name' => $fixture->homeTeam->name,
                 'short_name' => $fixture->homeTeam->short_name,
                 'logo_url' => $this->assetUrl($fixture->homeTeam->logo_url),
-                'form' => $this->teamForm($fixture->recentFormFor($fixture->homeTeam)),
+                'form' => $this->teamForm($this->formFor($fixture, $fixture->homeTeam, $withHeadToHead)),
             ],
             'away_team' => [
                 'name' => $fixture->awayTeam->name,
                 'short_name' => $fixture->awayTeam->short_name,
                 'logo_url' => $this->assetUrl($fixture->awayTeam->logo_url),
-                'form' => $this->teamForm($fixture->recentFormFor($fixture->awayTeam)),
+                'form' => $this->teamForm($this->formFor($fixture, $fixture->awayTeam, $withHeadToHead)),
             ],
             'kickoff_at' => $fixture->kickoff_at->toIso8601String(),
             'status' => $fixture->status->value,
@@ -303,10 +311,7 @@ class MobileDataService
                             'recommended' => ($recommendedByMarket[$prediction->prediction_market_id] ?? null) === $prediction->id,
                             'is_best' => $best !== null && $prediction->id === $best->id,
                             'direct_bookable' => (bool) ($bookableMap[$prediction->id] ?? false),
-                            'bookmakers' => $this->bookmakers->directBookmakersForFixture(
-                                $fixture,
-                                (string) ($prediction->market?->code ?? ''),
-                            ),
+                            'bookmakers' => $bookmakerMap[$prediction->id] ?? [],
                         ],
                     ))
                     ->all()
@@ -335,8 +340,10 @@ class MobileDataService
         return $this->bookableMarketCodes = $this->bookmakers->directlyBookableMarketCodes();
     }
 
-    private function canBookDirectlyForFixture(Fixture $fixture, ?string $marketCode): bool
+    private function canBookDirectlyForFixture(Fixture $fixture, Prediction $prediction): bool
     {
+        $marketCode = $prediction->market?->code;
+
         if ($marketCode === null || $marketCode === '') {
             return false;
         }
@@ -345,7 +352,12 @@ class MobileDataService
             return true;
         }
 
-        return $this->bookmakers->supportsDirectCode($fixture, $marketCode);
+        return $this->bookmakers->supportsDirectSelection(
+            $fixture,
+            $marketCode,
+            $prediction->outcome_code,
+            $prediction->line,
+        );
     }
 
     private function canBookDirectly(?string $marketCode): bool
@@ -487,6 +499,7 @@ class MobileDataService
             'fixture_id' => $prediction->fixture_id,
             'market_code' => $prediction->market->code,
             'market_name' => $prediction->market->name,
+            'market_description' => (string) ($prediction->market->description ?? ''),
             'category' => $prediction->market->category,
             'outcome_label' => $prediction->outcome_label,
             'probability' => (float) $prediction->probability,
@@ -519,6 +532,7 @@ class MobileDataService
             ->whereIn('sport', SportCatalog::keys())
             ->where('is_backtest', false)
             ->whereIn('status', ['won', 'lost', 'void'])
+            ->where('kickoff_at', '<=', now())
             ->latest('kickoff_at')
             ->limit(max(1, min($limit, 1000)));
 
@@ -723,6 +737,30 @@ class MobileDataService
     /**
      * @return array<int, string>
      */
+    /**
+     * Use the preloaded team form for list responses. Deriving form from
+     * historical fixtures per team made the mobile bootstrap run hundreds of
+     * queries; detail screens still compute the fallback when needed.
+     */
+    private function formFor(Fixture $fixture, Team $team, bool $withDerived): Collection
+    {
+        if ($withDerived) {
+            return $fixture->recentFormFor($team);
+        }
+
+        if (! $team->relationLoaded('form')) {
+            return collect();
+        }
+
+        return $team->form
+            ->filter(fn (TeamForm $form): bool => (int) $form->fixture_id !== (int) $fixture->id
+                && $form->played_at !== null
+                && $form->played_at->lt($fixture->kickoff_at))
+            ->sortByDesc('played_at')
+            ->take(5)
+            ->values();
+    }
+
     private function teamForm(Collection $forms): array
     {
         return $forms->sortByDesc('played_at')

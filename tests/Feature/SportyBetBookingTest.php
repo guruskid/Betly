@@ -52,32 +52,28 @@ class SportyBetBookingTest extends TestCase
         $this->assertNull($slip->fresh()->code);
         $this->assertSame(BookingCodeStatus::Manual, $result->status);
         $this->assertStringContainsString('does not currently list', $result->message);
-        $this->assertStringContainsString('copy-ready manual transfer list', $result->message);
+        $this->assertStringContainsString('Remove any unlisted selection', $result->message);
         $this->assertStringNotContainsString('Nothing was created', $result->message);
     }
 
-    public function test_the_half_goal_line_is_refused_locally_without_calling_sportybet(): void
+    public function test_sportybet_does_not_match_a_real_fixture_to_a_simulated_srl_event(): void
     {
-        [$slip] = $this->slipWithSelection(
-            marketCode: 'over_under_0_5',
-            outcomeCode: 'over_0_5',
-            outcomeLabel: 'Over 0.5 Goals',
-        );
+        [$slip] = $this->slipWithSelection();
+        $selection = $slip->selections->firstOrFail();
 
-        Http::fake();
+        $this->fakeSportyBet([
+            'home' => $selection->home_team_name.' SRL',
+            'away' => $selection->away_team_name.' SRL',
+        ]);
 
         $result = app(BettingSlipService::class)->generateCode($slip);
 
         $this->assertFalse($result->isConfirmed());
-        $this->assertStringContainsString('Total Goals 0.5', $result->message);
-        $this->assertStringContainsString('Bet9ja', $result->message);
-        $this->assertNull($slip->fresh()->code);
-
-        // SportyBet has no 0.5 line, so the dead coupon is never posted.
-        Http::assertNothingSent();
+        $this->assertNull($result->code);
+        $this->assertStringContainsString('does not currently list', $result->message);
     }
 
-    public function test_a_slip_mixing_supported_and_unsupported_markets_names_the_culprit(): void
+    public function test_the_half_goal_line_is_booked_with_sportybet_market_18(): void
     {
         [$slip] = $this->slipWithSelection(
             marketCode: 'over_under_0_5',
@@ -85,13 +81,23 @@ class SportyBetBookingTest extends TestCase
             outcomeLabel: 'Over 0.5 Goals',
         );
 
-        Http::fake();
+        $this->fakeSportyBet([], marketId: '18', outcomeId: '12');
 
         $result = app(BettingSlipService::class)->generateCode($slip);
 
-        $this->assertFalse($result->isConfirmed());
-        $this->assertStringContainsString('Total Goals 0.5', $result->message);
-        $this->assertStringNotContainsString('Match Result', $result->message);
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('TESTSPORTY', $result->code);
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_ends_with($request->url(), '/orders/share')) {
+                return false;
+            }
+
+            $data = $request->data();
+
+            return ($data['selections'][0]['marketId'] ?? null) === '18'
+                && ($data['selections'][0]['specifier'] ?? null) === 'total=0.5';
+        });
     }
 
     public function test_code_is_discarded_when_verification_fails(): void
@@ -192,12 +198,12 @@ class SportyBetBookingTest extends TestCase
         });
     }
 
-    public function test_unsupported_half_time_3_5_line_is_rejected_before_calling_sportybet(): void
+    public function test_unsupported_market_is_rejected_before_calling_sportybet(): void
     {
         [$slip] = $this->slipWithSelection(
-            marketCode: 'ht_over_under_3_5',
-            outcomeCode: 'under_3_5',
-            outcomeLabel: 'Under 3.5 First-Half Goals',
+            marketCode: 'set_winner',
+            outcomeCode: 'home',
+            outcomeLabel: 'Home',
         );
 
         Http::fake();
@@ -206,13 +212,41 @@ class SportyBetBookingTest extends TestCase
 
         $this->assertFalse($result->isConfirmed());
         $this->assertNull($slip->fresh()->code);
-        $this->assertStringContainsString('Half-time Goals 3.5', $result->message);
-        $this->assertStringContainsString('manual-transfer only', $result->message);
+        $this->assertStringContainsString('Set Winner', $result->message);
+        $this->assertStringContainsString('No enabled bookmaker offers an automatic code', $result->message);
 
         Http::assertNothingSent();
     }
 
-    public function test_the_half_goal_line_is_never_sent_to_sportybet(): void
+    public function test_football_point_spread_uses_asian_handicap_market_16(): void
+    {
+        [$slip] = $this->slipWithSelection(
+            marketCode: 'point_spread',
+            outcomeCode: 'away',
+            outcomeLabel: 'Away (0.0)',
+        );
+
+        $this->fakeSportyBet([], marketId: '16', outcomeId: '1715');
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('TESTSPORTY', $result->code);
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_ends_with($request->url(), '/orders/share')) {
+                return false;
+            }
+
+            $leg = $request->data()['selections'][0] ?? [];
+
+            return ($leg['marketId'] ?? null) === '16'
+                && ($leg['specifier'] ?? null) === 'hcp=0'
+                && ($leg['outcomeId'] ?? null) === '1715';
+        });
+    }
+
+    public function test_markets_sportybet_lists_are_sent_without_local_blocking(): void
     {
         [$slip] = $this->slipWithSelection(
             marketCode: 'over_under_0_5',
@@ -220,17 +254,13 @@ class SportyBetBookingTest extends TestCase
             outcomeLabel: 'Over 0.5 Goals',
         );
 
-        Http::fake();
+        $this->fakeSportyBet([], marketId: '18', outcomeId: '12');
 
         $result = app(BettingSlipService::class)->generateCode($slip);
 
-        $this->assertFalse($result->isConfirmed());
-        $this->assertStringContainsString('Total Goals 0.5', $result->message);
-        $this->assertNull($slip->fresh()->code);
-
-        // SportyBet returns "no market there" for the 0.5 line, so it is
-        // refused locally instead of burning a coupon request.
-        Http::assertNothingSent();
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('TESTSPORTY', $result->code);
+        $this->assertSame('confirmed', $slip->fresh()->code_status->value);
     }
 
     public function test_shortened_bookmaker_names_still_match_the_fixture(): void
@@ -273,12 +303,12 @@ class SportyBetBookingTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_unsupported_market_is_rejected_before_calling_sportybet(): void
+    public function test_unmapped_tennis_market_is_rejected_before_calling_sportybet(): void
     {
         [$slip] = $this->slipWithSelection(
-            marketCode: 'ht_result',
-            outcomeCode: 'home',
-            outcomeLabel: 'Home Win',
+            marketCode: 'total_games',
+            outcomeCode: 'over',
+            outcomeLabel: 'Over',
         );
 
         Http::fake();
@@ -287,8 +317,7 @@ class SportyBetBookingTest extends TestCase
 
         $this->assertFalse($result->isConfirmed());
         $this->assertNull($slip->fresh()->code);
-        $this->assertStringContainsString('Half-time Result', $result->message);
-        $this->assertStringContainsString('Bet9ja', $result->message);
+        $this->assertStringContainsString('Total Games', $result->message);
 
         Http::assertNothingSent();
     }
@@ -397,7 +426,7 @@ class SportyBetBookingTest extends TestCase
                         'events' => [[
                             'eventId' => 'sr:match:75661408',
                             'homeTeamName' => $home,
-                            'awayTeamName' => $selection->away_team_name,
+                            'awayTeamName' => $away,
                             'estimateStartTime' => $selection->kickoff_at->getTimestampMs(),
                             'markets' => [[
                                 'id' => '1',
@@ -416,7 +445,7 @@ class SportyBetBookingTest extends TestCase
                 'data' => [
                     'eventId' => 'sr:match:75661408',
                     'homeTeamName' => $home,
-                    'awayTeamName' => $selection->away_team_name,
+                    'awayTeamName' => $away,
                     'estimateStartTime' => $selection->kickoff_at->getTimestampMs(),
                     'markets' => [[
                         'id' => '1',

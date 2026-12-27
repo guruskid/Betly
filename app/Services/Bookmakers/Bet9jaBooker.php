@@ -206,7 +206,7 @@ class Bet9jaBooker
 
             if (! $verified) {
                 return BookingResult::failed(
-                    'Bet9ja returned a code that could not be loaded back, so it was discarded. Use the manual transfer list instead.',
+                    'Bet9ja returned a code that could not be loaded back, so it was discarded. Try generating the code again in a moment.',
                     [],
                     ['code' => $code],
                 );
@@ -239,10 +239,9 @@ class Bet9jaBooker
     }
 
     /**
-     * Closing/market odds for an upcoming fixture, used to enrich live
-     * prediction features with the same market signal seen in training.
+     * Full market snapshot for an upcoming fixture from Bet9ja's event detail.
      *
-     * @return array{home: float, draw: float, away: float, over_2_5: float|null, under_2_5: float|null, over_0_5: float|null, under_0_5: float|null, over_1_5: float|null, under_1_5: float|null, over_3_5: float|null, under_3_5: float|null, source: string}|null
+     * @return array<string, mixed>|null
      */
     public function marketOddsFor(Fixture $fixture): ?array
     {
@@ -264,16 +263,19 @@ class Bet9jaBooker
             return null;
         }
 
-        $detail = $this->eventDetail((int) ($event['ID'] ?? 0)) ?? $event;
+        $detail = $this->eventDetail((int) ($event['ID'] ?? 0));
+        $hasCompleteDetail = $detail !== null;
+        $detail ??= $event;
         $odds = $detail['O'] ?? [];
+
+        if (! is_array($odds) || $odds === []) {
+            return null;
+        }
 
         $home = $odds['S_1X2_1'] ?? null;
         $draw = $odds['S_1X2_X'] ?? null;
         $away = $odds['S_1X2_2'] ?? null;
-
-        if (! is_numeric($home) || ! is_numeric($draw) || ! is_numeric($away)) {
-            return null;
-        }
+        $hasOneXtwo = is_numeric($home) && is_numeric($draw) && is_numeric($away);
 
         $lines = [];
 
@@ -289,8 +291,9 @@ class Bet9jaBooker
             $lines['under_'.$side] = is_numeric($under) ? (float) $under : null;
         }
 
-        // Structured market prices let value-edge scoring use every market
-        // Bet9ja actually prices, not just 1X2 and goal lines.
+        // Structured market prices let availability checks and value-edge
+        // scoring use every market Bet9ja actually prices, not just 1X2 and
+        // the goal lines.
         $markets = [];
 
         foreach (self::MARKETS as $marketCode => $outcomes) {
@@ -313,12 +316,21 @@ class Bet9jaBooker
             }
         }
 
+        $hasLines = collect($lines)->contains(fn (mixed $value): bool => $value !== null);
+
+        if (! $hasOneXtwo && ! $hasLines && $markets === []) {
+            return null;
+        }
+
         return [
-            'home' => (float) $home,
-            'draw' => (float) $draw,
-            'away' => (float) $away,
+            ...($hasOneXtwo ? [
+                'home' => (float) $home,
+                'draw' => (float) $draw,
+                'away' => (float) $away,
+            ] : []),
             ...$lines,
-            ...($markets !== [] ? ['markets' => $markets] : []),
+            'markets' => $markets,
+            'markets_complete' => $hasCompleteDetail,
             'source' => 'bet9ja',
         ];
     }
@@ -918,7 +930,7 @@ class Bet9jaBooker
             return null;
         }
 
-        return Cache::remember('bet9ja:event:'.$eventId, now()->addMinutes(10), function () use ($eventId): ?array {
+        return Cache::remember('bet9ja:event:'.$eventId, now()->addMinutes(20), function () use ($eventId): ?array {
             $payload = $this->requestJson(self::PALIMPSEST.'/GetEvent', [
                 'EVENTID' => $eventId,
                 'v_cache_version' => self::CACHE_VERSION,

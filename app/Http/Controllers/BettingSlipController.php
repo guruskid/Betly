@@ -25,7 +25,13 @@ class BettingSlipController extends Controller
     public function show(Request $request, BettingSlip $bettingSlip): View
     {
         $this->authorizeAccess($request, $bettingSlip);
-        $bettingSlip->load(['selections.fixture', 'selections.prediction.market', 'bookmaker', 'bookingCodes']);
+        $bettingSlip->load([
+            'selections.fixture',
+            'selections.prediction.market',
+            'selections.prediction.result',
+            'bookmaker',
+            'bookingCodes',
+        ]);
 
         return view('slips.show', [
             'slip' => $bettingSlip,
@@ -83,8 +89,11 @@ class BettingSlipController extends Controller
             $request->session()->put('guest_slips', array_values(array_unique(array_map('intval', $guestSlips))));
         }
 
+        $result = $this->slips->generateCode($newSlip);
+        $level = $result->isConfirmed() ? 'success' : ($result->status->value === 'failed' ? 'error' : 'warning');
+
         return redirect()->route('slips.show', $newSlip->share_token)
-            ->with('success', 'Bookmaker changed to '.$newSlip->bookmaker?->name.'.');
+            ->with($level, $result->message);
     }
 
     public function removeSelection(

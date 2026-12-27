@@ -39,6 +39,7 @@ class PersistentAppStorage implements AppStorage {
 
   static const _tokenKey = 'betly.auth.token';
   static const _onboardingKey = 'betly.onboarding.complete';
+  static const _bootstrapKey = 'cachedBootstrap.v2';
 
   SharedPreferences get _prefs {
     final preferences = _preferences;
@@ -128,7 +129,7 @@ class PersistentAppStorage implements AppStorage {
 
   @override
   Map<String, dynamic>? get cachedBootstrap {
-    final raw = _prefs.getString('cachedBootstrap');
+    final raw = _prefs.getString(_bootstrapKey);
     if (raw == null) {
       return null;
     }
@@ -146,7 +147,7 @@ class PersistentAppStorage implements AppStorage {
 
   @override
   Future<void> setCachedBootstrap(Map<String, dynamic> value) async {
-    await _prefs.setString('cachedBootstrap', jsonEncode(value));
+    await _prefs.setString(_bootstrapKey, jsonEncode(value));
   }
 
   @override

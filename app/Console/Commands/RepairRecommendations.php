@@ -17,12 +17,13 @@ class RepairRecommendations extends Command
         $result = $predictions->repairUnlockedRecommendations(! $dryRun);
 
         $this->table(
-            ['Fixtures scanned', 'Recommendation changes', 'Recommended', 'Cleared', 'Stale pending history removed'],
+            ['Fixtures scanned', 'Recommendation changes', 'Recommended', 'Cleared', 'Unsupported predictions removed', 'Stale pending history removed'],
             [[
                 $result['fixtures'],
                 $result['changed_predictions'],
                 $result['recommended'],
                 $result['cleared'],
+                $result['removed_predictions'],
                 $result['stale_pending_history'],
             ]],
         );

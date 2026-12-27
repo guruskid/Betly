@@ -18,19 +18,30 @@ class ApiConfigService {
   static const _cacheKey = 'betly.api.baseUrl';
   static const _remoteTimeout = Duration(seconds: 6);
 
-  /// Reads the locally cached URL immediately and refreshes the remote config
-  /// in the background. Startup must never wait on GitHub or the reachability
-  /// probe, otherwise a slow network keeps the native splash on screen for up
-  /// to two sequential 6-second timeouts.
+  /// Production always points at the live Betly API. Old builds cached ngrok
+  /// or local tunnel URLs in SharedPreferences, so clear that stale value
+  /// immediately instead of letting it override the production endpoint.
+  /// A remote override is only used when explicitly supplied at build time.
   static Future<String> resolve({http.Client? client}) async {
     final preferences = await SharedPreferences.getInstance();
     final cached = _normalise(preferences.getString(_cacheKey) ?? '');
 
-    if (AppConfig.configUrl.isNotEmpty) {
-      unawaited(_refresh(preferences, client: client));
+    if (AppConfig.configUrl.isEmpty) {
+      if (cached.isNotEmpty) {
+        await preferences.remove(_cacheKey);
+      }
+
+      return AppConfig.defaultApiBaseUrl;
     }
 
-    return cached.isNotEmpty ? cached : AppConfig.defaultApiBaseUrl;
+    unawaited(_refresh(preferences, client: client));
+
+    if (cached.isNotEmpty &&
+        cached.startsWith(Uri.parse(AppConfig.defaultApiBaseUrl).origin)) {
+      return cached;
+    }
+
+    return AppConfig.defaultApiBaseUrl;
   }
 
   static Future<void> _refresh(

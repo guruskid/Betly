@@ -143,10 +143,18 @@ class BackfillPredictionHistory extends Command
         $modelVersion = (string) ($payload['model_version'] ?? 'unknown');
         $experimental = (bool) ($payload['experimental'] ?? true);
 
+        $neverRecommendMarkets = (array) config('betly.never_recommend_markets', []);
+        $neverRecommendOutcomes = (array) config('betly.never_recommend_outcomes', []);
+
         foreach ($payload['markets'] ?? [] as $marketPayload) {
-            $market = PredictionMarket::query()->where('code', $marketPayload['code'] ?? '')->first();
+            $marketCode = (string) ($marketPayload['code'] ?? '');
+            $market = PredictionMarket::query()->where('code', $marketCode)->first();
 
             if (! $market || ! $market->is_active) {
+                continue;
+            }
+
+            if (in_array($marketCode, $neverRecommendMarkets, true)) {
                 continue;
             }
 
@@ -159,11 +167,17 @@ class BackfillPredictionHistory extends Command
                 continue;
             }
 
+            $outcomeCode = (string) $best['code'];
+
+            if (in_array($outcomeCode, (array) ($neverRecommendOutcomes[$marketCode] ?? []), true)) {
+                continue;
+            }
+
             $prediction = Prediction::query()->updateOrCreate(
                 [
                     'fixture_id' => $fixture->id,
                     'prediction_market_id' => $market->id,
-                    'outcome_code' => (string) $best['code'],
+                    'outcome_code' => $outcomeCode,
                 ],
                 [
                     'model_version' => $modelVersion,

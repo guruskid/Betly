@@ -10,6 +10,7 @@ import '../../core/widgets/auth_prompt.dart';
 import '../../core/widgets/brand_band.dart';
 import '../../core/widgets/pills.dart';
 import '../../core/widgets/probability.dart';
+import '../../core/widgets/market_info_button.dart';
 import '../../core/widgets/membership_banner.dart';
 import '../../core/widgets/screen_header.dart';
 import '../../core/widgets/sparkline.dart';
@@ -262,7 +263,7 @@ void _addOrSwap(
       ..hideCurrentSnackBar()
       ..showSnackBar(
         const SnackBar(
-          content: Text('This market is manual-transfer only.'),
+          content: Text('This market is not available from the bookmaker.'),
           duration: Duration(milliseconds: 1800),
         ),
       );
@@ -778,9 +779,17 @@ class _ModelLeanCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 3),
-                    Text(
-                      pick.marketName,
-                      style: text.bodySmall?.copyWith(color: colors.muted),
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            pick.marketName,
+                            style: text.bodySmall?.copyWith(color: colors.muted),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        MarketInfoButton(pick: pick),
+                      ],
                     ),
                     const SizedBox(height: 10),
                     Wrap(
@@ -1045,19 +1054,27 @@ class _MarketRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Text(
-                pick.outcomeLabel,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: AppTheme.bodyFamily,
-                  fontSize: 12.5,
-                  height: 1.25,
-                  fontWeight: pick.recommended
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                  color: colors.ink,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Flexible(
+                    child: Text(
+                      pick.outcomeLabel,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: AppTheme.bodyFamily,
+                        fontSize: 12.5,
+                        height: 1.25,
+                        fontWeight: pick.recommended
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: colors.ink,
+                      ),
+                    ),
+                  ),
+                  MarketInfoButton(pick: pick, size: 12),
+                ],
               ),
               if (oddsLabel != null && !settled) ...<Widget>[
                 const SizedBox(height: 2),

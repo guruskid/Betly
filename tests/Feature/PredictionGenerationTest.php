@@ -47,7 +47,7 @@ class PredictionGenerationTest extends TestCase
         ]);
     }
 
-    public function test_unbookable_markets_are_stored_but_never_published_as_recommended(): void
+    public function test_unbookable_markets_are_neither_stored_nor_published_as_recommended(): void
     {
         $this->seed();
 
@@ -73,12 +73,12 @@ class PredictionGenerationTest extends TestCase
                             ],
                         ],
                         [
-                            'code' => 'ht_over_under_3_5',
-                            'name' => 'Half-time Goals 3.5',
-                            'category' => 'halftime',
+                            'code' => 'set_winner',
+                            'name' => 'Set Winner',
+                            'category' => 'set',
                             'outcomes' => [
-                                ['code' => 'over_3_5', 'label' => 'Over 3.5 First-Half Goals', 'probability' => 88.0, 'confidence' => 'high', 'explanation' => 'x'],
-                                ['code' => 'under_3_5', 'label' => 'Under 3.5 First-Half Goals', 'probability' => 12.0, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'home', 'label' => 'Home', 'probability' => 88.0, 'confidence' => 'high', 'explanation' => 'x'],
+                                ['code' => 'away', 'label' => 'Away', 'probability' => 12.0, 'confidence' => 'low', 'explanation' => 'x'],
                             ],
                         ],
                     ],
@@ -91,13 +91,10 @@ class PredictionGenerationTest extends TestCase
 
         $this->assertSame([], $result['errors']);
 
-        $unsupported = Prediction::query()
+        $this->assertSame(0, Prediction::query()
             ->where('fixture_id', $fixture->id)
-            ->whereHas('market', fn ($market) => $market->where('code', 'ht_over_under_3_5'))
-            ->get();
-
-        $this->assertCount(2, $unsupported);
-        $this->assertSame(0, $unsupported->where('is_recommended', true)->count());
+            ->whereHas('market', fn ($market) => $market->where('code', 'set_winner'))
+            ->count());
 
         $recommended = Prediction::query()
             ->where('fixture_id', $fixture->id)
@@ -172,6 +169,169 @@ class PredictionGenerationTest extends TestCase
             ->whereHas('market', fn ($market) => $market->where('code', 'away_team_streak_3'))
             ->where('is_recommended', true)
             ->count());
+    }
+
+    public function test_recommendations_require_the_exact_goal_line_to_be_priced_by_a_bookmaker(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds_bookmakers' => [
+                    'betking' => [
+                        'source' => 'betking',
+                        'over_0_5' => null,
+                        'under_0_5' => null,
+                        'over_1_5' => 1.24,
+                        'under_1_5' => 3.65,
+                        'markets' => [
+                            'match_result' => ['home' => 1.9, 'draw' => 3.4, 'away' => 4.2],
+                            'over_under_1_5' => ['over_1_5' => 1.24, 'under_1_5' => 3.65],
+                        ],
+                    ],
+                    'sportybet' => [
+                        'source' => 'sportybet',
+                        'over_0_5' => null,
+                        'under_0_5' => null,
+                        'over_1_5' => 1.25,
+                        'under_1_5' => 3.7,
+                    ],
+                ],
+            ],
+        ]);
+
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => false,
+                    'data_quality' => 0.8,
+                    'markets' => [
+                        [
+                            'code' => 'match_result',
+                            'name' => 'Match Result',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 55.0, 'confidence' => 'medium', 'explanation' => 'x'],
+                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 25.0, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 20.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'over_under_0_5',
+                            'name' => 'Total Goals 0.5',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'over_0_5', 'label' => 'Over 0.5 Goals', 'probability' => 94.0, 'confidence' => 'high', 'explanation' => 'x'],
+                                ['code' => 'under_0_5', 'label' => 'Under 0.5 Goals', 'probability' => 6.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'over_under_1_5',
+                            'name' => 'Total Goals 1.5',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'over_1_5', 'label' => 'Over 1.5 Goals', 'probability' => 82.0, 'confidence' => 'high', 'explanation' => 'x'],
+                                ['code' => 'under_1_5', 'label' => 'Under 1.5 Goals', 'probability' => 18.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => false],
+            ]),
+        ]);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $recommended = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('is_recommended', true)
+            ->with('market')
+            ->get();
+
+        $this->assertCount(2, $recommended);
+        $this->assertContains('match_result', $recommended->pluck('market.code')->all());
+        $this->assertContains('over_under_1_5', $recommended->pluck('market.code')->all());
+        $this->assertNotContains('over_under_0_5', $recommended->pluck('market.code')->all());
+
+        $this->assertSame(0, Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'over_under_0_5'))
+            ->count());
+    }
+
+    public function test_half_time_goal_markets_are_published_when_a_listed_bookmaker_supports_them(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds_bookmakers' => [
+                    'betking' => [
+                        'source' => 'betking',
+                        'markets' => [
+                            'match_result' => ['home' => 2.2, 'draw' => 3.5, 'away' => 3.3],
+                            'ht_over_under_2_5' => ['over_2_5' => 6.4, 'under_2_5' => 1.13],
+                        ],
+                    ],
+                    'sportybet' => [
+                        'source' => 'sportybet',
+                        'markets' => [
+                            'ht_over_under_2_5' => ['over_2_5' => 6.5, 'under_2_5' => 1.14],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => false,
+                    'data_quality' => 0.8,
+                    'markets' => [
+                        [
+                            'code' => 'match_result',
+                            'name' => 'Match Result',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 42.0, 'confidence' => 'medium', 'explanation' => 'x'],
+                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 27.0, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 31.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'ht_over_under_2_5',
+                            'name' => 'Half-time Goals 2.5',
+                            'category' => 'halftime',
+                            'outcomes' => [
+                                ['code' => 'over_2_5', 'label' => 'Over 2.5 First-Half Goals', 'probability' => 14.0, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'under_2_5', 'label' => 'Under 2.5 First-Half Goals', 'probability' => 86.0, 'confidence' => 'high', 'explanation' => 'x'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => false],
+            ]),
+        ]);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $this->assertSame(2, Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereHas('market', fn ($market) => $market->where('code', 'ht_over_under_2_5'))
+            ->count());
+
+        $this->assertDatabaseHas('predictions', [
+            'fixture_id' => $fixture->id,
+            'outcome_code' => 'under_2_5',
+            'is_recommended' => true,
+        ]);
     }
 
     public function test_markets_without_a_configured_market_row_are_skipped(): void
@@ -732,12 +892,12 @@ class PredictionGenerationTest extends TestCase
         $this->seed();
 
         $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
-        $market = PredictionMarket::where('code', 'ht_over_under_3_5')->firstOrFail();
+        $market = PredictionMarket::where('code', 'set_winner')->firstOrFail();
         $stale = Prediction::factory()->create([
             'fixture_id' => $fixture->id,
             'prediction_market_id' => $market->id,
-            'outcome_code' => 'under_3_5',
-            'outcome_label' => 'Under 3.5 First-Half Goals',
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home',
             'probability' => 82.0,
             'confidence' => PredictionConfidence::High,
             'data_quality' => 0.8,
@@ -747,7 +907,8 @@ class PredictionGenerationTest extends TestCase
         $result = app(PredictionService::class)->repairUnlockedRecommendations();
 
         $this->assertGreaterThanOrEqual(1, $result['cleared']);
-        $this->assertFalse($stale->fresh()->is_recommended);
+        $this->assertGreaterThanOrEqual(1, $result['removed_predictions']);
+        $this->assertDatabaseMissing('predictions', ['id' => $stale->id]);
     }
 
     public function test_low_confidence_and_novelty_markets_are_not_recommended(): void
@@ -852,6 +1013,152 @@ class PredictionGenerationTest extends TestCase
 
         $this->assertArrayHasKey($fixture->id, $result['errors']);
         $this->assertStringContainsString('Engine down', (string) SystemSetting::get('ai.last_error'));
+    }
+
+    public function test_draw_exposed_double_chance_and_streak_markets_are_never_recommended(): void
+    {
+        $this->seed();
+
+        $coverage = [
+            'match_result' => ['home' => 1.8, 'draw' => 3.5, 'away' => 4.0],
+            'double_chance' => ['home_or_away' => 1.25],
+            'home_team_streak_3' => ['no' => 1.1],
+            'away_team_streak_3' => ['no' => 1.1],
+            'any_team_streak_3' => ['no' => 1.2],
+        ];
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds_bookmakers' => ['betking' => $coverage],
+            ],
+        ]);
+
+        Http::fake([
+            '*/predict' => Http::response([
+                'predictions' => [[
+                    'fixture_id' => $fixture->id,
+                    'model_version' => 'betly-test-1.0',
+                    'experimental' => true,
+                    'data_quality' => 0.75,
+                    'expected_goals' => ['home' => 1.5, 'away' => 1.0, 'total' => 2.5],
+                    'markets' => [
+                        [
+                            'code' => 'match_result',
+                            'name' => 'Match Result',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home', 'label' => 'Home Win', 'probability' => 55.0, 'confidence' => 'medium', 'explanation' => 'x'],
+                                ['code' => 'draw', 'label' => 'Draw', 'probability' => 20.0, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'away', 'label' => 'Away Win', 'probability' => 25.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'double_chance',
+                            'name' => 'Double Chance',
+                            'category' => 'result',
+                            'outcomes' => [
+                                ['code' => 'home_or_away', 'label' => 'Home or Away', 'probability' => 80.0, 'confidence' => 'high', 'explanation' => 'x'],
+                                ['code' => 'home_or_draw', 'label' => 'Home or Draw', 'probability' => 75.0, 'confidence' => 'high', 'explanation' => 'x'],
+                                ['code' => 'draw_or_away', 'label' => 'Draw or Away', 'probability' => 45.0, 'confidence' => 'low', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'home_team_streak_3',
+                            'name' => 'Home Team To Score 3 or More Goals in a Row',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'yes', 'label' => 'Yes', 'probability' => 11.7, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'no', 'label' => 'No', 'probability' => 88.3, 'confidence' => 'high', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'away_team_streak_3',
+                            'name' => 'Away Team To Score 3 or More Goals in a Row',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'yes', 'label' => 'Yes', 'probability' => 13.5, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'no', 'label' => 'No', 'probability' => 86.5, 'confidence' => 'high', 'explanation' => 'x'],
+                            ],
+                        ],
+                        [
+                            'code' => 'any_team_streak_3',
+                            'name' => 'Any Team To Score 3 or More Goals in a Row',
+                            'category' => 'goals',
+                            'outcomes' => [
+                                ['code' => 'yes', 'label' => 'Yes', 'probability' => 24.7, 'confidence' => 'low', 'explanation' => 'x'],
+                                ['code' => 'no', 'label' => 'No', 'probability' => 75.3, 'confidence' => 'high', 'explanation' => 'x'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'model' => ['version' => 'betly-test-1.0', 'experimental' => true],
+            ]),
+        ]);
+
+        app(PredictionService::class)->generateForFixtures([$fixture]);
+
+        $recommended = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->where('is_recommended', true)
+            ->with('market')
+            ->get();
+
+        $this->assertCount(1, $recommended);
+        $this->assertSame('match_result', $recommended->first()->market->code);
+        $this->assertSame('home', $recommended->first()->outcome_code);
+    }
+
+    public function test_repair_clears_excluded_double_chance_and_streak_recommendations(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds_bookmakers' => ['betking' => ['match_result' => ['home' => 1.8]]],
+            ],
+        ]);
+
+        $matchResult = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $doubleChance = PredictionMarket::where('code', 'double_chance')->firstOrFail();
+        $streak = PredictionMarket::where('code', 'home_team_streak_3')->firstOrFail();
+
+        $home = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $matchResult->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 60.0,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.8,
+            'is_recommended' => true,
+        ]);
+        $noDraw = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $doubleChance->id,
+            'outcome_code' => 'home_or_away',
+            'outcome_label' => 'Home or Away',
+            'probability' => 74.6,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.8,
+            'is_recommended' => true,
+        ]);
+        $streakNo = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $streak->id,
+            'outcome_code' => 'no',
+            'outcome_label' => 'No',
+            'probability' => 88.3,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.8,
+            'is_recommended' => true,
+        ]);
+
+        $this->artisan('betly:repair-recommendations')->assertExitCode(0);
+
+        $this->assertTrue($home->fresh()->is_recommended);
+        $this->assertFalse($noDraw->fresh()->is_recommended);
+        $this->assertDatabaseMissing('predictions', ['id' => $streakNo->id]);
     }
 
     private function fakeEngine(Fixture $fixture): void

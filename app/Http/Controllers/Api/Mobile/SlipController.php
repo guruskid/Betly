@@ -11,6 +11,7 @@ use App\Services\Bookmakers\BettingSlipService;
 use App\Services\Bookmakers\BookmakerManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -36,7 +37,12 @@ class SlipController extends Controller
     {
         $validated = $request->validate([
             'bookmaker' => ['required', 'string', 'exists:bookmaker_integrations,slug'],
-            'prediction_ids' => ['required', 'array', 'min:1', 'max:20'],
+            'prediction_ids' => [
+                'required',
+                'array',
+                'min:1',
+                Rule::when($request->user()?->isAdmin() !== true, 'max:20'),
+            ],
             'prediction_ids.*' => ['integer', 'exists:predictions,id'],
             'stake' => ['nullable', 'numeric', 'min:0', 'max:5000000'],
         ]);
@@ -140,6 +146,7 @@ class SlipController extends Controller
     private function payload(BettingSlip $slip): array
     {
         $selections = $slip->selections;
+        $slip->loadMissing('selections.prediction.result');
         $probability = $selections->isEmpty()
             ? 0.0
             : $selections->reduce(
@@ -155,6 +162,8 @@ class SlipController extends Controller
             'share_token' => $slip->share_token,
             'share_url' => route('slips.show', $slip->share_token),
             'status' => $slip->status?->value,
+            'status_label' => $slip->status?->label(),
+            'settled_at' => $slip->settled_at?->toIso8601String(),
             'bookmaker' => $slip->bookmaker ? [
                 'name' => $slip->bookmaker->name,
                 'slug' => $slip->bookmaker->slug,
@@ -172,6 +181,8 @@ class SlipController extends Controller
                 'market' => $selection->market_name,
                 'outcome' => $selection->outcome_label,
                 'probability' => (float) $selection->probability,
+                'result' => $selection->prediction?->result?->status?->value,
+                'result_label' => $selection->prediction?->result?->status?->label(),
                 'odds' => $selection->odds !== null ? (float) $selection->odds : null,
                 'kickoff_at' => $selection->kickoff_at?->toIso8601String(),
             ])->values(),

@@ -154,6 +154,11 @@ class Prediction extends Model
             return false;
         }
 
-        return app(BookmakerManager::class)->supportsDirectCode($fixture, $marketCode);
+        return app(BookmakerManager::class)->supportsDirectSelection(
+            $fixture,
+            $marketCode,
+            $this->outcome_code,
+            $this->line,
+        );
     }
 }

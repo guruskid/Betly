@@ -87,7 +87,7 @@
     @php
         $hasLiveMatches = \App\Models\Fixture::query()
             ->liveNow()
-            ->whereHas('predictions', fn ($prediction) => $prediction->recommended()->reliableData())
+            ->whereHas('recommendedPredictions')
             ->exists();
     @endphp
 

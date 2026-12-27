@@ -125,7 +125,10 @@
                         <div class="flex items-start justify-between gap-3">
                             <div>
                                 <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#9ebbaa]">Model call</p>
-                                <p class="mt-1 text-[10px] text-[#9ebbaa]">{{ $bestPrediction->market->name }}</p>
+                                <p class="mt-1 flex items-center gap-1.5 text-[10px] text-[#9ebbaa]">
+                                    <span>{{ $bestPrediction->market->name }}</span>
+                                    <x-market-help :market="$bestPrediction->market" />
+                                </p>
                             </div>
                             <span class="text-[9px] font-semibold uppercase tracking-[0.06em] {{ $bestPrediction->confidence === \App\Enums\PredictionConfidence::High ? 'text-[#c7e2d0]' : 'text-[#e4c98f]' }}">{{ $bestPrediction->confidence->label() }}</span>
                         </div>
@@ -243,7 +246,10 @@
                                 <div class="overflow-hidden rounded-lg border border-[#e3e6df] bg-[#fbfcfa]">
                                     <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] px-3 py-2">
                                         <div class="min-w-0">
-                                            <p class="truncate text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">{{ $market->name }}</p>
+                                            <p class="flex items-center gap-1.5 truncate text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">
+                                                <span class="truncate">{{ $market->name }}</span>
+                                                <x-market-help :market="$market" />
+                                            </p>
                                             <p class="text-[8px] uppercase tracking-[0.04em] text-slate-500">{{ $categories[$market->category] ?? $market->category }}</p>
                                         </div>
                                         <span class="rounded-full bg-[#edf4ee] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">Pro</span>
@@ -260,7 +266,10 @@
                                 <div class="overflow-hidden rounded-lg border border-[#e8ece7]">
                                     <div class="flex items-center justify-between gap-2 border-b border-[#eef1ec] bg-[#fafcf9] px-3 py-2">
                                         <div class="min-w-0">
-                                            <p class="truncate text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">{{ $market->name }}</p>
+                                            <p class="flex items-center gap-1.5 truncate text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">
+                                                <span class="truncate">{{ $market->name }}</span>
+                                                <x-market-help :market="$market" />
+                                            </p>
                                             <p class="text-[8px] uppercase tracking-[0.04em] text-slate-500">{{ $categories[$market->category] ?? $market->category }}</p>
                                         </div>
                                         <div class="flex items-center gap-1.5">
@@ -275,7 +284,7 @@
                                                     </button>
                                                 </form>
                                             @elseif (! $fixtureInSlip && $fixture->isPredictionOpen() && ! $marketBookable)
-                                                <span class="rounded-full border border-[#e3e8e2] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-slate-500" title="No enabled bookmaker currently lists this fixture and market for a direct code">{{ $fixture->isWithinBookmakerListingWindow() ? 'Manual only' : 'Listed closer to kick-off' }}</span>
+                                                <span class="rounded-full border border-[#e3e8e2] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.05em] text-slate-500" title="No enabled bookmaker currently lists this fixture and market for an automatic code">{{ $fixture->isWithinBookmakerListingWindow() ? 'Not available' : 'Listed closer to kick-off' }}</span>
                                             @elseif ($fixtureInSlip)
                                                 <span class="text-[8px] font-bold uppercase tracking-[0.06em] text-[#1d7047]">In slip</span>
                                             @endif

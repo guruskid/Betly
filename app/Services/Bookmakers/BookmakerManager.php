@@ -182,6 +182,56 @@ class BookmakerManager
         return $this->directBookmakersForFixture($fixture, $marketCode, $respectListingWindow) !== [];
     }
 
+    /**
+     * Enabled bookmakers that price this exact market outcome/line.
+     *
+     * @return array<int, string>
+     */
+    public function directBookmakersForSelection(
+        Fixture $fixture,
+        string $marketCode,
+        ?string $outcomeCode = null,
+        ?float $line = null,
+        bool $respectListingWindow = true,
+    ): array {
+        $bookmakers = $this->directBookmakersForFixture($fixture, $marketCode, $respectListingWindow);
+
+        if ($bookmakers === [] || $outcomeCode === null || trim($outcomeCode) === '') {
+            return $bookmakers;
+        }
+
+        return array_values(array_filter(
+            $bookmakers,
+            fn (string $slug): bool => MarketAvailability::supportsSelection(
+                $fixture,
+                $slug,
+                $marketCode,
+                $outcomeCode,
+                $line,
+            ) !== false,
+        ));
+    }
+
+    public function supportsDirectSelection(
+        Fixture $fixture,
+        string $marketCode,
+        ?string $outcomeCode = null,
+        ?float $line = null,
+        bool $respectListingWindow = true,
+    ): bool {
+        if ($this->enabled()->isEmpty()) {
+            return true;
+        }
+
+        return $this->directBookmakersForSelection(
+            $fixture,
+            $marketCode,
+            $outcomeCode,
+            $line,
+            $respectListingWindow,
+        ) !== [];
+    }
+
     public function driver(BookmakerIntegration|string $bookmaker): BookmakerDriver
     {
         $slug = $bookmaker instanceof BookmakerIntegration ? $bookmaker->driver : $bookmaker;

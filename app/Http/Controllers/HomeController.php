@@ -11,6 +11,9 @@ use App\Models\PredictionMarket;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
+use App\Services\Bookmakers\BettingSlipService;
+use App\Services\Bookmakers\BookmakerManager;
+use App\Services\Bookmakers\MarketAvailability;
 use App\Services\Prediction\KeystoneService;
 use App\Services\Prediction\PredictionAnalysisService;
 use App\Services\Prediction\PredictionAnalyticsService;
@@ -80,14 +83,7 @@ class HomeController extends Controller
                     'recommendedPredictions' => fn ($relation) => $relation->with('market')->orderByDesc('probability'),
                 ]);
 
-            if (! empty($filters['q'])) {
-                $search = $filters['q'];
-                $query->where(function ($inner) use ($search): void {
-                    $inner->whereHas('homeTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
-                        ->orWhereHas('awayTeam', fn ($team) => $team->where('name', 'like', "%{$search}%"))
-                        ->orWhereHas('league', fn ($league) => $league->where('name', 'like', "%{$search}%"));
-                });
-            }
+            $query->search($filters['q'] ?? null);
 
             if (! empty($filters['league'])) {
                 $query->where('league_id', $filters['league']);
@@ -243,6 +239,83 @@ class HomeController extends Controller
 
         $selectedAnalysis = $selected ? $analysisService->forFixture($selected) : null;
 
+        $bookmakerManager = app(BookmakerManager::class);
+        $enabledBookmakers = BookmakerIntegration::where('is_enabled', true)->orderBy('name')->get();
+        $bookmakers = $enabledBookmakers
+            ->filter(function (BookmakerIntegration $bookmaker) use ($slipSelections, $bookmakerManager): bool {
+                return $slipSelections->isNotEmpty() && $slipSelections->every(
+                    function (Prediction $prediction) use ($bookmaker, $bookmakerManager): bool {
+                        $fixture = $prediction->fixture;
+                        $market = $prediction->market;
+
+                        if (! $fixture || ! $market) {
+                            return false;
+                        }
+
+                        return in_array(
+                            $bookmaker->slug,
+                            $bookmakerManager->directBookmakersForSelection(
+                                $fixture,
+                                (string) $market->code,
+                                $prediction->outcome_code,
+                                $prediction->line,
+                            ),
+                            true,
+                        );
+                    },
+                );
+            })
+            ->values();
+
+        if ($bookmakers->isEmpty() && $slipSelections->isNotEmpty()) {
+            $supportedByBookmaker = $enabledBookmakers
+                ->mapWithKeys(fn (BookmakerIntegration $integration): array => [
+                    $integration->slug => $bookmakerManager->supportedMarketCodes($integration),
+                ])
+                ->all();
+
+            $bookmakers = $enabledBookmakers->filter(function (BookmakerIntegration $bookmaker) use ($slipSelections, $enabledBookmakers, $supportedByBookmaker): bool {
+                $supported = $supportedByBookmaker[$bookmaker->slug] ?? [];
+
+                return $slipSelections->every(function (Prediction $prediction) use ($bookmaker, $supported, $enabledBookmakers, $supportedByBookmaker): bool {
+                    $market = $prediction->market;
+                    $fixture = $prediction->fixture;
+
+                    if (! $market || ! $fixture || ! in_array($market->code, $supported, true)) {
+                        return false;
+                    }
+
+                    $supportingCount = $enabledBookmakers->filter(
+                        fn (BookmakerIntegration $integration): bool => in_array(
+                            $market->code,
+                            $supportedByBookmaker[$integration->slug] ?? [],
+                            true,
+                        ),
+                    )->count();
+
+                    if ($supportingCount < 2) {
+                        return false;
+                    }
+
+                    if (! $fixture->kickoff_at?->lte(now()->addDays(BettingSlipService::BOOKMAKER_LISTING_WINDOW_DAYS))) {
+                        return false;
+                    }
+
+                    $snapshot = data_get($fixture->external_payload ?? [], 'odds_bookmakers.'.$bookmaker->slug);
+
+                    return ! (is_array($snapshot)
+                        && ($snapshot['markets_complete'] ?? false) === true
+                        && MarketAvailability::supportsSelection(
+                            $fixture,
+                            $bookmaker->slug,
+                            $market->code,
+                            $prediction->outcome_code,
+                            $prediction->line,
+                        ) === false);
+                });
+            })->values();
+        }
+
         return view('home', [
             'fixtures' => $fixtures,
             'selected' => $selected,
@@ -260,7 +333,7 @@ class HomeController extends Controller
                 )
                 ->whereHas('predictions', fn (Builder $prediction) => $prediction->recommended()->reliableData()), $activeSport),
             'activeSport' => $activeSport,
-            'bookmakers' => BookmakerIntegration::where('is_enabled', true)->orderBy('name')->get(),
+            'bookmakers' => $bookmakers,
             'markets' => $markets,
             'stats' => $analytics->platformStats(),
             'keystone' => $keystone->board($user),

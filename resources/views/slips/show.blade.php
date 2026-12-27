@@ -10,9 +10,7 @@
 @php
     $bookmaker = $slip->bookmaker;
     $isConfirmed = $slip->hasConfirmedCode();
-    $manual = $slip->code_status === \App\Enums\BookingCodeStatus::Manual || $slip->code_status === \App\Enums\BookingCodeStatus::Unavailable;
     $failed = $slip->code_status === \App\Enums\BookingCodeStatus::Failed;
-    $instructions = $slip->meta['manual_instructions'] ?? null;
     $hasSampleLegs = $slip->selections->contains(fn ($selection): bool => $selection->fixture?->isSample() ?? false);
     $bookmakerManager = app(\App\Services\Bookmakers\BookmakerManager::class);
     $driver = $bookmaker !== null ? $bookmakerManager->driver($bookmaker) : null;
@@ -23,26 +21,6 @@
             && $selection->kickoff_at->gt(now()->addDays($listingWindowDays)))
         ->values();
     $hasFutureSelections = $futureSelections->isNotEmpty();
-    $manualStatus = $slip->code_status === \App\Enums\BookingCodeStatus::Manual;
-    $slipDirect = $directSupported && $driver !== null && $driver->supportsSlip($slip) && ! $hasFutureSelections && ! $manualStatus;
-    $supportedMarketCodes = $bookmaker !== null
-        ? $bookmakerManager->supportedMarketCodes($bookmaker)
-        : [];
-    $unsupportedMarketNames = $slip->selections
-        ->filter(fn ($selection): bool => ! in_array(
-            $selection->prediction?->market?->code,
-            $supportedMarketCodes,
-            true,
-        ))
-        ->map(fn ($selection): string => (string) ($selection->market_name ?: $selection->prediction?->market?->name))
-        ->filter()
-        ->unique()
-        ->values();
-    $manualFinal = $directSupported
-        && $manualStatus
-        && ! $hasFutureSelections
-        && ! $hasSampleLegs;
-    $manualOnlyMarket = $manualFinal && $unsupportedMarketNames->isNotEmpty();
     $directBookmakers = collect($bookmakerOptions ?? [])
         ->where('direct', true)
         ->values();
@@ -50,7 +28,11 @@
         ->where('current', false)
         ->values();
     $premium = app(\App\Services\Billing\PlanAccessService::class)->hasPremium($slip->user);
-    $manualInstructions = $instructions ?? 'Copy the selections below into the '.($bookmaker?->name ?? 'bookmaker').' app, enter your own stake and place the slip.';
+    $canAttemptCode = $directSupported
+        && $driver !== null
+        && $driver->supportsSlip($slip)
+        && ! $hasFutureSelections
+        && ! $hasSampleLegs;
 @endphp
 
 @section('content')
@@ -143,14 +125,14 @@
                                             These matches cannot be booked
                                         @elseif ($failed)
                                             Code generation failed
-                                        @elseif ($slipDirect)
-                                            Ready to generate your {{ $bookmaker?->name }} code
+                                        @elseif (! $premium)
+                                            Bookmaker codes are a Pro feature
                                         @elseif ($hasFutureSelections)
                                             These matches are not listed yet
-                                        @elseif ($manual)
-                                            Manual transfer list ready
+                                        @elseif ($canAttemptCode)
+                                            {{ $bookmaker?->name }} code not generated yet
                                         @else
-                                            Manual transfer list required
+                                            Automatic code unavailable
                                         @endif
                                     </h2>
                                     <p class="mt-1.5 text-xs leading-relaxed text-slate-400">
@@ -158,18 +140,18 @@
                                             This slip was built from Betly's sample dataset, which no real bookmaker lists.
                                         @elseif ($failed)
                                             {{ $slip->meta['booking_message'] ?? 'The bookmaker API did not return a confirmed code. Nothing was fabricated.' }}
-                                        @elseif ($slipDirect)
-                                            {{ $bookmaker?->name }} creates the code for this slip. It is shown only after {{ $bookmaker?->name }} confirms it.
+                                        @elseif (! $premium)
+                                            Upgrade to Pro to let Betly request and confirm the bookmaker code automatically.
                                         @elseif ($hasFutureSelections)
                                             {{ $bookmaker?->name }} has not listed these matches yet because they are more than {{ $listingWindowDays }} days away:
                                             {{ $futureSelections->map(fn ($selection) => $selection->home_team_name.' vs '.$selection->away_team_name.' ('.$selection->kickoff_at->format('j M Y').')')->implode(', ') }}.
-                                            Bookmakers open these markets closer to kick-off. Use the copy-ready manual transfer list below, and try generating a code again nearer match day.
-                                        @elseif ($manualOnlyMarket)
-                                            {{ $bookmaker?->name }} does not offer a direct booking code for: {{ $unsupportedMarketNames->implode(', ') }}. This slip is saved as a copy-ready manual transfer list — no direct code exists for this market and no code was fabricated.
+                                            Bookmakers open these markets closer to kick-off — try generating the automatic code again nearer match day.
+                                        @elseif ($canAttemptCode)
+                                            {{ $bookmaker?->name }} creates the code for this slip. It is shown only after {{ $bookmaker?->name }} confirms it.
                                         @elseif (! empty($slip->meta['booking_message']))
                                             {{ $slip->meta['booking_message'] }}
                                         @else
-                                            One or more selections are not listed for a direct {{ $bookmaker?->name }} code. Use the copy-ready manual transfer list below and create a real code inside the bookmaker app.
+                                            This slip contains a selection {{ $bookmaker?->name }} does not list for an automatic code. Remove the unsupported pick or switch bookmaker.
                                         @endif
                                     </p>
                                 </div>
@@ -202,51 +184,27 @@
                                         <p class="text-[11px] font-semibold text-amber-200">Bookmaker codes are a Pro feature</p>
                                     </div>
                                     <p class="mt-1.5 text-[10px] leading-relaxed text-amber-100/70">
-                                        Your current plan can keep building slips and copying selections manually. Upgrade to Pro to let Betly request a confirmed code automatically.
+                                        Upgrade to Pro to let Betly request and confirm the bookmaker code automatically.
                                     </p>
                                     <a href="{{ route('pricing') }}" class="btn-primary btn-sm mt-3">Upgrade to Pro</a>
                                 </div>
-                                <div class="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-4">
-                                    <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">How to transfer manually</p>
-                                    <p class="mt-2 text-xs leading-relaxed text-slate-300">{{ $manualInstructions }}</p>
-                                    <div class="mt-3 flex flex-wrap gap-2">
-                                        <button type="button" x-data="copyButton(@js($selectionText))" @click="copy()" class="btn-secondary btn-sm"><i data-lucide="copy" class="h-3.5 w-3.5"></i> <span x-text="copied ? 'Copied' : 'Copy selections'">Copy selections</span></button>
-                                        <a href="{{ route('slips.selections', $slip->share_token) }}" class="btn-ghost btn-sm"><i data-lucide="download" class="h-3.5 w-3.5"></i> Download list</a>
-                                        <a href="{{ $bookmaker->betting_url ?? $bookmaker->website_url }}" target="_blank" rel="noopener noreferrer" class="btn-ghost btn-sm">Open {{ $bookmaker->name }} <i data-lucide="external-link" class="h-3.5 w-3.5"></i></a>
-                                    </div>
-                                </div>
-                            @else
-                                @if ($instructions || ! $slipDirect)
-                                    <div class="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-4">
-                                        <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">How to transfer manually</p>
-                                        <p class="mt-2 text-xs leading-relaxed text-slate-300">{{ $instructions ?? $manualInstructions }}</p>
-                                        <div class="mt-3 flex flex-wrap gap-2">
-                                            <button type="button" x-data="copyButton(@js($selectionText))" @click="copy()" class="btn-secondary btn-sm"><i data-lucide="copy" class="h-3.5 w-3.5"></i> <span x-text="copied ? 'Copied' : 'Copy selections'">Copy selections</span></button>
-                                            <a href="{{ route('slips.selections', $slip->share_token) }}" class="btn-ghost btn-sm"><i data-lucide="download" class="h-3.5 w-3.5"></i> Download list</a>
-                                            <a href="{{ $bookmaker->betting_url ?? $bookmaker->website_url }}" target="_blank" rel="noopener noreferrer" class="btn-ghost btn-sm">Open {{ $bookmaker->name }} <i data-lucide="external-link" class="h-3.5 w-3.5"></i></a>
-                                        </div>
-                                    </div>
-                                @endif
-                                @if (! $manualFinal)
-                                    <form method="POST" action="{{ route('slips.generate', $slip->share_token) }}" data-ajax="true" class="mt-4">
-                                        @csrf
-                                        <button type="submit" class="btn-primary w-full" onclick="window.setButtonLoading(this)">
-                                            <i data-lucide="wand-2" class="h-4 w-4"></i>
-                                            @if ($slipDirect)
-                                                Generate {{ $bookmaker?->name }} Code
-                                            @else
-                                                Prepare {{ $bookmaker?->name }} Manual Transfer
-                                            @endif
-                                        </button>
-                                        <p class="mt-2 text-center text-[9px] text-slate-600">
-                                            @if ($slipDirect)
-                                                This can take up to 30 seconds while {{ $bookmaker?->name }} checks its live fixture list. It is shown only after {{ $bookmaker?->name }} confirms it.
-                                            @else
-                                                This slip uses a market the bookmaker does not list directly. This action confirms the manual fallback — no fake code is returned.
-                                            @endif
-                                        </p>
-                                    </form>
-                                @endif
+                            @endif
+
+                            @if ($premium && $canAttemptCode)
+                                <form method="POST" action="{{ route('slips.generate', $slip->share_token) }}" data-ajax="true" class="mt-4">
+                                    @csrf
+                                    <button type="submit" class="btn-primary w-full" onclick="window.setButtonLoading(this)">
+                                        <i data-lucide="wand-2" class="h-4 w-4"></i>
+                                        @if ($failed)
+                                            Retry automatic {{ $bookmaker?->name }} code
+                                        @else
+                                            Generate {{ $bookmaker?->name }} code automatically
+                                        @endif
+                                    </button>
+                                    <p class="mt-2 text-center text-[9px] text-slate-600">
+                                        This can take up to 30 seconds while {{ $bookmaker?->name }} checks its live fixture list. The code is shown only after {{ $bookmaker?->name }} confirms it.
+                                    </p>
+                                </form>
                             @endif
                         </div>
                     @endif
@@ -259,7 +217,7 @@
                             <h2 class="font-display text-[16px] font-bold text-white">Change bookmaker</h2>
                         </div>
                         <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
-                            Switch this slip to a bookmaker that can generate a real code for every selection. Manual-only options are hidden.
+                            Switch this slip to a bookmaker that can generate the code automatically for every selection.
                         </p>
                         <div class="mt-3 grid gap-2 sm:grid-cols-2">
                             @foreach ($directBookmakers as $option)
@@ -309,7 +267,13 @@
                                 <div class="flex min-w-0 flex-1 items-center gap-3">
                                     <span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/[0.04] font-mono text-[10px] text-slate-500">{{ $loop->iteration }}</span>
                                     <div class="min-w-0">
-                                        <p class="truncate text-sm font-semibold text-white">{{ $selection->home_team_name }} <span class="text-slate-500">vs</span> {{ $selection->away_team_name }}</p>
+                                        <p class="truncate text-sm font-semibold text-white">
+                                            @if ($selection->fixture?->status?->isFinished())
+                                                <a href="{{ route('results.show', $selection->fixture) }}" class="hover:text-electric-300 hover:underline">{{ $selection->home_team_name }} <span class="text-slate-500">vs</span> {{ $selection->away_team_name }}</a>
+                                            @else
+                                                {{ $selection->home_team_name }} <span class="text-slate-500">vs</span> {{ $selection->away_team_name }}
+                                            @endif
+                                        </p>
                                         <p class="mt-0.5 text-[10px] text-slate-500">{{ $selection->league_name }} · {{ $selection->kickoff_at?->format('D j M, H:i') }}</p>
                                     </div>
                                 </div>
@@ -317,6 +281,9 @@
                                     <div class="text-right">
                                         <p class="text-xs font-medium text-white">{{ $selection->outcome_label }}</p>
                                         <p class="text-[10px] text-slate-500">{{ $selection->market_name }}</p>
+                                        @if ($selection->prediction?->result)
+                                            <span class="badge mt-1 {{ $selection->prediction->result->status->badgeClasses() }}">{{ $selection->prediction->result->status->label() }}</span>
+                                        @endif
                                     </div>
                                     <div class="text-right">
                                         <p class="font-mono text-sm font-bold text-electric-300">{{ number_format((float) $selection->probability, 1) }}%</p>
@@ -362,7 +329,7 @@
                         <p class="text-xs font-semibold text-white">Honesty guarantee</p>
                     </div>
                     <p class="mt-2 text-[11px] leading-relaxed text-slate-400">
-                        Betly never invents a booking code. A code is shown only when the bookmaker's own system confirms it. If direct access is unavailable, the slip becomes a manual transfer list.
+                        Betly never invents a booking code. A code is shown only when the bookmaker's own system confirms it, and slip creation requests the code automatically.
                     </p>
                     <a href="{{ route('bookmakers.index') }}" class="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-electric-300 hover:text-electric-200">How bookmaker codes work <i data-lucide="arrow-right" class="h-3 w-3"></i></a>
                 </div>

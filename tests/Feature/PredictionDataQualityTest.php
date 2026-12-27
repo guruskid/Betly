@@ -164,7 +164,7 @@ class PredictionDataQualityTest extends TestCase
             ->assertDontSee('Home Win');
     }
 
-    public function test_a_live_match_without_data_is_hidden(): void
+    public function test_a_live_match_without_reliable_data_is_hidden_from_the_live_board(): void
     {
         $this->seed();
 
@@ -203,7 +203,10 @@ class PredictionDataQualityTest extends TestCase
         $this->get(route('live.index'))
             ->assertOk()
             ->assertSee($solid->homeTeam->name)
-            ->assertDontSee($thin->homeTeam->name);
+            ->assertDontSee($thin->homeTeam->name)
+            ->assertSee('Away Win')
+            ->assertDontSee('Home Win')
+            ->assertDontSee('No pre-match pick published');
     }
 
     public function test_a_deep_link_to_an_insufficient_data_fixture_is_honoured(): void

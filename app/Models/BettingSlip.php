@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'uuid', 'user_id', 'bookmaker_integration_id', 'status', 'code', 'code_status',
-    'code_generated_at', 'expires_at', 'selections_count', 'total_odds', 'share_token', 'meta',
+    'code_generated_at', 'expires_at', 'settled_at', 'selections_count', 'total_odds', 'share_token', 'meta',
 ])]
 class BettingSlip extends Model
 {
@@ -25,6 +25,7 @@ class BettingSlip extends Model
             'code_status' => BookingCodeStatus::class,
             'code_generated_at' => 'datetime',
             'expires_at' => 'datetime',
+            'settled_at' => 'datetime',
             'total_odds' => 'decimal:3',
             'meta' => 'array',
         ];

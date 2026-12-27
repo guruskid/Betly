@@ -71,6 +71,25 @@ class MarketOddsResolver
             }
         }
 
+        if (is_array($payload['basketball_odds'] ?? null)) {
+            foreach ($payload['basketball_odds'] as $slug => $odds) {
+                if (! is_array($odds)) {
+                    continue;
+                }
+
+                $markets = array_filter([
+                    'point_spread' => is_array($odds['point_spread_odds'] ?? null) ? $odds['point_spread_odds'] : null,
+                    'total_points' => is_array($odds['total_points_odds'] ?? null) ? $odds['total_points_odds'] : null,
+                    'team_points' => is_array($odds['home_team_points_odds'] ?? null) ? $odds['home_team_points_odds'] : null,
+                    'total_free_throws' => is_array($odds['free_throws_odds'] ?? null) ? $odds['free_throws_odds'] : null,
+                ]);
+
+                if ($markets !== []) {
+                    $sources[] = ['basketball:'.$slug, ['markets' => $markets]];
+                }
+            }
+        }
+
         return $sources;
     }
 

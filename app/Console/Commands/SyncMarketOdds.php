@@ -6,13 +6,14 @@ use App\Models\Fixture;
 use App\Services\Bookmakers\Bet9jaBooker;
 use App\Services\Bookmakers\BetKingBooker;
 use App\Services\Bookmakers\SportyBetBooker;
+use App\Services\Prediction\PredictionService;
 use Carbon\Carbon;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Throwable;
 
-#[Signature('betly:sync-market-odds {--days=7 : Days ahead to enrich} {--limit=120 : Maximum fixtures per run}')]
+#[Signature('betly:sync-market-odds {--days=7 : Days ahead to enrich} {--limit=120 : Maximum fixtures per run} {--sport= : Only crawl one sport} {--force : Refresh even recently crawled fixtures}')]
 #[Description('Attach current bookmaker odds to upcoming fixtures for live model features.')]
 class SyncMarketOdds extends Command
 {
@@ -20,16 +21,24 @@ class SyncMarketOdds extends Command
         Bet9jaBooker $bet9ja,
         BetKingBooker $betKing,
         SportyBetBooker $sportyBet,
+        PredictionService $predictions,
     ): int {
-        $days = max(1, min(30, (int) $this->option('days')));
-        $limit = max(1, min(500, (int) $this->option('limit')));
+        $days = max(1, min(45, (int) $this->option('days')));
+        $limit = max(1, min(5000, (int) $this->option('limit')));
+        $sportFilter = strtolower(trim((string) $this->option('sport')));
+        $force = (bool) $this->option('force');
 
         $fixtures = Fixture::query()
             ->upcoming()
             ->real()
             ->whereBetween('kickoff_at', [now(), now()->addDays($days)])
+            ->when($sportFilter !== '', fn ($query) => $query->whereRaw('LOWER(sport) = ?', [$sportFilter]))
             ->get()
-            ->filter(function (Fixture $fixture): bool {
+            ->filter(function (Fixture $fixture) use ($force): bool {
+                if ($force) {
+                    return true;
+                }
+
                 $payload = $fixture->external_payload ?? [];
                 $map = data_get($payload, 'odds_bookmakers');
 
@@ -38,6 +47,15 @@ class SyncMarketOdds extends Command
 
                     return ! is_string($attempted)
                         || Carbon::parse($attempted)->lt(now()->subMinutes(30));
+                }
+
+                $allComplete = collect($map)->every(
+                    fn (mixed $snapshot): bool => is_array($snapshot)
+                        && ($snapshot['markets_complete'] ?? false) === true,
+                );
+
+                if (! $allComplete) {
+                    return true;
                 }
 
                 $updated = data_get($payload, 'odds_updated_at');
@@ -57,6 +75,37 @@ class SyncMarketOdds extends Command
 
         $updated = 0;
         $missing = 0;
+        $bet9jaAvailable = true;
+        $sportyBetAvailable = true;
+
+        // Bulk-crawl the full SportyBet market card once for the whole batch.
+        // Only basketball/boxing use the sport-specific parsers.
+        $bulkSportyFixtures = $fixtures->reject(
+            fn (Fixture $fixture): bool => in_array(strtolower((string) $fixture->sport), ['basketball', 'boxing'], true),
+        )->values();
+        $sportyBetBulk = [];
+        $sportyBetBulkLoaded = false;
+
+        if ($bulkSportyFixtures->isNotEmpty()) {
+            try {
+                $sportyBetBulk = $sportyBet->marketOddsForFixtures($bulkSportyFixtures);
+                $sportyBetBulkLoaded = $sportyBetBulk !== [];
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        $betKingBulk = [];
+        $betKingBulkLoaded = false;
+
+        if ($bulkSportyFixtures->isNotEmpty()) {
+            try {
+                $betKingBulk = $betKing->marketOddsForFixtures($bulkSportyFixtures);
+                $betKingBulkLoaded = $betKingBulk !== [];
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
 
         foreach ($fixtures as $fixture) {
             if (strtolower((string) $fixture->sport) === 'boxing') {
@@ -78,6 +127,7 @@ class SyncMarketOdds extends Command
                     $payload = $fixture->external_payload ?? [];
                     $payload['odds_attempted_at'] = now()->toIso8601String();
                     $fixture->forceFill(['external_payload' => $payload])->save();
+                    $predictions->refreshOddsForFixture($fixture->fresh());
                     $missing++;
 
                     continue;
@@ -88,6 +138,7 @@ class SyncMarketOdds extends Command
                 $payload['odds_source'] = array_key_first($basketball);
                 $payload['odds_updated_at'] = now()->toIso8601String();
                 $fixture->forceFill(['external_payload' => $payload])->save();
+                $predictions->refreshOddsForFixture($fixture->fresh());
                 $updated++;
 
                 continue;
@@ -96,20 +147,70 @@ class SyncMarketOdds extends Command
             // Verify all three bookmakers: a line only one of them hides is
             // still playable elsewhere, but knowing who offers what is what
             // keeps Keystone honest.
-            $bet9jaOdds = $this->safe(fn () => $bet9ja->marketOddsFor($fixture));
-            $betKingOdds = $this->safe(fn () => $betKing->goalLineOddsFor($fixture));
-            $sportyBetOdds = $this->safe(fn () => $sportyBet->goalLineOddsFor($fixture));
+            $previous = data_get($fixture->external_payload ?? [], 'odds_bookmakers', []);
+            $previous = is_array($previous) ? $previous : [];
 
+            $bet9jaOdds = null;
+            $betKingOdds = null;
+            $sportyBetOdds = null;
+            $bet9jaErrored = ! $bet9jaAvailable;
+            $betKingErrored = false;
+            $sportyBetErrored = ! $sportyBetAvailable;
+
+            if ($bet9jaAvailable) {
+                try {
+                    $bet9jaOdds = $bet9ja->marketOddsFor($fixture);
+                } catch (Throwable $exception) {
+                    // Bet9ja rejects non-Nigerian datacenter IPs with HTTP 403.
+                    // Skip it for the rest of this crawl instead of paying that
+                    // timeout on every fixture.
+                    $bet9jaAvailable = false;
+                    $bet9jaErrored = true;
+                    report($exception);
+                }
+            }
+
+            try {
+                if ($betKingBulkLoaded) {
+                    $betKingOdds = $betKingBulk[$fixture->id] ?? null;
+                } else {
+                    $betKingOdds = $betKing->goalLineOddsFor($fixture);
+                }
+            } catch (Throwable $exception) {
+                $betKingErrored = true;
+                report($exception);
+            }
+
+            if ($sportyBetAvailable) {
+                if ($sportyBetBulkLoaded) {
+                    $sportyBetOdds = $sportyBetBulk[$fixture->id] ?? null;
+                } else {
+                    try {
+                        $sportyBetOdds = $sportyBet->marketOddsFor($fixture);
+                    } catch (Throwable $exception) {
+                        $sportyBetAvailable = false;
+                        $sportyBetErrored = true;
+                        report($exception);
+                    }
+                }
+            }
+
+            // A temporary timeout or rate limit must not wipe out a bookmaker
+            // snapshot we already verified; keep the previous answer for that
+            // bookmaker until the next successful crawl. A clean null answer
+            // means the bookmaker is not listing the fixture, so drop it.
             $bookmakers = array_filter([
-                'bet9ja' => $bet9jaOdds,
-                'betking' => $betKingOdds,
-                'sportybet' => $sportyBetOdds,
+                'bet9ja' => $bet9jaOdds ?? ($bet9jaErrored && is_array($previous['bet9ja'] ?? null) ? $previous['bet9ja'] : null),
+                'betking' => $betKingOdds ?? ($betKingErrored && is_array($previous['betking'] ?? null) ? $previous['betking'] : null),
+                'sportybet' => $sportyBetOdds ?? ($sportyBetErrored && is_array($previous['sportybet'] ?? null) ? $previous['sportybet'] : null),
             ]);
 
             if ($bookmakers === []) {
                 $payload = $fixture->external_payload ?? [];
+                unset($payload['odds'], $payload['odds_source'], $payload['odds_bookmakers'], $payload['odds_updated_at']);
                 $payload['odds_attempted_at'] = now()->toIso8601String();
                 $fixture->forceFill(['external_payload' => $payload])->save();
+                $predictions->refreshOddsForFixture($fixture->fresh());
                 $missing++;
 
                 continue;
@@ -122,7 +223,14 @@ class SyncMarketOdds extends Command
             $payload['odds_updated_at'] = now()->toIso8601String();
 
             $fixture->forceFill(['external_payload' => $payload])->save();
+            $predictions->refreshOddsForFixture($fixture->fresh());
             $updated++;
+        }
+
+        // Keep published predictions aligned with the freshly crawled market
+        // list and remove any pick the bookmakers stopped listing.
+        if ($updated > 0 || $missing > 0) {
+            $predictions->repairUnlockedRecommendations();
         }
 
         $this->table(

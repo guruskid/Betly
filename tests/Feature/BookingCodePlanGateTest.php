@@ -78,7 +78,7 @@ class BookingCodePlanGateTest extends TestCase
         $this->actingAs($user)
             ->get(route('slips.show', $slip->share_token))
             ->assertOk()
-            ->assertSee('Generate BetKing Code')
+            ->assertSee('Generate BetKing code automatically')
             ->assertDontSee('Upgrade to Pro');
     }
 

@@ -192,7 +192,12 @@ class AutoPickService
                     }
 
                     if ($hasEnabledBookmakers
-                        && ! $this->bookmakers->supportsDirectCode($fixture, (string) $market->code)) {
+                        && ! $this->bookmakers->supportsDirectSelection(
+                            $fixture,
+                            (string) $market->code,
+                            $prediction->outcome_code,
+                            $prediction->line,
+                        )) {
                         return false;
                     }
 

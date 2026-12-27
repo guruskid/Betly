@@ -233,6 +233,39 @@ class PredictionHistoryTest extends TestCase
             ->assertSee('Won');
     }
 
+    public function test_results_search_matches_separator_and_hyphen_variants(): void
+    {
+        $fixture = Fixture::factory()->create(['kickoff_at' => now()->subHour()]);
+
+        PredictionHistory::query()->create([
+            'fixture_id' => $fixture->id,
+            'fixture_label' => 'Emirates Club vs Dibba Al Hisn',
+            'league_name' => 'UAE Division 1',
+            'market_name' => 'Double Chance',
+            'market_category' => 'result',
+            'outcome_label' => 'Home or Away',
+            'probability' => 74.61,
+            'confidence' => 'high',
+            'status' => 'lost',
+            'is_primary' => true,
+            'kickoff_at' => now()->subHour(),
+            'settled_at' => now(),
+            'snapshot' => ['actual_outcome' => 'Draw'],
+        ]);
+
+        $this->get(route('results.index', ['q' => 'Emirates Club - Dibba Al-Hisn']))
+            ->assertOk()
+            ->assertSee('Emirates Club vs Dibba Al Hisn');
+
+        $this->get(route('results.index', ['q' => 'Dibba Al-Hisn']))
+            ->assertOk()
+            ->assertSee('Emirates Club vs Dibba Al Hisn');
+
+        $this->get(route('results.index', ['q' => 'Emirates Club FC vs Dibba Al Hisn FC']))
+            ->assertOk()
+            ->assertSee('Emirates Club vs Dibba Al Hisn');
+    }
+
     public function test_match_result_page_is_only_available_for_finished_matches(): void
     {
         $fixture = Fixture::factory()->create(['status' => FixtureStatus::Scheduled]);

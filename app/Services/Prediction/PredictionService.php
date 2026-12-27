@@ -300,7 +300,7 @@ class PredictionService
      * by older value-gate builds and acts as a scheduled safety net so a bad
      * recommendation can never stay live on the board.
      *
-     * @return array{fixtures: int, changed_predictions: int, recommended: int, cleared: int, stale_pending_history: int}
+     * @return array{fixtures: int, changed_predictions: int, recommended: int, cleared: int, removed_predictions: int, stale_pending_history: int}
      */
     public function repairUnlockedRecommendations(bool $apply = true): array
     {
@@ -309,6 +309,7 @@ class PredictionService
             'changed_predictions' => 0,
             'recommended' => 0,
             'cleared' => 0,
+            'removed_predictions' => 0,
             'stale_pending_history' => 0,
         ];
 
@@ -332,9 +333,40 @@ class PredictionService
 
                     $result['fixtures']++;
                     $recommendedPredictions = collect();
+                    $removedIds = collect();
+                    $historyChanged = false;
 
                     foreach ($groups as $marketPredictions) {
                         $marketCode = (string) ($marketPredictions->first()->market?->code ?? '');
+                        $unsupported = $marketPredictions->reject(
+                            fn (Prediction $prediction): bool => $this->bookmakerSupportsOutcome(
+                                $fixture,
+                                $marketCode,
+                                (string) $prediction->outcome_code,
+                                $prediction->line,
+                            ),
+                        );
+
+                        if ($unsupported->isNotEmpty()) {
+                            $unsupportedIds = $unsupported->pluck('id');
+                            $removedIds = $removedIds->merge($unsupportedIds);
+
+                            if ($unsupported->where('is_recommended', true)->isNotEmpty()) {
+                                $historyChanged = true;
+                            }
+
+                            $result['removed_predictions'] += $unsupported->count();
+                            $result['cleared'] += $unsupported->where('is_recommended', true)->count();
+
+                            $marketPredictions = $marketPredictions
+                                ->whereNotIn('id', $unsupportedIds)
+                                ->values();
+
+                            if ($marketPredictions->isEmpty()) {
+                                continue;
+                            }
+                        }
+
                         $reliable = $marketPredictions->contains(fn (Prediction $prediction): bool => $prediction->data_quality === null
                             || (float) $prediction->data_quality >= $minimumQuality);
                         $hasOdds = $marketPredictions->contains(fn (Prediction $prediction): bool => $prediction->odds !== null);
@@ -350,6 +382,8 @@ class PredictionService
                             $hasOdds,
                             $requireOdds,
                             $fixture,
+                            $top->outcome_code,
+                            $top->line,
                         ) ? $top : null;
 
                         if ($shouldRecommend !== null) {
@@ -364,6 +398,7 @@ class PredictionService
                             }
 
                             $result['changed_predictions']++;
+                            $historyChanged = true;
 
                             if ($isRecommended) {
                                 $result['recommended']++;
@@ -382,14 +417,89 @@ class PredictionService
                         continue;
                     }
 
-                    foreach ($recommendedPredictions as $prediction) {
-                        $this->archivePendingHistory($prediction, $fixture, false);
+                    if ($removedIds->isNotEmpty()) {
+                        foreach ($removedIds->chunk(500) as $batch) {
+                            $batchIds = $batch->values()->all();
+                            PredictionHistory::query()
+                                ->whereIn('prediction_id', $batchIds)
+                                ->where('status', PredictionStatus::Pending->value)
+                                ->delete();
+                            Prediction::query()->whereIn('id', $batchIds)->delete();
+                        }
                     }
 
-                    PredictionHistory::markPrimaryForFixture($fixture);
-                    $result['stale_pending_history'] += PredictionHistory::pruneStalePendingForFixture($fixture);
+                    if ($historyChanged) {
+                        foreach ($recommendedPredictions as $prediction) {
+                            $this->archivePendingHistory($prediction, $fixture, false);
+                        }
+
+                        PredictionHistory::markPrimaryForFixture($fixture);
+                        $result['stale_pending_history'] += PredictionHistory::pruneStalePendingForFixture($fixture);
+                    }
                 }
             });
+
+        // Also drop excluded recommendations from locked/finished fixtures so
+        // markets we cannot settle never stay as a public headline result.
+        $excludedMarkets = array_values((array) config('betly.never_recommend_markets', []));
+        $excludedOutcomes = (array) config('betly.never_recommend_outcomes', []);
+        $excludedPredictions = Prediction::query()
+            ->where('is_recommended', true)
+            ->where(function ($query) use ($excludedMarkets, $excludedOutcomes): void {
+                $query->where(function ($inner) use ($excludedMarkets, $excludedOutcomes): void {
+                    if ($excludedMarkets !== []) {
+                        $inner->whereHas('market', fn ($market) => $market->whereIn('code', $excludedMarkets));
+                    }
+
+                    foreach ($excludedOutcomes as $marketCode => $outcomes) {
+                        $outcomes = array_values((array) $outcomes);
+
+                        if ($outcomes === []) {
+                            continue;
+                        }
+
+                        $inner->orWhere(function ($outcome) use ($marketCode, $outcomes): void {
+                            $outcome->whereHas('market', fn ($market) => $market->where('code', $marketCode))
+                                ->whereIn('outcome_code', $outcomes);
+                        });
+                    }
+                });
+            })
+            ->get(['id', 'fixture_id']);
+
+        if ($excludedPredictions->isNotEmpty()) {
+            $result['changed_predictions'] += $excludedPredictions->count();
+            $result['cleared'] += $excludedPredictions->count();
+
+            if ($apply) {
+                $excludedIds = $excludedPredictions->pluck('id');
+                Prediction::query()->whereIn('id', $excludedIds)->update(['is_recommended' => false]);
+                PredictionHistory::query()->whereIn('prediction_id', $excludedIds)->delete();
+
+                if ($excludedMarkets !== []) {
+                    $staleHistoryIds = PredictionHistory::query()
+                        ->get(['id', 'snapshot'])
+                        ->filter(fn (PredictionHistory $history): bool => in_array(
+                            (string) ($history->snapshot['market_code'] ?? ''),
+                            $excludedMarkets,
+                            true,
+                        ))
+                        ->pluck('id');
+
+                    if ($staleHistoryIds->isNotEmpty()) {
+                        PredictionHistory::query()->whereIn('id', $staleHistoryIds)->delete();
+                    }
+                }
+
+                foreach ($excludedPredictions->pluck('fixture_id')->unique() as $fixtureId) {
+                    $fixture = Fixture::query()->find($fixtureId);
+
+                    if ($fixture !== null) {
+                        PredictionHistory::markPrimaryForFixture($fixture);
+                    }
+                }
+            }
+        }
 
         // Also clear orphaned pending rows left behind by older builds on
         // locked/finished fixtures, where the recommended pick can no longer
@@ -464,12 +574,29 @@ class PredictionService
                         ->update(['locked_at' => null]);
                 }
 
-                $outcomes = collect($marketPayload['outcomes'] ?? [])
+                $rawOutcomes = collect($marketPayload['outcomes'] ?? [])
                     ->filter(fn (array $outcome): bool => (float) ($outcome['probability'] ?? 0) > 0)
+                    ->values();
+
+                $outcomes = $rawOutcomes
+                    ->filter(fn (array $outcome): bool => $this->bookmakerSupportsOutcome(
+                        $fixture,
+                        (string) $market->code,
+                        (string) ($outcome['code'] ?? ''),
+                        isset($outcome['line']) && is_numeric($outcome['line']) ? (float) $outcome['line'] : null,
+                    ))
                     ->sortByDesc('probability')
                     ->values();
 
                 if ($outcomes->isEmpty()) {
+                    if ($rawOutcomes->isNotEmpty()) {
+                        Prediction::query()
+                            ->where('fixture_id', $fixture->id)
+                            ->where('prediction_market_id', $market->id)
+                            ->whereNull('locked_at')
+                            ->delete();
+                    }
+
                     continue;
                 }
 
@@ -707,6 +834,8 @@ class PredictionService
         }
 
         $confidence = PredictionConfidence::tryFrom((string) ($top['confidence'] ?? 'low')) ?? PredictionConfidence::Low;
+        $code = $top['code'] ?? null;
+        $line = isset($top['line']) && is_numeric($top['line']) ? (float) $top['line'] : null;
 
         if (! $this->shouldRecommendOutcome(
             $marketCode,
@@ -716,11 +845,11 @@ class PredictionService
             $prices !== [],
             $requireOdds,
             $fixture,
+            $code !== null ? (string) $code : null,
+            $line,
         )) {
             return null;
         }
-
-        $code = $top['code'] ?? null;
 
         return $code !== null ? (string) $code : null;
     }
@@ -737,12 +866,14 @@ class PredictionService
         bool $hasOdds,
         bool $requireOdds,
         ?Fixture $fixture = null,
+        ?string $outcomeCode = null,
+        ?float $line = null,
     ): bool {
         if (! $hasReliableData) {
             return false;
         }
 
-        if (! $this->supportsDirectRecommendation($marketCode, $fixture)) {
+        if (! $this->supportsDirectRecommendation($marketCode, $fixture, $outcomeCode, $line)) {
             return false;
         }
 
@@ -751,6 +882,12 @@ class PredictionService
         }
 
         if (in_array($marketCode, (array) config('betly.never_recommend_markets', ['correct_score', 'htft']), true)) {
+            return false;
+        }
+
+        $blockedOutcomes = (array) config('betly.never_recommend_outcomes.'.$marketCode, []);
+
+        if ($outcomeCode !== null && in_array($outcomeCode, $blockedOutcomes, true)) {
             return false;
         }
 
@@ -767,20 +904,118 @@ class PredictionService
      * still appear on the analysis board, but every headline pick and builder
      * recommendation must be something a user can act on.
      */
-    private function supportsDirectRecommendation(string $marketCode, ?Fixture $fixture = null): bool
-    {
+    /**
+     * Only store predictions for selections at least one enabled bookmaker
+     * actually lists for this fixture. This keeps every model output aligned
+     * with the bookmaker market instead of publishing unpriced selections.
+     */
+    private function bookmakerSupportsOutcome(
+        Fixture $fixture,
+        string $marketCode,
+        string $outcomeCode,
+        ?float $line = null,
+    ): bool {
+        if ($this->bookmakers->enabled()->isEmpty()) {
+            return true;
+        }
+
+        return $this->bookmakers->supportsDirectSelection(
+            $fixture,
+            $marketCode,
+            $outcomeCode,
+            $line,
+            false,
+        );
+    }
+
+    private function supportsDirectRecommendation(
+        string $marketCode,
+        ?Fixture $fixture = null,
+        ?string $outcomeCode = null,
+        ?float $line = null,
+    ): bool {
         if ($this->bookmakers->enabled()->isEmpty()) {
             return true;
         }
 
         if ($fixture !== null) {
             // Recommendations may cover far-future fixtures for analysis, so do
-            // not apply the 45-day booking window here. Fixture coverage and
-            // bookmaker market support still have to line up.
-            return $this->bookmakers->directBookmakersForFixture($fixture, $marketCode, false) !== [];
+            // not apply the 45-day booking window here. Fixture coverage, market
+            // support and the exact outcome/line all have to line up, otherwise
+            // the pick might not be playable at any bookmaker.
+            return $this->bookmakers->directBookmakersForSelection(
+                $fixture,
+                $marketCode,
+                $outcomeCode,
+                $line,
+                false,
+            ) !== [];
         }
 
         return in_array($marketCode, $this->bookmakers->directlyBookableMarketCodes(), true);
+    }
+
+    /**
+     * Refresh every unlocked prediction's displayed best odds, implied
+     * probability and value edge from the latest bookmaker market snapshots.
+     * Called after a bookmaker crawl so the model probability and the
+     * bookmaker price on screen always come from the same crawl.
+     */
+    public function refreshOddsForFixture(Fixture $fixture): int
+    {
+        $predictions = Prediction::query()
+            ->where('fixture_id', $fixture->id)
+            ->whereNull('locked_at')
+            ->with('market')
+            ->get();
+
+        if ($predictions->isEmpty()) {
+            return 0;
+        }
+
+        $payload = is_array($fixture->external_payload ?? null) ? $fixture->external_payload : [];
+        $updated = 0;
+
+        foreach ($predictions->groupBy(fn (Prediction $prediction): string => (string) ($prediction->market?->code ?? '')) as $marketCode => $group) {
+            if ($marketCode === '') {
+                continue;
+            }
+
+            $outcomeCodes = $group
+                ->pluck('outcome_code')
+                ->filter()
+                ->map(fn (mixed $code): string => (string) $code)
+                ->unique()
+                ->values()
+                ->all();
+
+            $prices = $this->oddsResolver->pricesFor($payload, $marketCode, $outcomeCodes);
+
+            foreach ($group as $prediction) {
+                $price = $prices[(string) $prediction->outcome_code]['odds'] ?? null;
+                $odds = $price !== null ? round((float) $price, 3) : null;
+                $implied = $odds !== null ? round(100 / $odds, 2) : null;
+                $edge = $odds !== null ? round((float) $prediction->probability - $implied, 2) : null;
+
+                $currentOdds = $prediction->odds !== null ? round((float) $prediction->odds, 3) : null;
+                $currentImplied = $prediction->implied_probability !== null ? round((float) $prediction->implied_probability, 2) : null;
+                $currentEdge = $prediction->value_edge !== null ? round((float) $prediction->value_edge, 2) : null;
+
+                if ($currentOdds === $odds && $currentImplied === $implied && $currentEdge === $edge) {
+                    continue;
+                }
+
+                $prediction->forceFill([
+                    'odds' => $odds,
+                    'implied_probability' => $implied,
+                    'value_edge' => $edge,
+                ])->save();
+
+                $updated++;
+            }
+        }
+
+        return $updated;
     }
 
     public function lockStartedPredictions(): int

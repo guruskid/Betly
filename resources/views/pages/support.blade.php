@@ -38,7 +38,7 @@
                     <div class="mt-4 grid gap-3 sm:grid-cols-2">
                         @foreach ([
                             ['Account & access', 'Sign-in, verification links, sessions, notifications and profile changes.'],
-                            ['Bookmaker codes', 'A code that will not load, a market that is missing, or help with the manual transfer list.'],
+                            ['Bookmaker codes', 'A code that will not load, or help with an automatic slip code.'],
                             ['Plans & billing', 'Subscription status, renewal questions and receipts handled by our payment provider.'],
                             ['Data requests', 'Access, correction, deletion or export requests under the Nigeria Data Protection Act 2023.'],
                         ] as $topic)

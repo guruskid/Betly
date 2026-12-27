@@ -13,7 +13,7 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::job(new SyncLiveScoresJob)
-    ->everyFiveMinutes()
+    ->everyMinute()
     ->withoutOverlapping()
     ->onOneServer()
     ->name('live-score-sync');
@@ -38,7 +38,7 @@ Schedule::command('betly:expire-booking-codes')
     ->onOneServer()
     ->name('booking-code-expiry');
 
-Schedule::command('betly:sync-market-odds --days=14 --limit=120')
+Schedule::command('betly:sync-market-odds --days=14 --limit=1500 --sport=football')
     ->everyThirtyMinutes()
     ->withoutOverlapping()
     ->onOneServer()
@@ -86,11 +86,10 @@ Schedule::command('betly:sync-api-football --no-live')
     ->when($apiFootballConfigured)
     ->name('api-football-fixtures');
 
-// SportAPI is the primary live feed, so API-Football only backs up the
-// competitions it supplements. Polling it every five minutes duplicated work
-// and burned a second quota.
+// SportAPI is the primary live feed; API-Football keeps the supplemented
+// competitions (and their in-play goals) current on each minute.
 Schedule::command('betly:sync-api-football --live-only')
-    ->everyThirtyMinutes()
+    ->everyMinute()
     ->withoutOverlapping()
     ->onOneServer()
     ->when($apiFootballConfigured)

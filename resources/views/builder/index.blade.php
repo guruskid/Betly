@@ -59,7 +59,7 @@
                             <p class="mt-1 text-[11px] leading-relaxed text-slate-500">Choose a target total odds and a match day. The model selects the strongest recommended calls up to your plan limit; review and remove any pick before creating a slip.</p>
                         </div>
                     </div>
-                    <span class="badge border-white/10 bg-white/[0.04] text-slate-400">Up to {{ $selectionLimit }} picks</span>
+                    <span class="badge border-white/10 bg-white/[0.04] text-slate-400">Up to {{ $selectionLimit >= PHP_INT_MAX ? 'unlimited' : $selectionLimit }} picks</span>
                 </div>
 
                 <form method="POST" action="{{ route('builder.auto-pick') }}" class="mt-4 grid gap-3 sm:grid-cols-2 sm:items-end">
@@ -161,6 +161,7 @@
                                         <span>{{ $fixture->kickoff_at->format('D j M, H:i') }}</span>
                                         <span>·</span>
                                         <span class="text-slate-400">{{ $prediction->market->name }}</span>
+                                        <x-market-help :market="$prediction->market" />
                                     </p>
                                 </div>
                             </div>
@@ -197,7 +198,7 @@
             <div class="surface p-5">
                 <div class="flex items-center justify-between">
                     <h2 class="font-display text-[18px] font-bold text-white">Your selections</h2>
-                    <span class="badge {{ $selections->count() > 0 ? 'border-electric-400/20 bg-electric-400/10 text-electric-300 ring-electric-400/20' : 'border-white/10 bg-white/[0.04] text-slate-400 ring-white/10' }}">{{ $selections->count() }}/{{ $selectionLimit }}</span>
+                    <span class="badge {{ $selections->count() > 0 ? 'border-electric-400/20 bg-electric-400/10 text-electric-300 ring-electric-400/20' : 'border-white/10 bg-white/[0.04] text-slate-400 ring-white/10' }}">{{ $selections->count() }}/{{ $selectionLimit >= PHP_INT_MAX ? '∞' : $selectionLimit }}</span>
                 </div>
 
                 @if (! $accountHasPremium)
@@ -211,7 +212,10 @@
                                 <div class="flex items-start justify-between gap-2">
                                     <div class="min-w-0">
                                         <p class="truncate text-[11px] font-semibold text-white">{{ $prediction->fixture->homeTeam->short_name ?: $prediction->fixture->homeTeam->name }} vs {{ $prediction->fixture->awayTeam->short_name ?: $prediction->fixture->awayTeam->name }}</p>
-                                        <p class="mt-0.5 truncate text-[10px] text-slate-500">{{ $prediction->market->name }}</p>
+                                        <p class="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-500">
+                                            <span class="truncate">{{ $prediction->market->name }}</span>
+                                            <x-market-help :market="$prediction->market" />
+                                        </p>
                                         <p class="mt-1 truncate text-xs text-slate-300">{{ $prediction->outcome_label }}</p>
                                     </div>
                                     <form method="POST" action="{{ route('builder.remove', $prediction) }}" data-ajax="true">
@@ -251,42 +255,71 @@
                 <form method="POST" action="{{ route('builder.store') }}" class="surface p-5">
                     @csrf
                     <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Create a bookmaker slip</p>
-                    <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">Choose a bookmaker that can create a real code for these selections. Only direct-code bookmakers are shown when available; if none can book the slip directly, manual-transfer options are listed instead.</p>
+                    <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">Choose a bookmaker that can create an automatic code for every selection. The code is generated and verified automatically when you create the slip.</p>
+
+                    @if ($errors->has('selections'))
+                        <div class="mt-3 flex items-start gap-2 rounded-lg border border-rose-400/20 bg-rose-500/[0.06] p-3">
+                            <i data-lucide="circle-alert" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300"></i>
+                            <p class="text-[10px] leading-relaxed text-rose-100/85">{{ $errors->first('selections') }}</p>
+                        </div>
+                    @endif
 
                     @php
                         $directBookmakers = $bookmakers->filter(fn ($bookmaker) => $bookmakerSupport[$bookmaker->slug]['supported'] ?? false)->values();
-                        $displayBookmakers = $directBookmakers->isNotEmpty() ? $directBookmakers : $bookmakers;
+                        $blockedBookmakers = $bookmakers->reject(fn ($bookmaker) => $bookmakerSupport[$bookmaker->slug]['supported'] ?? false)->values();
                     @endphp
 
-                    <div class="mt-3 grid gap-2">
-                        @foreach ($displayBookmakers as $bookmaker)
-                            @php
-                                $support = $bookmakerSupport[$bookmaker->slug] ?? ['supported' => true, 'missing' => []];
-                                $isDirect = $support['supported'];
-                            @endphp
-                            <button type="submit" name="bookmaker" value="{{ $bookmaker->slug }}" class="group flex items-center gap-3 rounded-xl border p-3 text-left transition hover:border-electric-400/30 hover:bg-electric-400/[0.04] {{ ($preferredBookmaker ?? '') === $bookmaker->slug ? 'border-electric-400/40 bg-electric-400/[0.08]' : 'border-white/10 bg-white/[0.02]' }}">
-                                @if ($bookmaker->logo_url)
-                                    <img src="{{ $bookmaker->logo_url }}" alt="{{ $bookmaker->name }}" class="h-6 w-auto">
-                                @else
-                                    <span class="text-xs font-semibold text-white">{{ $bookmaker->name }}</span>
-                                @endif
-                                <div class="ml-auto min-w-0 text-right">
-                                    @if ($isDirect)
-                                        <p class="text-[10px] font-semibold text-white">Create {{ $bookmaker->name }} slip</p>
-                                        <p class="text-[9px] text-slate-500">{{ app(\App\Services\Bookmakers\BookmakerManager::class)->driver($bookmaker)->supportsDirectBooking($bookmaker) ? 'Real code, verified automatically' : 'Manual transfer list' }}</p>
+                    @if ($directBookmakers->isNotEmpty())
+                        <div class="mt-3 grid gap-2">
+                            @foreach ($directBookmakers as $bookmaker)
+                                <button type="submit" name="bookmaker" value="{{ $bookmaker->slug }}" class="group flex items-center gap-3 rounded-xl border p-3 text-left transition hover:border-electric-400/30 hover:bg-electric-400/[0.04] {{ ($preferredBookmaker ?? '') === $bookmaker->slug ? 'border-electric-400/40 bg-electric-400/[0.08]' : 'border-white/10 bg-white/[0.02]' }}">
+                                    @if ($bookmaker->logo_url)
+                                        <img src="{{ $bookmaker->logo_url }}" alt="{{ $bookmaker->name }}" class="h-6 w-auto">
                                     @else
-                                        <p class="text-[10px] font-semibold text-white">Create {{ $bookmaker->name }} manual slip</p>
-                                        <p class="truncate text-[9px] text-amber-200/70" title="{{ implode(' · ', $support['missing']) }}">Manual transfer list — {{ \Illuminate\Support\Str::limit(implode(' · ', $support['missing']), 55) }}</p>
+                                        <span class="text-xs font-semibold text-white">{{ $bookmaker->name }}</span>
                                     @endif
-                                </div>
-                                <i data-lucide="{{ $isDirect ? 'arrow-right' : 'clipboard-list' }}" class="h-3.5 w-3.5 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-electric-300"></i>
-                            </button>
-                        @endforeach
-                    </div>
+                                    <div class="ml-auto min-w-0 text-right">
+                                        <p class="text-[10px] font-semibold text-white">Create {{ $bookmaker->name }} slip</p>
+                                        <p class="text-[9px] text-slate-500">{{ $bookmakerSupport[$bookmaker->slug]['missing'] === [] ? 'Code generated automatically' : 'Code generated automatically for supported picks' }}</p>
+                                    </div>
+                                    <i data-lucide="arrow-right" class="h-3.5 w-3.5 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-electric-300"></i>
+                                </button>
+                            @endforeach
+                        </div>
+                    @else
+                        <div class="mt-3 flex items-start gap-2 rounded-lg border border-amber-400/15 bg-amber-400/[0.05] p-3">
+                            <i data-lucide="triangle-alert" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300"></i>
+                            <p class="text-[9px] leading-relaxed text-amber-100/75">No single bookmaker can automatically create a code for every pick in this slip. Remove a pick that is not supported by your preferred bookmaker. Each bookmaker below shows exactly what needs removing.</p>
+                        </div>
+                    @endif
 
-                    <div class="mt-3 flex items-start gap-2 rounded-lg border border-amber-400/15 bg-amber-400/[0.05] p-2.5">
-                        <i data-lucide="triangle-alert" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300"></i>
-                        <p class="text-[9px] leading-relaxed text-amber-100/75">No booking code is invented. Codes come only from the bookmaker's own system; otherwise you receive a copy-ready manual transfer list.</p>
+                    @if ($blockedBookmakers->isNotEmpty())
+                        <div class="mt-3 space-y-2">
+                            <p class="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-500">Bookmaker status for this slip</p>
+                            @foreach ($blockedBookmakers as $bookmaker)
+                                @php $missing = $bookmakerSupport[$bookmaker->slug]['missing'] ?? []; @endphp
+                                <div class="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-[10px] font-semibold text-slate-200">{{ $bookmaker->name }}</span>
+                                        <span class="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[8px] font-semibold uppercase tracking-[0.06em] text-slate-400">{{ count($missing) }} unsupported</span>
+                                    </div>
+                                    <p class="mt-1.5 text-[9px] leading-relaxed text-slate-500">Remove these picks to create a {{ $bookmaker->name }} slip:</p>
+                                    <ul class="mt-1.5 space-y-1">
+                                        @foreach (array_slice($missing, 0, 4) as $item)
+                                            <li class="flex items-start gap-1.5 text-[9px] leading-relaxed text-amber-100/75"><span class="mt-1 h-1 w-1 shrink-0 rounded-full bg-amber-300/70"></span><span>{{ $item }}</span></li>
+                                        @endforeach
+                                        @if (count($missing) > 4)
+                                            <li class="text-[9px] text-slate-500">+{{ count($missing) - 4 }} more</li>
+                                        @endif
+                                    </ul>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+
+                    <div class="mt-3 flex items-start gap-2 rounded-lg border border-[#d7e5da]/50 bg-[#f1f7f2]/50 p-2.5">
+                        <i data-lucide="shield-check" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1d7047]"></i>
+                        <p class="text-[9px] leading-relaxed text-slate-500">Betly never invents a booking code. It is shown only after the bookmaker's own system confirms it.</p>
                     </div>
                 </form>
             @endif

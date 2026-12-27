@@ -43,11 +43,15 @@ class MobileApiTest extends TestCase
             'prediction_market_id' => $premiumMarket->id,
             'outcome_label' => '2-1',
         ]);
+        $historyFixture = Fixture::factory()->create([
+            'kickoff_at' => now()->subDay(),
+            'status' => FixtureStatus::Finished,
+        ]);
         PredictionHistory::create([
-            'fixture_id' => $fixture->id,
-            'league_id' => $fixture->league_id,
-            'fixture_label' => $fixture->fixtureLabel(),
-            'league_name' => $fixture->league->name,
+            'fixture_id' => $historyFixture->id,
+            'league_id' => $historyFixture->league_id,
+            'fixture_label' => $historyFixture->fixtureLabel(),
+            'league_name' => $historyFixture->league->name,
             'market_name' => $freeMarket->name,
             'market_category' => $freeMarket->category,
             'outcome_label' => 'Home Win',
@@ -55,22 +59,22 @@ class MobileApiTest extends TestCase
             'confidence' => 'high',
             'status' => 'won',
             'is_primary' => true,
-            'kickoff_at' => $fixture->kickoff_at,
+            'kickoff_at' => $historyFixture->kickoff_at,
             'settled_at' => now(),
             'snapshot' => ['market_code' => $freeMarket->code],
         ]);
         PredictionHistory::create([
-            'fixture_id' => $fixture->id,
-            'league_id' => $fixture->league_id,
-            'fixture_label' => $fixture->fixtureLabel(),
-            'league_name' => $fixture->league->name,
+            'fixture_id' => $historyFixture->id,
+            'league_id' => $historyFixture->league_id,
+            'fixture_label' => $historyFixture->fixtureLabel(),
+            'league_name' => $historyFixture->league->name,
             'market_name' => $premiumMarket->name,
             'market_category' => $premiumMarket->category,
             'outcome_label' => '2-1',
             'probability' => 21,
             'confidence' => 'low',
             'status' => 'lost',
-            'kickoff_at' => $fixture->kickoff_at,
+            'kickoff_at' => $historyFixture->kickoff_at,
             'settled_at' => now()->subDay(),
             'snapshot' => ['market_code' => $premiumMarket->code],
         ]);
@@ -181,6 +185,23 @@ class MobileApiTest extends TestCase
                 'snapshot' => ['market_code' => $market->code],
             ]);
         }
+
+        PredictionHistory::create([
+            'fixture_id' => Fixture::factory()->create(['kickoff_at' => now()->addDay()])->id,
+            'league_id' => $fixture->league_id,
+            'fixture_label' => 'Future Postponed Match',
+            'league_name' => $fixture->league->name,
+            'market_name' => $market->name,
+            'market_category' => $market->category,
+            'outcome_label' => 'Future Void',
+            'probability' => 60,
+            'confidence' => 'medium',
+            'status' => 'void',
+            'is_primary' => true,
+            'kickoff_at' => now()->addDay(),
+            'settled_at' => now(),
+            'snapshot' => ['market_code' => $market->code],
+        ]);
 
         $this->getJson('/api/v1/mobile/history')
             ->assertOk()
@@ -523,11 +544,12 @@ class MobileApiTest extends TestCase
     {
         $this->seed();
         $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
-        $premium = PredictionMarket::where('code', 'correct_score')->firstOrFail();
+        $premium = PredictionMarket::where('code', 'over_under_2_5')->firstOrFail();
         Prediction::factory()->create([
             'fixture_id' => $fixture->id,
             'prediction_market_id' => $premium->id,
-            'outcome_label' => '2-1',
+            'outcome_code' => 'over_2_5',
+            'outcome_label' => 'Over 2.5 Goals',
         ]);
         $user = User::factory()->create();
         app(SubscriptionService::class)->activate(
@@ -539,7 +561,7 @@ class MobileApiTest extends TestCase
             ->getJson("/api/v1/mobile/fixtures/{$fixture->id}")
             ->assertOk()
             ->assertJsonCount(1, 'data.predictions')
-            ->assertJsonPath('data.predictions.0.outcome_label', '2-1');
+            ->assertJsonPath('data.predictions.0.outcome_label', 'Over 2.5 Goals');
     }
 
     public function test_fixtures_feed_skips_scheduled_rows_whose_kickoff_has_passed(): void
@@ -622,6 +644,12 @@ class MobileApiTest extends TestCase
         ]);
         $this->reliablePrediction($halftime);
 
+        $unpredicted = Fixture::factory()->create([
+            'kickoff_at' => now()->subMinutes(20),
+            'status' => FixtureStatus::Live,
+            'minute' => 22,
+        ]);
+
         Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
         Fixture::factory()->finished();
 
@@ -631,6 +659,7 @@ class MobileApiTest extends TestCase
 
         $this->assertContains($live->id, $ids);
         $this->assertContains($halftime->id, $ids);
+        $this->assertNotContains($unpredicted->id, $ids);
         $this->assertCount(2, $ids);
     }
 
@@ -729,7 +758,7 @@ class MobileApiTest extends TestCase
         ]);
     }
 
-    public function test_mobile_unbookable_market_stays_analysis_only_and_never_becomes_best_pick(): void
+    public function test_mobile_unbookable_market_is_hidden_and_never_becomes_best_pick(): void
     {
         $this->seed();
 
@@ -738,7 +767,7 @@ class MobileApiTest extends TestCase
             'status' => FixtureStatus::Scheduled,
         ]);
         $matchResult = PredictionMarket::where('code', 'match_result')->firstOrFail();
-        $unbookable = PredictionMarket::where('code', 'ht_over_under_3_5')->firstOrFail();
+        $unbookable = PredictionMarket::where('code', 'set_winner')->firstOrFail();
 
         Prediction::factory()->create([
             'fixture_id' => $fixture->id,
@@ -752,8 +781,8 @@ class MobileApiTest extends TestCase
         Prediction::factory()->create([
             'fixture_id' => $fixture->id,
             'prediction_market_id' => $unbookable->id,
-            'outcome_code' => 'under_3_5',
-            'outcome_label' => 'Under 3.5 First-Half Goals',
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home',
             'probability' => 95,
             'data_quality' => 0.9,
             'is_recommended' => true,
@@ -776,9 +805,7 @@ class MobileApiTest extends TestCase
         $this->assertTrue($predictions['Home Win']['is_best']);
         $this->assertTrue($predictions['Home Win']['direct_bookable']);
 
-        $this->assertFalse($predictions['Under 3.5 First-Half Goals']['recommended']);
-        $this->assertFalse($predictions['Under 3.5 First-Half Goals']['is_best']);
-        $this->assertFalse($predictions['Under 3.5 First-Half Goals']['direct_bookable']);
+        $this->assertArrayNotHasKey('Home', $predictions->all());
     }
 
     public function test_saved_prediction_can_be_toggled_and_listed(): void

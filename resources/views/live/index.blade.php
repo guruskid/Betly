@@ -1,13 +1,13 @@
 @extends('layouts.app')
 
 @section('title', 'Live Sport Scores & Pre-Match Predictions | Betly')
-@section('description', 'Follow live sport scores across every enabled sport by team or league, check the current clock and open the pre-match model analysis for every match in play.')
+@section('description', 'Follow live sport scores across every enabled sport by team or league for matches with a published pre-match model pick.')
 
 @include('partials.meta')
 
 @php
     $liveFixtures = $fixtures->getCollection();
-    $matchCount = (int) ($summary->matches ?? $fixtures->total());
+    $matchCount = (int) ($summary->live_matches ?? $fixtures->total());
     $goalCount = (int) ($summary->goals ?? 0);
     $leagueCount = (int) ($summary->leagues ?? $liveFixtures->pluck('league_id')->unique()->count());
     $halfTimeCount = (int) ($summary->halftime ?? 0);
@@ -25,7 +25,7 @@
                     <span>Updated {{ now()->format('H:i') }}</span>
                 </div>
                 <h1 class="mt-1 font-display text-[26px] font-bold tracking-[-0.03em] text-[#f7f5ee]">Live scores</h1>
-                <p class="mt-1 max-w-xl text-[11px] leading-relaxed text-[#9ebbaa]">Every match that has kicked off across all sports in one feed. Follow the live clock, the current score and the pre-match call the model made before kick-off.</p>
+                <p class="mt-1 max-w-xl text-[11px] leading-relaxed text-[#9ebbaa]">Every live match with a published pre-match model pick, across all sports in one feed. Follow the live clock, the current score and the call the model made before kick-off.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <a href="{{ route('live.index') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/30 px-3 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/10">
@@ -78,7 +78,7 @@
         {{-- Live feed, all sports mixed --}}
         @if ($liveFixtures->isNotEmpty())
             <div class="mt-4 flex items-center justify-between gap-3 px-1">
-                <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-500">{{ number_format($matchCount) }} {{ \Illuminate\Support\Str::plural('match', $matchCount) }} in play across all sports</p>
+                <p class="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-500">{{ number_format($matchCount) }} live across all sports</p>
                 <p class="hidden items-center gap-1.5 text-[9px] text-slate-500 sm:flex"><span class="h-1.5 w-1.5 rounded-full bg-rose-400"></span> Clock refreshes automatically</p>
             </div>
 
@@ -90,12 +90,12 @@
 
             {{ $fixtures->links() }}
         @else
-            <x-empty-state class="mt-3" icon="activity" title="No matches in play" description="Nothing is live across any sport right now. Started games leave the prediction table, so check back here once the next fixtures kick off or browse the upcoming predictions." action-label="Upcoming predictions" :action-url="route('predictions.index')" />
+            <x-empty-state class="mt-3" icon="activity" title="No matches in play" description="No predicted matches are live across any sport right now. Started games leave the prediction table once they have a published pre-match pick, so check back here or browse the upcoming predictions." action-label="Upcoming predictions" :action-url="route('predictions.index')" />
         @endif
 
         <p class="mt-5 flex items-start gap-2 px-1 text-[10px] leading-relaxed text-slate-500">
             <i data-lucide="info" class="mt-0.5 h-3 w-3 shrink-0 text-slate-500"></i>
-            <span>Live scores are pulled from the fixture feed and refresh automatically every minute. Pre-match picks stay visible for reference and are not valid for in-play betting.</span>
+            <span>Live scores are pulled from the fixture feed and refresh automatically every 30 seconds. Only matches with a published pre-match pick are listed; picks are for reference and are not valid for in-play betting.</span>
         </p>
     </div>
 @endsection
@@ -103,7 +103,7 @@
 @push('scripts')
     <script>
         (() => {
-            const delay = 60000;
+            const delay = 30000;
             const schedule = () => {
                 window.setTimeout(() => {
                     const field = document.activeElement;

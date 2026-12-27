@@ -159,6 +159,8 @@ class BookingCodeResolver
         }
 
         $host = parse_url($url, PHP_URL_HOST) ?: '';
+        $isBet9ja = $integration->slug === 'bet9ja';
+        $isBetKing = $integration->slug === 'betking';
 
         $headers = [
             'Accept' => 'application/json, text/plain;q=0.9, text/html;q=0.8',
@@ -172,36 +174,56 @@ class BookingCodeResolver
             $headers['Origin'] = 'https://'.$host;
         }
 
+        if ($isBet9ja) {
+            // Bet9ja's edge rejects requests lacking the same browser headers
+            // its own sportsbook sends. Without these it returns a 403 HTML
+            // page even when the code is valid.
+            $headers = array_merge($headers, [
+                'Accept' => 'application/json, text/plain, */*',
+                'Accept-Language' => 'en-GB,en;q=0.9',
+                'Sec-Fetch-Dest' => 'empty',
+                'Sec-Fetch-Mode' => 'cors',
+                'Sec-Fetch-Site' => 'same-origin',
+            ]);
+        }
+
         $customHeaders = json_decode((string) ($integration->configuration['lookup_headers'] ?? ''), true);
 
         if (is_array($customHeaders)) {
             $headers = array_merge($headers, array_map('strval', $customHeaders));
         }
 
-        $isBetKing = $integration->slug === 'betking';
         $timeout = (int) ($integration->configuration['lookup_timeout'] ?? ($isBetKing ? 30 : 20));
         $connectTimeout = $isBetKing ? 10 : 5;
-        $attempts = $isBetKing ? 2 : 1;
+        $attempts = $isBetKing || $isBet9ja ? 2 : 1;
 
         $response = null;
         $lastError = null;
 
         for ($attempt = 1; $attempt <= $attempts; $attempt++) {
             try {
-                $response = Http::withHeaders($headers)
+                $pending = Http::withHeaders($headers)
                     ->connectTimeout($connectTimeout)
                     // BetKing's public lookup regularly takes 10s+ from
                     // outside Nigeria, so a single short timeout is unreliable.
-                    ->timeout($timeout)
-                    ->get($url);
-                break;
+                    ->timeout($timeout);
+
+                if ($isBet9ja) {
+                    $pending->withOptions(['version' => '2.0']);
+                }
+
+                $response = $pending->get($url);
+
+                if (! $isBet9ja || $response->successful() || $response->status() !== 403) {
+                    break;
+                }
             } catch (Throwable $exception) {
                 $lastError = $exception;
                 $response = null;
+            }
 
-                if ($attempt < $attempts) {
-                    usleep(250_000);
-                }
+            if ($attempt < $attempts) {
+                usleep(250_000);
             }
         }
 
@@ -221,12 +243,18 @@ class BookingCodeResolver
 
         try {
             if (! $response->successful()) {
-                $this->lookupFailure = 'Their lookup returned HTTP '.$response->status().'.';
+                $payload = $isBet9ja && $response->status() === 403
+                    ? $this->bet9jaReaderPayload($url, $code)
+                    : null;
 
-                return [];
+                if (! is_array($payload)) {
+                    $this->lookupFailure = 'Their lookup returned HTTP '.$response->status().'.';
+
+                    return [];
+                }
+            } else {
+                $payload = $response->json();
             }
-
-            $payload = $response->json();
 
             if (! is_array($payload)) {
                 $this->lookupFailure = 'Their lookup did not return a readable slip.';
@@ -239,6 +267,17 @@ class BookingCodeResolver
             if ($selections !== []) {
                 Cache::put($cacheKey, $selections, now()->addMinutes(10));
             } else {
+                if ($integration->slug === 'betking') {
+                    Log::warning('BetKing lookup returned no readable selections', [
+                        'code' => $code,
+                        'status' => data_get($payload, 'ResponseStatus'),
+                        'has_coupon' => is_array(data_get($payload, 'BookedCoupon')),
+                        'odds_count' => is_array(data_get($payload, 'BookedCoupon.Odds'))
+                            ? count((array) data_get($payload, 'BookedCoupon.Odds'))
+                            : null,
+                    ]);
+                }
+
                 $this->lookupFailure = $this->failureReason($payload, $integration);
             }
 
@@ -254,6 +293,62 @@ class BookingCodeResolver
 
             return [];
         }
+    }
+
+    /**
+     * Bet9ja blocks non-Nigerian datacenter egress with an HTTP 403 at its
+     * Akamai edge. When that happens, retry the same public coupon endpoint
+     * through the configured reader/proxy service and parse the JSON payload
+     * from its plain-text response.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function bet9jaReaderPayload(string $url, string $code): ?array
+    {
+        $readerUrl = rtrim((string) config('betly.bet9ja_lookup_reader_url', ''), '/');
+
+        if ($readerUrl === '' || ! str_starts_with($url, 'https://')) {
+            return null;
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'Accept' => 'text/plain',
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                    .'(KHTML, like Gecko) Chrome/122.0 Safari/537.36',
+            ])
+                ->connectTimeout(5)
+                ->timeout(25)
+                ->get($readerUrl.'/'.$url);
+        } catch (Throwable $exception) {
+            Log::warning('Bet9ja lookup reader did not respond', [
+                'code' => $code,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        if (! $response->successful()) {
+            Log::warning('Bet9ja lookup reader failed', [
+                'code' => $code,
+                'status' => $response->status(),
+            ]);
+
+            return null;
+        }
+
+        $body = $response->body();
+        $start = strpos($body, '{');
+        $end = strrpos($body, '}');
+
+        if ($start === false || $end === false || $end <= $start) {
+            return null;
+        }
+
+        $payload = json_decode(substr($body, $start, $end - $start + 1), true);
+
+        return is_array($payload) ? $payload : null;
     }
 
     /**
@@ -275,6 +370,23 @@ class BookingCodeResolver
             return 'Bet9ja said: '.$message.' (error '.$code.').';
         }
 
+        if ($integration->slug === 'betking') {
+            $responseStatus = (int) data_get($payload, 'ResponseStatus', 0);
+            $coupon = data_get($payload, 'BookedCoupon');
+
+            if ($responseStatus !== 1 || ! is_array($coupon)) {
+                return 'BetKing rejected the code itself. Double-check that you copied the full booking code (not a match or ticket code), that it is still active, and that it was created on BetKing.';
+            }
+
+            $odds = data_get($payload, 'BookedCoupon.Odds');
+
+            if (is_array($odds) && $odds === []) {
+                return 'BetKing returned this coupon with no selections. Create a fresh booking code on BetKing and try again.';
+            }
+
+            return 'The code opened but its selections could not be read. Paste the slip text below or create a fresh BetKing booking code.';
+        }
+
         if (filled($message)) {
             return 'They said: '.$message;
         }
@@ -290,7 +402,7 @@ class BookingCodeResolver
             $template = match ($integration->slug) {
                 'sportybet' => 'https://www.sportybet.com/api/ng/orders/share/{code}',
                 'betking' => 'https://www.betking.com/api/sports/v1/bet/Booked/{code}/en',
-                'bet9ja' => 'https://coupon.bet9ja.com/desktop/feapi/CouponAjax/GetBookABetCouponV2?couponCode={code}&type=TYPE_DESKTOP_REPRINT',
+                'bet9ja' => 'https://sports.bet9ja.com/desktop/feapi/CouponAjax/GetBookABetCouponV2?couponCode={code}&v_cache_version=1.333.2.253',
                 default => null,
             };
         }

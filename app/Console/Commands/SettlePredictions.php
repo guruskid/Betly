@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Enums\FixtureStatus;
 use App\Models\Fixture;
+use App\Services\Bookmakers\BettingSlipSettlementService;
 use App\Services\Prediction\PredictionAnalyticsService;
 use App\Services\Prediction\PredictionService;
 use App\Services\Prediction\PredictionSettlementService;
@@ -19,6 +20,7 @@ class SettlePredictions extends Command
         PredictionSettlementService $settlement,
         PredictionService $predictions,
         PredictionAnalyticsService $analytics,
+        BettingSlipSettlementService $slipSettlement,
     ): int {
         $locked = $predictions->lockStartedPredictions();
         $this->info("Locked {$locked} predictions that have kicked off.");
@@ -47,7 +49,9 @@ class SettlePredictions extends Command
             $analytics->clearCache();
         }
 
-        $this->table(['Fixtures processed', 'Prediction outcomes'], [[$processed, $settled]]);
+        $slips = $slipSettlement->settlePending();
+
+        $this->table(['Fixtures processed', 'Prediction outcomes', 'Slips settled'], [[$processed, $settled, $slips]]);
         $this->info('Settlement complete. Existing historical outcomes were not modified.');
 
         return self::SUCCESS;

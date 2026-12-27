@@ -221,17 +221,17 @@ class PredictionBrowsingTest extends TestCase
             ->assertDontSee('Add Home Win to slip');
     }
 
-    public function test_analysis_page_marks_unbookable_markets_as_manual_only_without_an_add_action(): void
+    public function test_analysis_page_marks_unbookable_markets_as_unavailable_without_an_add_action(): void
     {
         $this->seed();
 
         $fixture = Fixture::factory()->create(['kickoff_at' => now()->addDay()]);
-        $market = PredictionMarket::where('code', 'ht_over_under_3_5')->firstOrFail();
+        $market = PredictionMarket::where('code', 'set_winner')->firstOrFail();
         $prediction = Prediction::factory()->create([
             'fixture_id' => $fixture->id,
             'prediction_market_id' => $market->id,
-            'outcome_code' => 'under_3_5',
-            'outcome_label' => 'Under 3.5 First-Half Goals',
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home',
             'probability' => 88,
             'confidence' => PredictionConfidence::High,
             'data_quality' => 0.8,
@@ -246,8 +246,8 @@ class PredictionBrowsingTest extends TestCase
 
         $this->actingAs($user)->get(route('predictions.show', $fixture))
             ->assertOk()
-            ->assertSee('Half-time Goals 3.5')
-            ->assertSee('Manual only')
+            ->assertSee('Set Winner')
+            ->assertSee('Not available')
             ->assertDontSee(route('builder.add', $prediction), false);
     }
 

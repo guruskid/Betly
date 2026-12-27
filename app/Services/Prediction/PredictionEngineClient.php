@@ -223,7 +223,7 @@ class PredictionEngineClient
      */
     public function compareModelsEncoded(string $json): array
     {
-        return $this->postRaw('/intelligence/compare', $json, $this->trainHeaders(), timeout: 900);
+        return $this->postRaw('/intelligence/compare', $json, $this->trainHeaders(), timeout: 1800);
     }
 
     /**
@@ -246,7 +246,7 @@ class PredictionEngineClient
      */
     public function trainCandidatesEncoded(string $json): array
     {
-        return $this->postRaw('/intelligence/candidates', $json, $this->trainHeaders(), timeout: 900);
+        return $this->postRaw('/intelligence/candidates', $json, $this->trainHeaders(), timeout: 1800);
     }
 
     /**
@@ -269,7 +269,7 @@ class PredictionEngineClient
      */
     public function createEnsembleEncoded(string $json): array
     {
-        return $this->postRaw('/intelligence/ensembles', $json, $this->trainHeaders(), timeout: 900);
+        return $this->postRaw('/intelligence/ensembles', $json, $this->trainHeaders(), timeout: 1800);
     }
 
     /**

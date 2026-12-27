@@ -9,6 +9,7 @@ import '../../core/widgets/auth_prompt.dart';
 import '../../core/widgets/bookmaker_option.dart';
 import '../../core/widgets/filter_chip.dart';
 import '../../core/widgets/fixture_crests.dart';
+import '../../core/widgets/market_info_button.dart';
 import '../../core/widgets/brand_band.dart';
 import '../../core/widgets/pills.dart';
 import '../../core/widgets/probability.dart';
@@ -1252,15 +1253,22 @@ class _SelectionCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 3),
-                Text(
-                  '${pick.marketName} · ${pick.outcomeLabel}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppTheme.bodyFamily,
-                    fontSize: 11,
-                    color: colors.muted,
-                  ),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        '${pick.marketName} · ${pick.outcomeLabel}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: AppTheme.bodyFamily,
+                          fontSize: 11,
+                          color: colors.muted,
+                        ),
+                      ),
+                    ),
+                    MarketInfoButton(pick: pick, size: 12),
+                  ],
                 ),
                 const SizedBox(height: 9),
                 Row(

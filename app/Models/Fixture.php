@@ -167,6 +167,21 @@ class Fixture extends Model
         ]);
     }
 
+    /**
+     * The live scoreboard feed: matches currently in play only. Finished
+     * fixtures leave the board as soon as the final whistle is recorded.
+     */
+    public function scopeLiveBoard(Builder $query): Builder
+    {
+        return $query->whereIn('status', [
+            FixtureStatus::Live->value,
+            FixtureStatus::Halftime->value,
+        ])->whereBetween('kickoff_at', [
+            now()->subHours(8),
+            now()->addMinutes(10),
+        ]);
+    }
+
     public function scopeFinished(Builder $query): Builder
     {
         return $query->where('status', FixtureStatus::Finished->value);
@@ -185,6 +200,41 @@ class Fixture extends Model
     public function scopeForSport(Builder $query, ?string $sport): Builder
     {
         return $query->when($sport !== null && $sport !== '', fn (Builder $inner) => $inner->where('sport', $sport));
+    }
+
+    /**
+     * Match fixtures by team or league name with separator-insensitive search,
+     * so "Emirates Club - Dibba Al-Hisn", "Dibba Al Hisn" and
+     * "Emirates Club vs Dibba Al Hisn" all find the same match.
+     *
+     * @return array<int, string>
+     */
+    public static function searchTerms(?string $search): array
+    {
+        $terms = preg_split('/[^\pL\pN]+/u', trim((string) $search), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $terms = array_values(array_filter(
+            $terms,
+            fn (string $term): bool => ! in_array(mb_strtolower($term), ['vs', 'v', 'fc', 'afc', 'cf', 'sc'], true),
+        ));
+
+        return $terms === [] ? [trim((string) $search)] : $terms;
+    }
+
+    public function scopeSearch(Builder $query, ?string $search): Builder
+    {
+        if (blank($search)) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $outer) use ($search): void {
+            foreach (static::searchTerms($search) as $term) {
+                $outer->where(function (Builder $inner) use ($term): void {
+                    $inner->whereHas('homeTeam', fn (Builder $team) => $team->where('name', 'like', "%{$term}%"))
+                        ->orWhereHas('awayTeam', fn (Builder $team) => $team->where('name', 'like', "%{$term}%"))
+                        ->orWhereHas('league', fn (Builder $league) => $league->where('name', 'like', "%{$term}%"));
+                });
+            }
+        });
     }
 
     public function scopeDemo(Builder $query): Builder
@@ -491,6 +541,11 @@ class Fixture extends Model
     public static function insightfulMarkets(): array
     {
         return self::INSIGHTFUL_MARKETS;
+    }
+
+    public static function isNoveltyMarket(?string $marketCode): bool
+    {
+        return in_array($marketCode, self::NOVELTY_MARKETS, true);
     }
 
     public function bestPrediction(): ?Prediction

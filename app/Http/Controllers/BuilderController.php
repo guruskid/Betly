@@ -104,7 +104,12 @@ class BuilderController extends Controller
                 return true;
             }
 
-            return $this->bookmakers->supportsDirectCode($fixture, $market->code);
+            return $this->bookmakers->supportsDirectSelection(
+                $fixture,
+                $market->code,
+                $prediction->outcome_code,
+                $prediction->line,
+            );
         };
 
         $available = $fixtures
@@ -142,59 +147,41 @@ class BuilderController extends Controller
 
         $bookmakerSupport = $enabledBookmakers
             ->mapWithKeys(function (BookmakerIntegration $integration) use ($supportedByBookmaker, $selections, $selectionCodes): array {
-                $supported = $supportedByBookmaker[$integration->slug] ?? [];
-                $blockers = [];
-
-                foreach ($selections as $prediction) {
-                    $market = $prediction->market;
-
-                    if (! $market) {
-                        continue;
-                    }
-
-                    if (! in_array($market->code, $supported, true)) {
-                        $blockers[] = $market->name;
-
-                        continue;
-                    }
-
-                    if ($prediction->fixture && $prediction->fixture->kickoff_at?->gt(
-                        now()->addDays(BettingSlipService::BOOKMAKER_LISTING_WINDOW_DAYS),
-                    )) {
-                        $blockers[] = $prediction->fixture->fixtureLabel().' — listed closer to kick-off';
-
-                        continue;
-                    }
-
-                    if ($prediction->fixture && ! in_array(
-                        $integration->slug,
-                        $this->bookmakers->directBookmakersForFixture($prediction->fixture, $market->code),
-                        true,
-                    )) {
-                        $blockers[] = $prediction->fixture->fixtureLabel().' — '.$market->name;
-
-                        continue;
-                    }
-
-                    // An unpriced line fails at the bookmaker even when it
-                    // carries the market, so check the exact line too.
-                    if ($prediction->fixture && MarketAvailability::supportsSelection(
-                        $prediction->fixture,
-                        $integration->slug,
-                        $market->code,
-                        $prediction->outcome_code,
-                        $prediction->line,
-                    ) === false) {
-                        $blockers[] = $prediction->fixture->fixtureLabel().' — '.$market->name;
-                    }
-                }
+                $blockers = $this->directBookingBlockers(
+                    $integration,
+                    $selections,
+                    $supportedByBookmaker[$integration->slug] ?? [],
+                );
 
                 return [$integration->slug => [
                     'supported' => $selectionCodes === [] || $blockers === [],
-                    'missing' => array_values(array_unique($blockers)),
+                    'missing' => $blockers,
                 ]];
             })
             ->all();
+
+        // If the fixture-specific snapshot is incomplete (for example a
+        // temporary crawl miss), still offer bookmakers that support every
+        // market code in the slip inside the listing window. Code creation
+        // will verify the exact fixture/market live with the bookmaker.
+        if ($selections->isNotEmpty()
+            && ! collect($bookmakerSupport)->contains(fn (array $support): bool => $support['supported'])
+            && $this->supportsMarketFallback($selections, $enabledBookmakers, $supportedByBookmaker)) {
+            foreach ($enabledBookmakers as $integration) {
+                $fallbackBlockers = $this->marketOnlyBlockers(
+                    $integration,
+                    $selections,
+                    $supportedByBookmaker[$integration->slug] ?? [],
+                );
+
+                if ($fallbackBlockers === []) {
+                    $bookmakerSupport[$integration->slug] = [
+                        'supported' => true,
+                        'missing' => [],
+                    ];
+                }
+            }
+        }
 
         return view('builder.index', [
             'selections' => $selections,
@@ -298,8 +285,13 @@ class BuilderController extends Controller
             return redirect()->route('pricing')->with('error', 'That market is part of Pro access. Choose a plan to unlock it.');
         }
 
-        if (! $this->bookmakers->supportsDirectCode($prediction->fixture, $prediction->market->code)) {
-            return $fail('No enabled bookmaker is currently listing this fixture for a direct code. Choose a different recommended pick.');
+        if (! $this->bookmakers->supportsDirectSelection(
+            $prediction->fixture,
+            $prediction->market->code,
+            $prediction->outcome_code,
+            $prediction->line,
+        )) {
+            return $fail('No enabled bookmaker is currently listing this selection for a direct code. Choose a different recommended pick.');
         }
 
         $ids = $this->selectedIds();
@@ -378,31 +370,58 @@ class BuilderController extends Controller
             throw ValidationException::withMessages(['selections' => 'Add at least one prediction before generating a slip.']);
         }
 
-        $bookmaker = BookmakerIntegration::query()
-            ->where('slug', $validated['bookmaker'])
+        $enabledBookmakers = BookmakerIntegration::query()
             ->where('is_enabled', true)
-            ->firstOrFail();
+            ->orderBy('name')
+            ->get();
+
+        $bookmaker = $enabledBookmakers->firstWhere('slug', $validated['bookmaker']);
+
+        if (! $bookmaker) {
+            throw ValidationException::withMessages(['bookmaker' => 'The selected bookmaker is unavailable.']);
+        }
 
         $predictions = Prediction::query()
-            ->with(['fixture', 'market'])
+            ->with(['fixture.homeTeam', 'fixture.awayTeam', 'fixture.league', 'market'])
             ->whereIn('id', $ids)
             ->get();
 
-        $unbookable = $predictions->first(
-            fn (Prediction $prediction): bool => ! in_array(
-                $bookmaker->slug,
-                $this->bookmakers->directBookmakersForFixture(
-                    $prediction->fixture,
-                    (string) $prediction->market?->code,
-                ),
-                true,
-            ),
+        $supportedByBookmaker = $enabledBookmakers
+            ->mapWithKeys(fn (BookmakerIntegration $integration): array => [
+                $integration->slug => $this->bookmakers->supportedMarketCodes($integration),
+            ]);
+
+        $missing = $this->directBookingBlockers(
+            $bookmaker,
+            $predictions,
+            $supportedByBookmaker[$bookmaker->slug] ?? [],
         );
 
-        if ($unbookable !== null) {
+        $strictDirectBookmakers = $enabledBookmakers->filter(
+            fn (BookmakerIntegration $integration): bool => $this->directBookingBlockers(
+                $integration,
+                $predictions,
+                $supportedByBookmaker[$integration->slug] ?? [],
+            ) === [],
+        );
+
+        $marketBlockers = $this->marketOnlyBlockers(
+            $bookmaker,
+            $predictions,
+            $supportedByBookmaker[$bookmaker->slug] ?? [],
+        );
+
+        // If a strictly verified bookmaker covers the whole slip, do not let a
+        // hidden alternative slip through. When no bookmaker has full fixture
+        // coverage, allow a supported fallback and let live code creation
+        // verify each fixture at the bookmaker.
+        if ($missing !== []
+            && ($strictDirectBookmakers->isNotEmpty()
+                || $marketBlockers !== []
+                || ! $this->supportsMarketFallback($predictions, $enabledBookmakers, $supportedByBookmaker))) {
             throw ValidationException::withMessages([
-                'selections' => ($unbookable->fixture?->fixtureLabel() ?? 'A selection')
-                    .' is not currently listed by '.$bookmaker->name.' for a direct code. Remove that pick or choose another bookmaker.',
+                'selections' => $bookmaker->name.' cannot automatically create a code for: '
+                    .implode(' · ', $missing).'. Remove the unsupported pick or choose another bookmaker.',
             ]);
         }
 
@@ -416,8 +435,168 @@ class BuilderController extends Controller
 
         Session::forget(self::SESSION_KEY);
 
+        $result = $slips->generateCode($slip);
+        $level = $result->isConfirmed() ? 'success' : ($result->status->value === 'failed' ? 'error' : 'warning');
+
         return redirect()->route('slips.show', $slip->share_token)
-            ->with('success', 'Betting slip created. Review your selections and generate a bookmaker code.');
+            ->with($level, $result->message);
+    }
+
+    /**
+     * Only common markets may use the market-level fallback when fixture
+     * coverage has gaps. A single-bookmaker niche market (for example the
+     * 3.5 first-half goal line) still requires fixture-level evidence that the
+     * bookmaker actually lists it.
+     *
+     * @param  Collection<int, Prediction>  $predictions
+     * @param  Collection<int, BookmakerIntegration>  $enabledBookmakers
+     * @param  Collection<string, array<int, string>>|array<string, array<int, string>>  $supportedByBookmaker
+     */
+    private function supportsMarketFallback(
+        Collection $predictions,
+        Collection $enabledBookmakers,
+        Collection|array $supportedByBookmaker,
+    ): bool {
+        $supportedByBookmaker = $supportedByBookmaker instanceof Collection
+            ? $supportedByBookmaker->all()
+            : $supportedByBookmaker;
+
+        foreach ($predictions as $prediction) {
+            $code = $prediction->market?->code;
+
+            if (! $code) {
+                continue;
+            }
+
+            $supporting = $enabledBookmakers->filter(
+                fn (BookmakerIntegration $integration): bool => in_array(
+                    $code,
+                    $supportedByBookmaker[$integration->slug] ?? [],
+                    true,
+                ),
+            );
+
+            if ($supporting->count() < 2) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Blockers based only on bookmaker market support and the listing window,
+     * used as a fallback when the fixture odds snapshot has gaps.
+     *
+     * @param  Collection<int, Prediction>  $predictions
+     * @param  array<int, string>  $supportedCodes
+     * @return array<int, string>
+     */
+    private function marketOnlyBlockers(BookmakerIntegration $integration, Collection $predictions, array $supportedCodes): array
+    {
+        $blockers = [];
+
+        foreach ($predictions as $prediction) {
+            $market = $prediction->market;
+
+            if (! $market) {
+                continue;
+            }
+
+            if (! in_array($market->code, $supportedCodes, true)) {
+                $blockers[] = $market->name;
+
+                continue;
+            }
+
+            $fixture = $prediction->fixture;
+            $snapshot = data_get($fixture?->external_payload ?? [], 'odds_bookmakers.'.$integration->slug);
+
+            if ($fixture
+                && is_array($snapshot)
+                && ($snapshot['markets_complete'] ?? false) === true
+                && MarketAvailability::supportsSelection(
+                    $fixture,
+                    $integration->slug,
+                    $market->code,
+                    $prediction->outcome_code,
+                    $prediction->line,
+                ) === false) {
+                $blockers[] = $fixture->fixtureLabel().' — '.$market->name.' not listed by '.$integration->name;
+
+                continue;
+            }
+
+            if ($fixture && $fixture->kickoff_at?->gt(
+                now()->addDays(BettingSlipService::BOOKMAKER_LISTING_WINDOW_DAYS),
+            )) {
+                $blockers[] = $fixture->fixtureLabel().' — listed closer to kick-off';
+            }
+        }
+
+        return array_values(array_unique($blockers));
+    }
+
+    /**
+     * Selections that stop a bookmaker from creating a direct code for the
+     * whole slip. Mirrors the warning shown on the builder page.
+     *
+     * @param  Collection<int, Prediction>  $predictions
+     * @param  array<int, string>  $supportedCodes
+     * @return array<int, string>
+     */
+    private function directBookingBlockers(
+        BookmakerIntegration $integration,
+        Collection $predictions,
+        array $supportedCodes,
+    ): array {
+        $blockers = [];
+
+        foreach ($predictions as $prediction) {
+            $market = $prediction->market;
+
+            if (! $market) {
+                continue;
+            }
+
+            if (! in_array($market->code, $supportedCodes, true)) {
+                $blockers[] = $market->name;
+
+                continue;
+            }
+
+            if ($prediction->fixture && $prediction->fixture->kickoff_at?->gt(
+                now()->addDays(BettingSlipService::BOOKMAKER_LISTING_WINDOW_DAYS),
+            )) {
+                $blockers[] = $prediction->fixture->fixtureLabel().' — listed closer to kick-off';
+
+                continue;
+            }
+
+            if ($prediction->fixture && ! in_array(
+                $integration->slug,
+                $this->bookmakers->directBookmakersForFixture($prediction->fixture, $market->code),
+                true,
+            )) {
+                $blockers[] = $prediction->fixture->fixtureLabel().' — '.$market->name;
+
+                continue;
+            }
+
+            // An unpriced line fails at the bookmaker even when it carries the
+            // market, so check the exact line too.
+            if ($prediction->fixture && MarketAvailability::supportsSelection(
+                $prediction->fixture,
+                $integration->slug,
+                $market->code,
+                $prediction->outcome_code,
+                $prediction->line,
+            ) === false) {
+                $blockers[] = $prediction->fixture->fixtureLabel().' — '.$market->name;
+            }
+        }
+
+        return array_values(array_unique($blockers));
     }
 
     /**

@@ -8,6 +8,7 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/auth_prompt.dart';
 import '../../core/widgets/bookmaker_option.dart';
 import '../../core/widgets/fixture_crests.dart';
+import '../../core/widgets/market_info_button.dart';
 import '../../core/widgets/brand_mark.dart';
 import '../../core/widgets/pills.dart';
 import '../../core/widgets/screen_header.dart';
@@ -352,7 +353,7 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                 subtitle: _submitted
                     ? 'Review the slip, then open ${_bookmaker.label}, enter your own stake and place it.'
                     : blockers.isNotEmpty
-                    ? 'One or more picks need a manual transfer list. Betly will save the slip and keep every selection.'
+                    ? 'No single bookmaker can create a code for every pick. Remove an unsupported pick to continue.'
                     : 'Choose the bookmaker and request the code. You will enter your stake on the bookmaker site.',
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
               ),
@@ -370,7 +371,7 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
         requesting: _requesting,
         bookmaker: _bookmaker,
         manualOnly: blockers.isNotEmpty,
-        onGenerate: selections.isEmpty ? null : _generate,
+        onGenerate: selections.isEmpty || blockers.isNotEmpty ? null : _generate,
         onDone: () => Navigator.of(context).pop(),
         onCopy: () => _copy(state),
       ),
@@ -388,9 +389,7 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
         : 0.0;
     final blockers = directBookingBlockers(_bookmaker, selections);
     final directBookmakers = bookmakersSupporting(selections);
-    final selectableBookmakers = directBookmakers.isNotEmpty
-        ? directBookmakers
-        : Bookmaker.values;
+    final selectableBookmakers = directBookmakers;
     return <Widget>[
       SliverToBoxAdapter(
         child: Padding(
@@ -562,10 +561,9 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'A direct booking code is requested for the bookmaker you '
-                  'choose. Only bookmakers that can create a real code are shown '
-                  'when available; markets more than $kBookmakerListingWindowDays days away '
-                  'fall back to a manual transfer list.',
+                  'The code is requested and verified automatically when you '
+                  'create the slip. Only bookmakers that can create a real code '
+                  'for every selection are shown.',
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFamily,
                     fontSize: 9.5,
@@ -579,10 +577,8 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                     tone: InfoTone.amber,
                     icon: Icons.info_outline_rounded,
                     message:
-                        '${_bookmaker.label} cannot create a direct code for: '
-                        '${blockers.join(', ')}. Betly will still create the '
-                        'slip and give you a copy-ready manual transfer list. '
-                        'No fake code is generated.',
+                        'No bookmaker can automatically create this slip: '
+                        '${blockers.join(', ')}. Remove an unsupported pick.',
                   ),
                 ],
               ],
@@ -931,15 +927,25 @@ class _CreateSlipScreenState extends State<CreateSlipScreen> {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          '${selection.prediction.marketName} · ${selection.prediction.outcomeLabel}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: AppTheme.bodyFamily,
-                            fontSize: 10,
-                            color: colors.muted,
-                          ),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                '${selection.prediction.marketName} · ${selection.prediction.outcomeLabel}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: AppTheme.bodyFamily,
+                                  fontSize: 10,
+                                  color: colors.muted,
+                                ),
+                              ),
+                            ),
+                            MarketInfoButton(
+                              pick: selection.prediction,
+                              size: 12,
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -1042,12 +1048,10 @@ class _CheckoutBar extends StatelessWidget {
                       ),
                 label: Text(
                   requesting
-                      ? (manualOnly
-                            ? 'Creating manual slip'
-                            : 'Requesting code')
-                      : (manualOnly
-                            ? 'Create ${bookmaker.label} manual slip'
-                            : 'Generate ${bookmaker.label} code'),
+                      ? 'Requesting code'
+                      : manualOnly
+                      ? 'No bookmaker available'
+                      : 'Generate ${bookmaker.label} code',
                 ),
               ),
       ),

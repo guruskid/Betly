@@ -10,6 +10,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\Billing\PlanAccessService;
 use App\Services\Billing\SubscriptionService;
+use App\Services\Bookmakers\BettingSlipService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -43,6 +44,35 @@ class PaidAccessTest extends TestCase
             ->assertOk()
             ->assertSee('Pro Weekly')
             ->assertSee('5,000');
+    }
+
+    public function test_admin_has_unlimited_builder_selections(): void
+    {
+        $this->seed();
+        $admin = User::factory()->create([
+            'role_id' => Role::where('slug', Role::ADMIN)->value('id'),
+            'email_verified_at' => now(),
+        ]);
+        $access = app(PlanAccessService::class);
+
+        $this->assertGreaterThan(20, $access->maxBuilderSelections($admin));
+
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $ids = collect(range(1, 21))->map(function (int $index) use ($market) {
+            $fixture = Fixture::factory()->create(['kickoff_at' => now()->addHours($index)]);
+
+            return Prediction::factory()->create([
+                'fixture_id' => $fixture->id,
+                'prediction_market_id' => $market->id,
+                'outcome_code' => 'home',
+                'outcome_label' => 'Home Win',
+                'is_recommended' => true,
+            ])->id;
+        })->all();
+
+        $slip = app(BettingSlipService::class)->create($admin, 'sportybet', $ids);
+
+        $this->assertSame(21, $slip->selections()->count());
     }
 
     public function test_free_user_cannot_add_a_premium_market_to_the_builder(): void

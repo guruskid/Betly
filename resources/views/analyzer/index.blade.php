@@ -301,7 +301,12 @@
                             <tbody class="divide-y divide-[#f1f4ef]">
                                 @foreach ($result['suggestions'] as $suggestion)
                                     <tr>
-                                        <td class="px-4 py-3 text-[11px] font-semibold text-slate-200">{{ $suggestion['fixture'] }}</td>
+                                        <td class="px-4 py-3">
+                                            <p class="text-[11px] font-semibold text-slate-200">{{ $suggestion['fixture'] }}</p>
+                                            @if (! empty($suggestion['kickoff']))
+                                                <p class="mt-0.5 text-[8px] text-slate-500">{{ \Illuminate\Support\Carbon::parse($suggestion['kickoff'])->format('D j M, H:i') }}</p>
+                                            @endif
+                                        </td>
                                         <td class="px-3 py-3 text-[10px] text-slate-400">{{ $suggestion['market'] }}</td>
                                         <td class="px-3 py-3">
                                             <span class="text-[10px] font-medium text-slate-300">{{ $suggestion['outcome'] }}</span>

@@ -21,10 +21,11 @@ class AppConfig {
     );
   }
 
-  /// Stable JSON document that contains the current `api_base_url`.
+  /// Optional remote override. Production builds talk directly to the live
+  /// Betly API and never wait for GitHub or a cached tunnel URL at startup.
   static const String configUrl = String.fromEnvironment(
     'BETLY_CONFIG_URL',
-    defaultValue: 'https://api.github.com/repos/guruskid/Betly/contents/mobile-config.json?ref=master',
+    defaultValue: '',
   );
 }
 

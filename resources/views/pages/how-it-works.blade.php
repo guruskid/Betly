@@ -23,7 +23,7 @@
         ],
         [
             'question' => 'Which bookmakers can I create a betting slip for?',
-            'answer' => 'Betly prepares selection slips for SportyBet, Bet9ja and BetKing. A booking code is shown only after the bookmaker confirms it; otherwise you receive a copy-ready manual transfer list.',
+            'answer' => 'Betly prepares and generates selection slips for SportyBet, Bet9ja and BetKing automatically. A booking code is shown only after the bookmaker confirms it.',
         ],
         [
             'question' => 'How does Betly track prediction accuracy?',

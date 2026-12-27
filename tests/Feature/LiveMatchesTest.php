@@ -83,6 +83,31 @@ class LiveMatchesTest extends TestCase
             ->assertSee('live-nav-icon', false);
     }
 
+    public function test_live_page_hides_in_play_matches_without_a_pre_match_pick(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'No Pick Live FC'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'No Pick Rovers'])->id,
+            'kickoff_at' => now()->subMinutes(15),
+            'status' => FixtureStatus::Live,
+            'minute' => 18,
+            'home_score' => 0,
+            'away_score' => 1,
+        ]);
+
+        $this->assertSame(0, $fixture->predictions()->count());
+
+        $this->get(route('live.index'))
+            ->assertOk()
+            ->assertDontSee('No Pick Live FC')
+            ->assertDontSee('No Pick Rovers')
+            ->assertDontSee('No pre-match pick published')
+            ->assertDontSee('data-live-indicator', false)
+            ->assertSee('No matches in play');
+    }
+
     public function test_the_live_page_lists_and_searches_matches_in_play(): void
     {
         $this->seed();
@@ -134,11 +159,28 @@ class LiveMatchesTest extends TestCase
 
         Fixture::factory()->create([
             'home_team_id' => Team::factory()->create(['name' => 'Finished Athletic'])->id,
-            'away_team_id' => Team::factory()->create(['name' => 'Full Time Wanderers'])->id,
-            'kickoff_at' => now()->subHours(3),
+            'away_team_id' => Team::factory()->create(['name' => 'Old Result Wanderers'])->id,
+            'kickoff_at' => now()->subHours(5),
             'status' => FixtureStatus::Finished,
             'home_score' => 1,
             'away_score' => 1,
+        ]);
+        $recent = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Recent Home'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Recent Away'])->id,
+            'kickoff_at' => now()->subHours(2),
+            'status' => FixtureStatus::Finished,
+            'home_score' => 2,
+            'away_score' => 2,
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $recent->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 61.2,
+            'data_quality' => 0.9,
+            'is_recommended' => true,
         ]);
 
         $this->get(route('live.index'))
@@ -153,8 +195,12 @@ class LiveMatchesTest extends TestCase
             ->assertSee('Home Win')
             ->assertSee('61.2')
             ->assertSee('across all sports')->assertDontSee('grouped by league')
-            ->assertDontSee('Not Started FC')
-            ->assertDontSee('Finished Athletic');
+            ->assertDontSee('Recent Home')
+            ->assertDontSee('Recent Away')
+            ->assertDontSee('Full time')
+            ->assertDontSee('full-time')
+            ->assertDontSee('Finished Athletic')
+            ->assertDontSee('Not Started FC');
 
         $this->get(route('live.index', ['q' => 'Live City']))
             ->assertOk()
@@ -164,5 +210,38 @@ class LiveMatchesTest extends TestCase
         $this->get(route('live.index', ['q' => 'No Such Team']))
             ->assertOk()
             ->assertSee('No matches in play');
+    }
+
+    public function test_live_page_shows_the_pre_match_pick_without_a_pro_lock(): void
+    {
+        $this->seed();
+
+        $market = PredictionMarket::where('code', 'over_under_2_5')->firstOrFail();
+        $live = Fixture::factory()->create([
+            'home_team_id' => Team::factory()->create(['name' => 'Locked Pick Live FC'])->id,
+            'away_team_id' => Team::factory()->create(['name' => 'Locked Pick Rovers'])->id,
+            'kickoff_at' => now()->subMinutes(20),
+            'status' => FixtureStatus::Live,
+            'minute' => 24,
+            'home_score' => 0,
+            'away_score' => 0,
+        ]);
+        Prediction::factory()->create([
+            'fixture_id' => $live->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'over',
+            'outcome_label' => 'Over 2.5 Goals',
+            'probability' => 77.0,
+            'confidence' => PredictionConfidence::High,
+            'data_quality' => 0.9,
+            'is_recommended' => true,
+        ]);
+
+        $this->get(route('live.index'))
+            ->assertOk()
+            ->assertSee('Locked Pick Live FC')
+            ->assertSee('Over 2.5 Goals')
+            ->assertSee('77.0')
+            ->assertDontSee('Unlock Pro to see the pre-match pick');
     }
 }

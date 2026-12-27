@@ -150,6 +150,83 @@ class BasketballMarketTest extends TestCase
         });
     }
 
+    public function test_sportybet_books_basketball_winner_with_market_219(): void
+    {
+        $fixture = $this->basketballFixture();
+        $market = PredictionMarket::query()->where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 60,
+            'confidence' => PredictionConfidence::High,
+            'is_recommended' => true,
+            'data_quality' => 0.85,
+        ]);
+        [, $slip] = $this->slip($fixture, $prediction, 'sportybet');
+
+        Http::fake([
+            '*/api/ng/factsCenter/pcUpcomingEvents*' => Http::response([
+                'bizCode' => 10000,
+                'data' => [
+                    'totalNum' => 1,
+                    'tournaments' => [[
+                        'name' => 'NBB',
+                        'events' => [[
+                            'eventId' => 'sr:match:74320895',
+                            'homeTeamName' => 'EC Uniao Corinthians',
+                            'awayTeamName' => 'Mogi das Cruzes',
+                            'estimateStartTime' => $fixture->kickoff_at->getTimestampMs(),
+                        ]],
+                    ]],
+                ],
+            ]),
+            '*/api/ng/orders/share' => Http::response([
+                'bizCode' => 10000,
+                'message' => 'Success',
+                'data' => [
+                    'shareCode' => 'HOOPSWIN',
+                    'deadline' => now()->addDay()->getTimestampMs(),
+                    'ticket' => ['selections' => [[
+                        'eventId' => 'sr:match:74320895',
+                        'marketId' => '219',
+                        'outcomeId' => '4',
+                    ]]],
+                ],
+            ]),
+            '*/api/ng/orders/share/*' => Http::response([
+                'bizCode' => 10000,
+                'data' => [
+                    'shareCode' => 'HOOPSWIN',
+                    'deadline' => now()->addDay()->getTimestampMs(),
+                    'ticket' => ['selections' => [[
+                        'eventId' => 'sr:match:74320895',
+                        'marketId' => '219',
+                        'outcomeId' => '4',
+                    ]]],
+                ],
+            ]),
+        ]);
+
+        $result = app(BettingSlipService::class)->generateCode($slip);
+
+        $this->assertTrue($result->isConfirmed());
+        $this->assertSame('HOOPSWIN', $result->code);
+
+        Http::assertSent(function (Request $request): bool {
+            if (! str_ends_with($request->url(), '/orders/share')) {
+                return false;
+            }
+
+            $leg = $request->data()['selections'][0] ?? [];
+
+            return ($leg['eventId'] ?? null) === 'sr:match:74320895'
+                && ($leg['marketId'] ?? null) === '219'
+                && ($leg['outcomeId'] ?? null) === '4';
+        });
+    }
+
     public function test_basketball_alternate_lines_and_winner_market_are_scored(): void
     {
         $resolver = app(BookingCodeResolver::class);

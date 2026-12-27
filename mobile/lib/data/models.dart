@@ -117,7 +117,7 @@ T _safeEnum<T extends Enum>(
       'double_chance' => MarketCategory.doubleChance,
       'goals' || 'total_goals' => MarketCategory.goals,
       'both_teams_to_score' || 'btts' => MarketCategory.btts,
-      'half_time' || 'first_half' => MarketCategory.halfTime,
+      'half_time' || 'halftime' || 'first_half' => MarketCategory.halfTime,
       _ => null,
     };
     if (alias != null) {
@@ -674,6 +674,7 @@ class Prediction {
     required this.confidence,
     required this.recommended,
     required this.explanation,
+    this.marketDescription = '',
     this.odds,
     this.impliedProbability,
     this.valueEdge,
@@ -688,6 +689,7 @@ class Prediction {
   final String fixtureId;
   final String marketCode;
   final String marketName;
+  final String marketDescription;
   final MarketCategory category;
   final String outcomeLabel;
 
@@ -728,6 +730,7 @@ class Prediction {
       fixtureId: fixtureId,
       marketCode: marketCode,
       marketName: marketName,
+      marketDescription: marketDescription,
       category: category,
       outcomeLabel: outcomeLabel,
       probability: probability,
@@ -762,6 +765,10 @@ class Prediction {
       marketName: _text(
         json['market_name'] ?? market['name'],
         fallback: 'Prediction market',
+      ),
+      marketDescription: _text(
+        json['market_description'] ?? market['description'],
+        fallback: '',
       ),
       category: _safeEnum(
         json['category'] ?? market['category'],
@@ -807,6 +814,7 @@ class Prediction {
     'fixture_id': fixtureId,
     'market_code': marketCode,
     'market_name': marketName,
+    'market_description': marketDescription,
     'category': category.name,
     'outcome_label': outcomeLabel,
     'probability': probability,
@@ -1052,7 +1060,9 @@ class FixtureView {
               );
             })
             .toList();
-    final predictions = _normalizePredictions(rawPredictions);
+    final predictions = _normalizePredictions(
+      rawPredictions.where((prediction) => prediction.directBookable).toList(),
+    );
     final rawAnalysis = _jsonMap(json['analysis']);
     final analysis = rawAnalysis.isEmpty
         ? null

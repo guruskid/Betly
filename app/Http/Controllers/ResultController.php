@@ -83,7 +83,15 @@ class ResultController extends Controller
                     ->orWhereIn('market_name', $marketNames)
                     ->orWhereHas('prediction.market', fn ($market) => $market->whereIn('code', $marketCodes));
             }))
-            ->when($filters['q'] ?? null, fn ($query, $search) => $query->where('fixture_label', 'like', "%{$search}%"))
+            ->when($filters['q'] ?? null, function ($query, string $search): void {
+                $terms = Fixture::searchTerms($search);
+
+                $query->where(function (Builder $inner) use ($terms): void {
+                    foreach ($terms as $term) {
+                        $inner->where('fixture_label', 'like', "%{$term}%");
+                    }
+                });
+            })
             ->when($filters['league'] ?? null, fn ($query, $leagueId) => $query->where('league_id', $leagueId))
             ->when($filters['market'] ?? null, function ($query, string $market): void {
                 // Accept either a specific market ("Total Goals 2.5") or one of
@@ -100,6 +108,17 @@ class ResultController extends Controller
             ->when($source === 'live', fn ($query) => $query->where('is_backtest', false))
             ->when($status, fn ($query) => $query->where('status', $status))
             ->when(! $status, fn ($query) => $query->whereIn('status', ['won', 'lost', 'void']))
+            ->where('kickoff_at', '<=', now())
+            ->where(function ($query): void {
+                $query->where('status', '!=', 'void')
+                    ->orWhere(function ($inner): void {
+                        $inner->whereNotIn('snapshot->actual_outcome', [
+                            'Goal timeline unavailable',
+                            'Match statistics unavailable',
+                            'Half-time score unavailable',
+                        ]);
+                    });
+            })
             ->when($marketCodes === null, fn ($query) => $query->where('is_primary', true))
             ->when($marketCodes !== null, function ($query) use ($marketCodes, $marketNames, $status, $filters): void {
                 // Free visitors still see one row per fixture: the highest

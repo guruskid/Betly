@@ -70,12 +70,17 @@ function markAdded(form) {
 }
 
 /**
- * Pull the freshly rendered desk so the visible slip, selected-match panel and
- * any "In bet slip" states update immediately after a pick is added, without
- * reloading or losing scroll position.
+ * Pull the freshly rendered slip and only swap the pieces that changed.
+ *
+ * Replacing the whole prediction desk made the dashboard look like it had
+ * reloaded: the match list and selected-match panel jumped back to the top
+ * after every add. Swap the slip, affected fixture rows and action areas
+ * instead so the user keeps their place while building a multi-match slip.
  */
 async function refreshBuilderPanel() {
-  if (!document.querySelector('#bet-slip')) {
+  const hasSyncedMarkup = document.querySelector('[data-builder-sync]');
+
+  if (!document.querySelector('#bet-slip') && !hasSyncedMarkup) {
     return;
   }
 
@@ -93,19 +98,36 @@ async function refreshBuilderPanel() {
       await response.text(),
       'text/html',
     );
-    const current = document.querySelector('.prediction-desk');
-    const fresh = doc.querySelector('.prediction-desk');
 
-    if (current && fresh) {
-      current.replaceWith(document.importNode(fresh, true));
-    } else {
-      const currentSlip = document.getElementById('bet-slip');
-      const freshSlip = doc.getElementById('bet-slip');
+    const currentSlip = document.getElementById('bet-slip');
+    const freshSlip = doc.getElementById('bet-slip');
 
-      if (currentSlip && freshSlip) {
-        currentSlip.replaceWith(document.importNode(freshSlip, true));
+    if (currentSlip && freshSlip) {
+      const slipScroll = currentSlip.querySelector('.overflow-y-auto');
+      const slipScrollTop = slipScroll ? slipScroll.scrollTop : 0;
+
+      currentSlip.replaceWith(document.importNode(freshSlip, true));
+
+      const refreshedScroll = document.querySelector('#bet-slip .overflow-y-auto');
+
+      if (refreshedScroll) {
+        refreshedScroll.scrollTop = slipScrollTop;
       }
     }
+
+    const freshBySyncKey = new Map();
+
+    doc.querySelectorAll('[data-builder-sync]').forEach((element) => {
+      freshBySyncKey.set(element.getAttribute('data-builder-sync'), element);
+    });
+
+    document.querySelectorAll('[data-builder-sync]').forEach((element) => {
+      const freshElement = freshBySyncKey.get(element.getAttribute('data-builder-sync'));
+
+      if (freshElement) {
+        element.replaceWith(document.importNode(freshElement, true));
+      }
+    });
 
     refreshIcons();
 

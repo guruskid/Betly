@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Fixture;
+use App\Models\Prediction;
+use App\Models\PredictionMarket;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -86,6 +88,37 @@ class HomePageTest extends TestCase
             ->assertOk()
             ->assertSee('"@type":"FAQPage"', false)
             ->assertSee('Booking-code questions, answered');
+    }
+
+    public function test_home_bet_slip_only_offers_bookmakers_listing_every_pick(): void
+    {
+        $this->seed();
+
+        $fixture = Fixture::factory()->create([
+            'kickoff_at' => now()->addDay(),
+            'external_payload' => [
+                'odds_bookmakers' => [
+                    'betking' => ['match_result' => ['home' => 1.8, 'draw' => 3.4, 'away' => 4.4]],
+                ],
+            ],
+        ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'is_recommended' => true,
+        ]);
+
+        $this->post(route('builder.add', $prediction))->assertRedirect();
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('Create BetKing slip')
+            ->assertDontSee('Create SportyBet slip')
+            ->assertDontSee('Create Bet9ja slip')
+            ->assertDontSee('manual slip');
     }
 
     public function test_public_information_pages_are_available(): void

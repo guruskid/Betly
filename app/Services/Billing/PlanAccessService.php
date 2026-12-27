@@ -104,7 +104,7 @@ class PlanAccessService
     public function maxBuilderSelections(?User $user): int
     {
         if ($user?->isAdmin()) {
-            return 20;
+            return PHP_INT_MAX;
         }
 
         return $this->currentPlan($user)?->maxBuilderSelections() ?? (int) config('plans.free_builder_limit', 3);

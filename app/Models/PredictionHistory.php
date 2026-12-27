@@ -40,7 +40,7 @@ class PredictionHistory extends Model
 
     public static function markPrimaryForFixture(Fixture $fixture, bool $isBacktest = false): void
     {
-        $fixture->loadMissing(['predictions.market', 'recommendedPredictions.market']);
+        $fixture->loadMissing(['predictions.market', 'predictions.result', 'recommendedPredictions.market', 'recommendedPredictions.result']);
         $best = $fixture->bestPrediction();
 
         if ($best === null) {
@@ -48,6 +48,24 @@ class PredictionHistory extends Model
                 ->filter(fn ($prediction): bool => $prediction->is_recommended && $prediction->hasReliableData())
                 ->sortByDesc('probability')
                 ->first();
+        }
+
+        // A fixture can publish picks whose data is missing after full time
+        // (for example a half-time market when the provider omits the HT
+        // score). Those settle as void; they must not replace a decided pick
+        // as the headline result.
+        if ($best !== null && in_array($best->result?->status?->value, ['void', 'pending'], true)) {
+            $decided = $fixture->predictions
+                ->filter(fn ($prediction): bool => $prediction->is_recommended
+                    && $prediction->hasReliableData()
+                    && ! Fixture::isNoveltyMarket($prediction->market?->code)
+                    && in_array($prediction->result?->status?->value, ['won', 'lost'], true))
+                ->sortByDesc('probability')
+                ->first();
+
+            if ($decided !== null) {
+                $best = $decided;
+            }
         }
 
         static::query()

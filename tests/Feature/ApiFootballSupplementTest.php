@@ -196,6 +196,77 @@ class ApiFootballSupplementTest extends TestCase
         $this->assertSame(7701, $fixture->external_payload['api_football_fixture_id']);
     }
 
+    public function test_supplement_keeps_live_scores_current_for_owned_fixtures(): void
+    {
+        config([
+            'football.api_football_leagues' => [
+                303 => ['name' => 'UAE Division 1', 'country' => 'United Arab Emirates'],
+            ],
+        ]);
+
+        $kickoff = now()->subHour();
+
+        Http::fake([
+            'v3.football.api-sports.io/*' => Http::sequence()
+                ->push([
+                    'response' => [$this->apiRow(
+                        id: 9101,
+                        leagueId: 303,
+                        leagueName: 'Division 1',
+                        country: 'United-Arab-Emirates',
+                        home: 'Emirates Club',
+                        away: 'Dibba Al Hisn',
+                        kickoff: $kickoff,
+                        status: '2H',
+                        homeScore: 1,
+                        awayScore: 0,
+                        htHome: 0,
+                        htAway: 0,
+                    )],
+                    'errors' => [],
+                ])
+                ->push([
+                    'response' => [$this->apiRow(
+                        id: 9101,
+                        leagueId: 303,
+                        leagueName: 'Division 1',
+                        country: 'United-Arab-Emirates',
+                        home: 'Emirates Club',
+                        away: 'Dibba Al Hisn',
+                        kickoff: $kickoff,
+                        status: '2H',
+                        homeScore: 2,
+                        awayScore: 2,
+                        htHome: 1,
+                        htAway: 1,
+                    )],
+                    'errors' => [],
+                ]),
+        ]);
+
+        $importer = app(ApiFootballSupplementImporter::class);
+        $importer->importDateRange(Carbon::today(), Carbon::today(), [303]);
+
+        $fixture = Fixture::query()->where('provider_id', 'api-football:9101')->firstOrFail();
+
+        $this->assertSame(FixtureStatus::Live, $fixture->status);
+        $this->assertSame(1, $fixture->home_score);
+        $this->assertSame(0, $fixture->away_score);
+        $this->assertSame(0, $fixture->ht_home_score);
+        $this->assertSame(0, $fixture->ht_away_score);
+
+        Cache::flush();
+
+        $importer->importDateRange(Carbon::today(), Carbon::today(), [303]);
+        $fixture->refresh();
+
+        $this->assertSame(FixtureStatus::Live, $fixture->status);
+        $this->assertSame(2, $fixture->home_score);
+        $this->assertSame(2, $fixture->away_score);
+        $this->assertSame(1, $fixture->ht_home_score);
+        $this->assertSame(1, $fixture->ht_away_score);
+    }
+
     public function test_same_named_clubs_are_kept_in_their_own_countries(): void
     {
         $portugal = Team::factory()->create(['name' => 'Nacional', 'country' => 'Portugal']);

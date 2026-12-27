@@ -15,7 +15,7 @@ enum BookingCodeStatus: string
     {
         return match ($this) {
             self::Unavailable => 'Not available',
-            self::Manual => 'Manual transfer',
+            self::Manual => 'Code unavailable',
             self::UserProvided => 'Saved by you',
             self::Pending => 'Pending confirmation',
             self::Confirmed => 'Confirmed by bookmaker',

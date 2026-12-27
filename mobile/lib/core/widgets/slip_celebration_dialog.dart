@@ -12,7 +12,10 @@ class SlipCelebrationDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final preview = slip.selections.take(2).toList();
-    final extra = slip.selections.length - preview.length;
+    final total = slip.selectionsCount > slip.selections.length
+        ? slip.selectionsCount
+        : slip.selections.length;
+    final extra = total - preview.length;
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -204,6 +207,16 @@ class SlipCelebrationDialog extends StatelessWidget {
                                         ],
                                       ),
                                     ),
+                                    if (preview[i].odds != null)
+                                      Text(
+                                        preview[i].odds!.toStringAsFixed(2),
+                                        style: const TextStyle(
+                                          fontFamily: AppTheme.monoFamily,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF6F7367),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),

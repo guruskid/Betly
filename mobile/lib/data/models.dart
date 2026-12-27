@@ -2026,6 +2026,7 @@ class RemoteSlipSelection {
     this.homeScore,
     this.awayScore,
     this.fixtureStatusLabel,
+    this.odds,
   });
 
   final String fixture;
@@ -2039,6 +2040,7 @@ class RemoteSlipSelection {
   final int? homeScore;
   final int? awayScore;
   final String? fixtureStatusLabel;
+  final double? odds;
 
   factory RemoteSlipSelection.fromJson(Map<String, dynamic> json) {
     final result = _text(json['result']);
@@ -2058,6 +2060,7 @@ class RemoteSlipSelection {
       fixtureStatusLabel: fixtureStatusLabel.isEmpty
           ? null
           : fixtureStatusLabel,
+      odds: json['odds'] == null ? null : _number(json['odds']),
     );
   }
 

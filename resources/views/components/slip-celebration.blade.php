@@ -14,8 +14,8 @@
     </style>
 @endonce
 
-<div class="betly-won-backdrop fixed inset-0 z-[120] flex items-center justify-center bg-ink-950/60 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="slip-celebration-title">
-    <div class="betly-won-card relative w-full max-w-[460px] overflow-hidden rounded-[28px] bg-[#fbfcf9] text-[#1c1e19] shadow-[0_32px_90px_rgba(4,18,12,.42)] ring-1 ring-black/5">
+<div class="betly-won-backdrop fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-ink-950/60 px-4 py-5 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="slip-celebration-title">
+    <div class="betly-won-card relative my-auto w-full max-w-[360px] overflow-hidden rounded-[28px] bg-[#fbfcf9] text-[#1c1e19] shadow-[0_32px_90px_rgba(4,18,12,.42)] ring-1 ring-black/5 sm:max-w-[380px]">
         <form method="POST" action="{{ route('slips.celebrate', $slip->share_token) }}" class="absolute right-4 top-4 z-10">
             @csrf
             <button type="submit" class="grid h-8 w-8 place-items-center rounded-full bg-white/80 text-[#6f7367] ring-1 ring-black/5 transition hover:bg-white hover:text-[#1c1e19]" aria-label="Dismiss celebration">
@@ -23,18 +23,18 @@
             </button>
         </form>
 
-        <div class="relative overflow-hidden bg-[radial-gradient(circle_at_50%_-10%,rgba(31,122,77,.18),transparent_56%)] px-6 pb-5 pt-8 text-center">
+        <div class="relative overflow-hidden bg-[radial-gradient(circle_at_50%_-10%,rgba(31,122,77,.18),transparent_56%)] px-5 pb-4 pt-7 text-center">
             <span class="absolute left-8 top-7 h-2 w-2 rotate-12 rounded-[2px] bg-amber-400/70"></span>
-            <span class="absolute right-12 top-10 h-1.5 w-3 -rotate-12 rounded-full bg-[#57b585]/70"></span>
-            <span class="absolute left-14 top-24 h-1.5 w-1.5 rounded-full bg-[#1f7a4d]/50"></span>
-            <span class="absolute right-9 top-24 h-2 w-2 rotate-45 rounded-[2px] bg-amber-300/80"></span>
-            <span class="absolute left-7 top-16 h-1 w-4 rotate-45 rounded-full bg-[#8cc4d9]/70"></span>
+            <span class="absolute right-10 top-10 h-1.5 w-3 -rotate-12 rounded-full bg-[#57b585]/70"></span>
+            <span class="absolute left-14 top-28 h-1.5 w-1.5 rounded-full bg-[#1f7a4d]/50"></span>
+            <span class="absolute right-9 top-28 h-2 w-2 rotate-45 rounded-[2px] bg-amber-300/80"></span>
 
-            <div class="relative mx-auto grid h-[86px] w-[86px] place-items-center">
+            <div class="relative mx-auto grid h-[132px] w-[132px] place-items-center">
                 <span class="absolute inset-0 rounded-full bg-[#1f7a4d]/10"></span>
-                <span class="absolute inset-[7px] rounded-full bg-[#1f7a4d]/10 ring-1 ring-[#1f7a4d]/15"></span>
-                <span class="betly-won-trophy relative grid h-[62px] w-[62px] place-items-center rounded-full bg-gradient-to-b from-[#237f54] to-[#15553a] shadow-[0_12px_26px_rgba(31,122,77,.32)] ring-4 ring-white">
-                    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" class="h-8 w-8 text-amber-200">
+                <span class="absolute inset-[9px] rounded-full bg-[#1f7a4d]/10 ring-1 ring-[#1f7a4d]/15"></span>
+                <span class="absolute inset-[20px] rounded-full bg-[#1f7a4d]/10 ring-1 ring-[#1f7a4d]/15"></span>
+                <span class="betly-won-trophy relative grid h-[92px] w-[92px] place-items-center rounded-full bg-gradient-to-b from-[#237f54] to-[#15553a] shadow-[0_16px_34px_rgba(31,122,77,.34)] ring-4 ring-white">
+                    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" class="h-12 w-12 text-amber-200">
                         <path d="M15 8h18v7c0 7.2-3.7 12-9 12s-9-4.8-9-12V8Z" fill="currentColor"/>
                         <path d="M15 11H9.5v3.5c0 4.3 2.4 7 6.4 7.5M33 11h5.5v3.5c0 4.3-2.4 7-6.4 7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
                         <path d="M24 27v6m-7 7h14m-11 0c0-4 1.7-7 4-7s4 3 4 7" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -42,17 +42,17 @@
                 </span>
             </div>
 
-            <div class="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#edf4ee] px-3 py-1 text-[9px] font-bold uppercase tracking-[0.16em] text-[#1d7047] ring-1 ring-[#1f7a4d]/10">
+            <div class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#edf4ee] px-3 py-1 text-[9px] font-bold uppercase tracking-[0.16em] text-[#1d7047] ring-1 ring-[#1f7a4d]/10">
                 <i data-lucide="check-circle-2" class="h-3 w-3"></i>
                 Winning slip
             </div>
-            <h2 id="slip-celebration-title" class="mt-3 font-display text-[30px] font-extrabold tracking-[-0.03em] text-[#1c1e19]">Slip won!</h2>
-            <p class="mx-auto mt-1.5 max-w-xs text-[13px] leading-relaxed text-[#6f7367]">
-                Every selection on your {{ $slip->bookmaker?->name ?? 'bookmaker' }} slip landed. Nicely called.
+            <h2 id="slip-celebration-title" class="mt-2.5 font-display text-[27px] font-extrabold tracking-[-0.03em] text-[#1c1e19]">Slip won!</h2>
+            <p class="mx-auto mt-1 max-w-[250px] text-[12px] leading-relaxed text-[#6f7367]">
+                Every selection on your {{ $slip->bookmaker?->name ?? 'bookmaker' }} slip landed.
             </p>
         </div>
 
-        <div class="px-6 pb-6">
+        <div class="px-5 pb-5">
             @if ($slip->selections->isNotEmpty())
                 <div class="overflow-hidden rounded-2xl border border-[#e3e9e2] bg-white">
                     @foreach ($slip->selections->take(2) as $selection)
@@ -86,14 +86,14 @@
                 </div>
             </div>
 
-            <div class="mt-4 flex flex-col gap-2.5 sm:flex-row">
-                <a href="{{ route('slips.show', $slip->share_token) }}" class="btn-primary h-11 flex-1 justify-center rounded-xl">
+            <div class="mt-4 flex flex-col gap-2">
+                <a href="{{ route('slips.show', $slip->share_token) }}" class="btn-primary h-11 w-full justify-center rounded-xl">
                     <i data-lucide="trophy" class="h-4 w-4"></i>
                     View winning slip
                 </a>
-                <form method="POST" action="{{ route('slips.celebrate', $slip->share_token) }}" class="flex-1">
+                <form method="POST" action="{{ route('slips.celebrate', $slip->share_token) }}" class="w-full">
                     @csrf
-                    <button type="submit" class="inline-flex h-11 w-full items-center justify-center rounded-xl border border-[#d9ded7] bg-white px-4 text-xs font-semibold text-[#464a40] transition hover:border-[#1f7a4d]/30 hover:bg-[#f7faf7]">
+                    <button type="submit" class="inline-flex h-10 w-full items-center justify-center rounded-xl border border-[#d9ded7] bg-white px-4 text-xs font-semibold text-[#464a40] transition hover:border-[#1f7a4d]/30 hover:bg-[#f7faf7]">
                         Nice, keep it
                     </button>
                 </form>

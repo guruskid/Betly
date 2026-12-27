@@ -2079,6 +2079,7 @@ class RemoteSlip {
     required this.combinedProbability,
     required this.fairOdds,
     required this.potentialReturn,
+    this.totalOdds,
     required this.code,
     required this.codeStatus,
     required this.codeLabel,
@@ -2103,6 +2104,7 @@ class RemoteSlip {
   final double combinedProbability;
   final double? fairOdds;
   final double? potentialReturn;
+  final double? totalOdds;
   final String? code;
   final String codeStatus;
   final String codeLabel;
@@ -2136,6 +2138,7 @@ class RemoteSlip {
       potentialReturn: json['potential_return'] == null
           ? null
           : _number(json['potential_return']),
+      totalOdds: json['total_odds'] == null ? null : _number(json['total_odds']),
       code: code.isEmpty ? null : code,
       codeStatus: _text(json['code_status'], fallback: 'unavailable'),
       codeLabel: _text(json['code_label'], fallback: 'Not available'),
@@ -2170,6 +2173,7 @@ class RemoteSlip {
       combinedProbability: combinedProbability,
       fairOdds: fairOdds,
       potentialReturn: potentialReturn,
+      totalOdds: totalOdds,
       code: code,
       codeStatus: codeStatus,
       codeLabel: codeLabel,

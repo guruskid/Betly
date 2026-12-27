@@ -57,4 +57,33 @@ class BettingSlip extends Model
             ? $this->code_status->isConfirmed()
             : $this->code_status === BookingCodeStatus::Confirmed->value;
     }
+
+    public function isWon(): bool
+    {
+        return $this->status === BettingSlipStatus::Won;
+    }
+
+    public function isKept(): bool
+    {
+        return ! empty($this->meta['kept_at']);
+    }
+
+    public function needsCelebration(): bool
+    {
+        return $this->isWon() && empty($this->meta['celebrated_at']);
+    }
+
+    public function markKept(): void
+    {
+        $this->forceFill([
+            'meta' => array_merge($this->meta ?? [], ['kept_at' => now()->toIso8601String()]),
+        ])->save();
+    }
+
+    public function markCelebrated(): void
+    {
+        $this->forceFill([
+            'meta' => array_merge($this->meta ?? [], ['celebrated_at' => now()->toIso8601String()]),
+        ])->save();
+    }
 }

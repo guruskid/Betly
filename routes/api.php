@@ -72,6 +72,9 @@ Route::prefix('v1/mobile')->name('api.mobile.')->group(function (): void {
         Route::get('slips/{bettingSlip:share_token}', [SlipController::class, 'show'])->name('slips.show');
         Route::post('slips', [SlipController::class, 'store'])->name('slips.store');
         Route::post('slips/{bettingSlip:share_token}/code', [SlipController::class, 'generateCode'])->name('slips.code');
+        Route::post('slips/{bettingSlip:share_token}/keep', [SlipController::class, 'keep'])->name('slips.keep');
+        Route::post('slips/{bettingSlip:share_token}/celebrate', [SlipController::class, 'celebrate'])->name('slips.celebrate');
+        Route::delete('slips/{bettingSlip:share_token}', [SlipController::class, 'destroy'])->name('slips.destroy');
 
         Route::post('billing/checkout', [BillingController::class, 'checkout'])->name('billing.checkout');
         Route::get('billing/transactions', [BillingController::class, 'transactions'])->name('billing.transactions');

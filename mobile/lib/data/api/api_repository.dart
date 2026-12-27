@@ -314,6 +314,28 @@ class ApiAppRepository implements AppRepository {
   }
 
   @override
+  Future<RemoteSlip> keepSlip(String shareToken) async {
+    final json = await _client.post(
+      'slips/${Uri.encodeComponent(shareToken)}/keep',
+      const <String, dynamic>{},
+    );
+    return RemoteSlip.fromJson(_unwrap(json));
+  }
+
+  @override
+  Future<void> celebrateSlip(String shareToken) async {
+    await _client.post(
+      'slips/${Uri.encodeComponent(shareToken)}/celebrate',
+      const <String, dynamic>{},
+    );
+  }
+
+  @override
+  Future<void> deleteSlip(String shareToken) async {
+    await _client.delete('slips/${Uri.encodeComponent(shareToken)}');
+  }
+
+  @override
   Future<AutoPickResult> fetchAutoPick({
     required double targetOdds,
     required String dateFilter,

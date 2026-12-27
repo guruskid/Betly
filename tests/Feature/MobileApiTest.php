@@ -2,7 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Enums\BettingSlipStatus;
+use App\Enums\BookingCodeStatus;
 use App\Enums\FixtureStatus;
+use App\Enums\PredictionStatus;
+use App\Models\BettingSlip;
 use App\Models\Fixture;
 use App\Models\MobileAccessToken;
 use App\Models\Plan;
@@ -916,6 +920,80 @@ class MobileApiTest extends TestCase
             ->getJson('/api/v1/mobile/slips/'.$shareToken)
             ->assertOk()
             ->assertJsonPath('data.share_token', $shareToken);
+    }
+
+    public function test_mobile_slips_include_results_and_support_celebrate_keep_and_delete(): void
+    {
+        $this->seed();
+        $user = User::factory()->create();
+        $token = $this->tokenFor($user);
+        $fixture = Fixture::factory()->create([
+            'status' => FixtureStatus::Finished,
+            'home_score' => 3,
+            'away_score' => 1,
+            'kickoff_at' => now()->subHours(3),
+        ]);
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 68,
+        ]);
+        PredictionResult::create([
+            'prediction_id' => $prediction->id,
+            'status' => PredictionStatus::Won,
+            'actual_outcome' => 'Home Win',
+            'home_score' => 3,
+            'away_score' => 1,
+            'resolved_at' => now(),
+        ]);
+        $slip = BettingSlip::create([
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $user->id,
+            'status' => BettingSlipStatus::Won,
+            'code_status' => BookingCodeStatus::Unavailable,
+            'selections_count' => 1,
+            'settled_at' => now(),
+            'share_token' => Str::random(48),
+            'meta' => ['created_from' => 'mobile_app'],
+        ]);
+        $slip->selections()->create([
+            'prediction_id' => $prediction->id,
+            'fixture_id' => $fixture->id,
+            'home_team_name' => $fixture->homeTeam->name,
+            'away_team_name' => $fixture->awayTeam->name,
+            'league_name' => $fixture->league->name,
+            'market_name' => $market->name,
+            'outcome_label' => 'Home Win',
+            'probability' => 68,
+            'kickoff_at' => $fixture->kickoff_at,
+            'sort_order' => 0,
+        ]);
+
+        $this->withToken($token)->getJson('/api/v1/mobile/slips')
+            ->assertOk()
+            ->assertJsonPath('data.0.status', 'won')
+            ->assertJsonPath('data.0.is_won', true)
+            ->assertJsonPath('data.0.needs_celebration', true)
+            ->assertJsonPath('data.0.selections.0.home_score', 3)
+            ->assertJsonPath('data.0.selections.0.away_score', 1)
+            ->assertJsonPath('data.0.selections.0.result', 'won');
+
+        $this->withToken($token)->postJson('/api/v1/mobile/slips/'.$slip->share_token.'/keep')
+            ->assertOk()
+            ->assertJsonPath('data.kept', true);
+
+        $this->withToken($token)->postJson('/api/v1/mobile/slips/'.$slip->share_token.'/celebrate')
+            ->assertOk()
+            ->assertJsonPath('data.needs_celebration', false);
+
+        $this->withToken($token)->deleteJson('/api/v1/mobile/slips/'.$slip->share_token)
+            ->assertOk()
+            ->assertJsonPath('data.deleted', true);
+
+        $this->assertModelMissing($slip);
     }
 
     public function test_mobile_far_future_goal_streak_slip_returns_manual_listing_message(): void

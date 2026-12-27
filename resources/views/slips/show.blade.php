@@ -64,8 +64,26 @@
                                 </div>
                             </div>
                             <div class="flex flex-col items-end gap-2">
-                                <span class="badge {{ $slip->status->badgeClasses() }}">{{ $slip->status->label() }}</span>
+                                <div class="flex flex-wrap items-center justify-end gap-2">
+                                    @if ($slip->isKept())
+                                        <span class="badge border-electric-400/25 bg-electric-400/10 text-electric-300">Kept</span>
+                                    @endif
+                                    <span class="badge {{ $slip->status->badgeClasses() }}">{{ $slip->status->label() }}</span>
+                                </div>
                                 <span class="text-[10px] text-slate-500">Slip #{{ $slip->id }}</span>
+                                <div class="flex flex-wrap items-center justify-end gap-2">
+                                    @unless ($slip->isKept())
+                                        <form method="POST" action="{{ route('slips.keep', $slip->share_token) }}">
+                                            @csrf
+                                            <button type="submit" class="btn-secondary btn-sm"><i data-lucide="bookmark" class="h-3.5 w-3.5"></i> Keep slip</button>
+                                        </form>
+                                    @endunless
+                                    <form method="POST" action="{{ route('slips.destroy', $slip->share_token) }}" onsubmit="return confirm('Delete this slip permanently? This cannot be undone.');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="btn-ghost btn-sm text-rose-300 hover:text-rose-200"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i> Delete</button>
+                                    </form>
+                                </div>
                             </div>
                         </div>
 
@@ -275,6 +293,17 @@
                                             @endif
                                         </p>
                                         <p class="mt-0.5 text-[10px] text-slate-500">{{ $selection->league_name }} · {{ $selection->kickoff_at?->format('D j M, H:i') }}</p>
+                                        @if ($selection->fixture)
+                                            <p class="mt-1 flex flex-wrap items-center gap-2 text-[9px] text-slate-500">
+                                                <span>{{ $selection->fixture->status->label() }}</span>
+                                                @if ($selection->fixture->scoreline())
+                                                    <span class="font-mono font-semibold text-slate-300">Score {{ $selection->fixture->scoreline() }}</span>
+                                                @endif
+                                                @if ($selection->fixture->status->isFinished())
+                                                    <a href="{{ route('results.show', $selection->fixture) }}" class="font-semibold text-electric-300 hover:text-electric-200">View result</a>
+                                                @endif
+                                            </p>
+                                        @endif
                                     </div>
                                 </div>
                                 <div class="flex items-center justify-between gap-4 pl-10 sm:pl-0">

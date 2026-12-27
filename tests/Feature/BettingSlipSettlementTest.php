@@ -203,6 +203,60 @@ class BettingSlipSettlementTest extends TestCase
         $this->assertNull($pending->fresh()->result);
     }
 
+    public function test_won_slip_shows_celebration_and_can_be_kept_or_deleted(): void
+    {
+        $user = User::factory()->create();
+        $market = PredictionMarket::where('code', 'match_result')->firstOrFail();
+        $fixture = Fixture::factory()->create([
+            'status' => FixtureStatus::Finished,
+            'home_score' => 2,
+            'away_score' => 1,
+            'kickoff_at' => now()->subHours(3),
+        ]);
+        $prediction = Prediction::factory()->create([
+            'fixture_id' => $fixture->id,
+            'prediction_market_id' => $market->id,
+            'outcome_code' => 'home',
+            'outcome_label' => 'Home Win',
+            'probability' => 62,
+        ]);
+        PredictionResult::create([
+            'prediction_id' => $prediction->id,
+            'status' => PredictionStatus::Won,
+            'actual_outcome' => 'Home Win',
+            'home_score' => 2,
+            'away_score' => 1,
+            'resolved_at' => now(),
+        ]);
+
+        $slip = $this->makeSlip($user, [$prediction]);
+        $slip->forceFill(['status' => BettingSlipStatus::Won, 'settled_at' => now()])->save();
+
+        $this->actingAs($user)->get(route('dashboard.slips'))
+            ->assertOk()
+            ->assertSee('Congratulations!')
+            ->assertSee('View')
+            ->assertSee('Delete');
+
+        $this->actingAs($user)->get(route('slips.show', $slip->share_token))
+            ->assertOk()
+            ->assertSee('Score 2 - 1')
+            ->assertSee('View result')
+            ->assertSee('Keep slip')
+            ->assertSee('Delete');
+
+        $this->actingAs($user)->post(route('slips.keep', $slip->share_token))->assertRedirect();
+        $this->assertNotEmpty($slip->fresh()->meta['kept_at'] ?? null);
+
+        $this->actingAs($user)->post(route('slips.celebrate', $slip->share_token))->assertRedirect();
+        $this->assertNotEmpty($slip->fresh()->meta['celebrated_at'] ?? null);
+
+        $this->actingAs($user)->delete(route('slips.destroy', $slip->share_token))
+            ->assertRedirect(route('dashboard.slips'));
+        $this->assertModelMissing($slip);
+        $this->assertDatabaseCount('betting_slip_selections', 0);
+    }
+
     /**
      * @param  array<int, Prediction>  $predictions
      */

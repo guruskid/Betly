@@ -336,6 +336,10 @@
     </footer>
     @endif
 
+    @if ($celebrationSlip ?? null)
+        @include('components.slip-celebration', ['slip' => $celebrationSlip])
+    @endif
+
     @stack('scripts')
 </body>
 </html>

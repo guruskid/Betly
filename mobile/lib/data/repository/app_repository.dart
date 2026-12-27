@@ -174,6 +174,9 @@ abstract interface class AppRepository {
   });
   Future<RemoteSlip> retrySlipCode(String shareToken);
   Future<List<RemoteSlip>> fetchSlips();
+  Future<RemoteSlip> keepSlip(String shareToken);
+  Future<void> celebrateSlip(String shareToken);
+  Future<void> deleteSlip(String shareToken);
   Future<List<Plan>> fetchPlans();
   Future<CheckoutSession> startCheckout(String planSlug);
   Future<CheckoutResult> verifyCheckout(String reference);

@@ -2021,6 +2021,11 @@ class RemoteSlipSelection {
     required this.outcome,
     required this.probability,
     required this.kickoffAt,
+    this.result,
+    this.resultLabel,
+    this.homeScore,
+    this.awayScore,
+    this.fixtureStatusLabel,
   });
 
   final String fixture;
@@ -2029,8 +2034,16 @@ class RemoteSlipSelection {
   final String outcome;
   final double probability;
   final DateTime? kickoffAt;
+  final String? result;
+  final String? resultLabel;
+  final int? homeScore;
+  final int? awayScore;
+  final String? fixtureStatusLabel;
 
   factory RemoteSlipSelection.fromJson(Map<String, dynamic> json) {
+    final result = _text(json['result']);
+    final resultLabel = _text(json['result_label']);
+    final fixtureStatusLabel = _text(json['fixture_status_label']);
     return RemoteSlipSelection(
       fixture: _text(json['fixture'], fallback: 'Fixture'),
       league: _text(json['league']),
@@ -2038,8 +2051,17 @@ class RemoteSlipSelection {
       outcome: _text(json['outcome']),
       probability: _number(json['probability']),
       kickoffAt: _date(json['kickoff_at']),
+      result: result.isEmpty ? null : result,
+      resultLabel: resultLabel.isEmpty ? null : resultLabel,
+      homeScore: _integer(json['home_score']),
+      awayScore: _integer(json['away_score']),
+      fixtureStatusLabel: fixtureStatusLabel.isEmpty
+          ? null
+          : fixtureStatusLabel,
     );
   }
+
+  bool get hasScore => homeScore != null && awayScore != null;
 }
 
 @immutable
@@ -2061,6 +2083,12 @@ class RemoteSlip {
     required this.manualInstructions,
     required this.createdAt,
     required this.selections,
+    this.status = 'draft',
+    this.statusLabel = 'Draft',
+    this.settledAt,
+    this.kept = false,
+    this.needsCelebration = false,
+    this.isWon = false,
   });
 
   final int id;
@@ -2079,12 +2107,19 @@ class RemoteSlip {
   final String? manualInstructions;
   final DateTime? createdAt;
   final List<RemoteSlipSelection> selections;
+  final String status;
+  final String statusLabel;
+  final DateTime? settledAt;
+  final bool kept;
+  final bool needsCelebration;
+  final bool isWon;
 
   factory RemoteSlip.fromJson(Map<String, dynamic> json) {
     final bookmaker = _jsonMap(json['bookmaker']);
     final code = _text(json['code']);
     final codeMessage = _text(json['code_message']);
     final manualInstructions = _text(json['manual_instructions']);
+    final status = _text(json['status'], fallback: 'draft');
 
     return RemoteSlip(
       id: _integer(json['id']) ?? 0,
@@ -2109,6 +2144,42 @@ class RemoteSlip {
       selections: _listOf(json['selections'])
           .map(RemoteSlipSelection.fromJson)
           .toList(),
+      status: status,
+      statusLabel: _text(json['status_label'], fallback: 'Draft'),
+      settledAt: _date(json['settled_at']),
+      kept: _boolean(json['kept']),
+      needsCelebration: _boolean(json['needs_celebration']),
+      isWon: _boolean(json['is_won']) || status == 'won',
+    );
+  }
+
+  RemoteSlip copyWith({
+    bool? kept,
+    bool? needsCelebration,
+  }) {
+    return RemoteSlip(
+      id: id,
+      shareToken: shareToken,
+      shareUrl: shareUrl,
+      bookmaker: bookmaker,
+      stake: stake,
+      selectionsCount: selectionsCount,
+      combinedProbability: combinedProbability,
+      fairOdds: fairOdds,
+      potentialReturn: potentialReturn,
+      code: code,
+      codeStatus: codeStatus,
+      codeLabel: codeLabel,
+      codeMessage: codeMessage,
+      manualInstructions: manualInstructions,
+      createdAt: createdAt,
+      selections: selections,
+      status: status,
+      statusLabel: statusLabel,
+      settledAt: settledAt,
+      kept: kept ?? this.kept,
+      needsCelebration: needsCelebration ?? this.needsCelebration,
+      isWon: isWon,
     );
   }
 

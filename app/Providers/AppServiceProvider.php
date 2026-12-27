@@ -2,7 +2,9 @@
 
 namespace App\Providers;
 
+use App\Enums\BettingSlipStatus;
 use App\Models\Announcement;
+use App\Models\BettingSlip;
 use App\Models\User;
 use App\Services\Billing\BachsGateway;
 use App\Services\Billing\PaymentGatewayManager;
@@ -182,10 +184,21 @@ class AppServiceProvider extends ServiceProvider
         });
 
         View::composer('layouts.app', function ($view): void {
-            $view->with(
-                'siteAnnouncement',
-                Announcement::query()->active()->forUser(auth()->user())->latest()->first(),
-            );
+            $user = auth()->user();
+            $celebrationSlip = null;
+
+            if ($user !== null) {
+                $celebrationSlip = BettingSlip::query()
+                    ->where('user_id', $user->id)
+                    ->where('status', BettingSlipStatus::Won->value)
+                    ->latest('settled_at')
+                    ->limit(20)
+                    ->get()
+                    ->first(fn (BettingSlip $slip): bool => $slip->needsCelebration());
+            }
+
+            $view->with('siteAnnouncement', Announcement::query()->active()->forUser($user)->latest()->first());
+            $view->with('celebrationSlip', $celebrationSlip);
         });
 
         Paginator::defaultView('vendor.pagination.betly');

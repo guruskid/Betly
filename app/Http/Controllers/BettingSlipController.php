@@ -140,6 +140,47 @@ class BettingSlipController extends Controller
             ->with('success', 'Selection removed. Generate a code or switch to a direct-code bookmaker.');
     }
 
+    public function keep(Request $request, BettingSlip $bettingSlip): RedirectResponse
+    {
+        $this->authorizeAccess($request, $bettingSlip);
+        $bettingSlip->markKept();
+
+        return back()->with('success', 'Slip kept. It will stay in your account until you delete it.');
+    }
+
+    public function celebrate(Request $request, BettingSlip $bettingSlip): JsonResponse|RedirectResponse
+    {
+        $this->authorizeAccess($request, $bettingSlip);
+        $bettingSlip->markCelebrated();
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true]);
+        }
+
+        return back();
+    }
+
+    public function destroy(Request $request, BettingSlip $bettingSlip): RedirectResponse
+    {
+        $this->authorizeAccess($request, $bettingSlip);
+        $isGuest = $bettingSlip->user_id === null;
+        $bettingSlip->bookingCodes()->delete();
+        $bettingSlip->selections()->delete();
+        $bettingSlip->delete();
+
+        if ($isGuest) {
+            $guestSlips = array_values(array_filter(
+                array_map('intval', (array) $request->session()->get('guest_slips', [])),
+                fn (int $id): bool => $id !== $bettingSlip->id,
+            ));
+            $request->session()->put('guest_slips', $guestSlips);
+
+            return redirect()->route('builder.index')->with('success', 'Slip deleted.');
+        }
+
+        return redirect()->route('dashboard.slips')->with('success', 'Slip deleted.');
+    }
+
     public function generateCode(Request $request, BettingSlip $bettingSlip): RedirectResponse
     {
         $this->authorizeAccess($request, $bettingSlip);

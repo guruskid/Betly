@@ -22,10 +22,10 @@ class SlipController extends Controller
     public function index(Request $request): JsonResponse
     {
         $slips = BettingSlip::query()
-            ->with(['bookmaker', 'selections'])
+            ->with(['bookmaker', 'selections.fixture', 'selections.prediction.result'])
             ->where('user_id', $request->user()->id)
             ->latest()
-            ->limit(30)
+            ->limit(50)
             ->get()
             ->map(fn (BettingSlip $slip): array => $this->payload($slip))
             ->values();
@@ -100,6 +100,7 @@ class SlipController extends Controller
         try {
             $this->slips->generateCode($slip->fresh());
         } catch (Throwable $exception) {
+            // Code generation is best-effort; the slip itself is already saved.
             report($exception);
         }
 
@@ -113,8 +114,46 @@ class SlipController extends Controller
         abort_unless($bettingSlip->user_id === $request->user()->id, 404);
 
         return response()->json([
-            'data' => $this->payload($bettingSlip->load(['bookmaker', 'selections', 'bookingCodes'])),
+            'data' => $this->payload($bettingSlip->load(['bookmaker', 'selections.fixture', 'selections.prediction.result', 'bookingCodes'])),
         ]);
+    }
+
+    public function keep(Request $request, BettingSlip $bettingSlip): JsonResponse
+    {
+        $this->authorizeOwner($request, $bettingSlip);
+        $bettingSlip->markKept();
+
+        return response()->json([
+            'data' => $this->payload($bettingSlip->fresh(['bookmaker', 'selections.fixture', 'selections.prediction.result'])),
+        ]);
+    }
+
+    public function celebrate(Request $request, BettingSlip $bettingSlip): JsonResponse
+    {
+        $this->authorizeOwner($request, $bettingSlip);
+        $bettingSlip->markCelebrated();
+
+        return response()->json([
+            'data' => $this->payload($bettingSlip->fresh(['bookmaker', 'selections.fixture', 'selections.prediction.result'])),
+        ]);
+    }
+
+    public function destroy(Request $request, BettingSlip $bettingSlip): JsonResponse
+    {
+        $this->authorizeOwner($request, $bettingSlip);
+        $bettingSlip->bookingCodes()->delete();
+        $bettingSlip->selections()->delete();
+        $bettingSlip->delete();
+
+        return response()->json(['data' => ['deleted' => true, 'id' => $bettingSlip->id]]);
+    }
+
+    private function authorizeOwner(Request $request, BettingSlip $bettingSlip): void
+    {
+        abort_unless(
+            $bettingSlip->user_id === $request->user()?->id || $request->user()?->isAdmin(),
+            404,
+        );
     }
 
     public function generateCode(Request $request, BettingSlip $bettingSlip): JsonResponse
@@ -124,6 +163,7 @@ class SlipController extends Controller
         }
 
         try {
+            $this->authorizeOwner($request, $bettingSlip);
             $result = $this->slips->generateCode($bettingSlip);
         } catch (ValidationException $exception) {
             return response()->json([
@@ -134,7 +174,7 @@ class SlipController extends Controller
 
         return response()->json([
             'data' => $this->payload(
-                $bettingSlip->fresh(['bookmaker', 'selections', 'bookingCodes']),
+                $bettingSlip->fresh(['bookmaker', 'selections.fixture', 'selections.prediction.result', 'bookingCodes']),
             ),
             'result' => $result->toArray(),
         ]);
@@ -146,7 +186,7 @@ class SlipController extends Controller
     private function payload(BettingSlip $slip): array
     {
         $selections = $slip->selections;
-        $slip->loadMissing('selections.prediction.result');
+        $slip->loadMissing(['selections.fixture', 'selections.prediction.result']);
         $probability = $selections->isEmpty()
             ? 0.0
             : $selections->reduce(
@@ -164,6 +204,10 @@ class SlipController extends Controller
             'status' => $slip->status?->value,
             'status_label' => $slip->status?->label(),
             'settled_at' => $slip->settled_at?->toIso8601String(),
+            'kept' => $slip->isKept(),
+            'kept_at' => data_get($slip->meta, 'kept_at'),
+            'needs_celebration' => $slip->needsCelebration(),
+            'is_won' => $slip->isWon(),
             'bookmaker' => $slip->bookmaker ? [
                 'name' => $slip->bookmaker->name,
                 'slug' => $slip->bookmaker->slug,
@@ -183,6 +227,13 @@ class SlipController extends Controller
                 'probability' => (float) $selection->probability,
                 'result' => $selection->prediction?->result?->status?->value,
                 'result_label' => $selection->prediction?->result?->status?->label(),
+                'home_score' => $selection->fixture?->home_score,
+                'away_score' => $selection->fixture?->away_score,
+                'fixture_status' => $selection->fixture?->status?->value,
+                'fixture_status_label' => $selection->fixture?->status?->label(),
+                'result_url' => $selection->fixture?->status?->isFinished()
+                    ? route('results.show', $selection->fixture)
+                    : null,
                 'odds' => $selection->odds !== null ? (float) $selection->odds : null,
                 'kickoff_at' => $selection->kickoff_at?->toIso8601String(),
             ])->values(),

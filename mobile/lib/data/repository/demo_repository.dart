@@ -404,6 +404,17 @@ class DemoAppRepository implements AppRepository {
   Future<List<RemoteSlip>> fetchSlips() async => const <RemoteSlip>[];
 
   @override
+  Future<RemoteSlip> keepSlip(String shareToken) {
+    throw const AppException('Connect the Betly API to keep a slip.');
+  }
+
+  @override
+  Future<void> celebrateSlip(String shareToken) async {}
+
+  @override
+  Future<void> deleteSlip(String shareToken) async {}
+
+  @override
   Future<CheckoutSession> startCheckout(String planSlug) {
     throw const AppException(
       'Connect the Betly API to start a secure checkout.',

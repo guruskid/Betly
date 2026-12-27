@@ -99,6 +99,9 @@ Route::post('/builder/auto-pick', [BuilderController::class, 'autoPick'])->name(
 
 Route::get('/slip/{bettingSlip:share_token}', [BettingSlipController::class, 'show'])->name('slips.show');
 Route::post('/slip/{bettingSlip:share_token}/generate-code', [BettingSlipController::class, 'generateCode'])->name('slips.generate')->middleware(['throttle:10,1', 'not-self-excluded']);
+Route::post('/slip/{bettingSlip:share_token}/keep', [BettingSlipController::class, 'keep'])->name('slips.keep')->middleware(['throttle:20,1', 'not-self-excluded']);
+Route::post('/slip/{bettingSlip:share_token}/celebrate', [BettingSlipController::class, 'celebrate'])->name('slips.celebrate')->middleware(['throttle:30,1', 'not-self-excluded']);
+Route::delete('/slip/{bettingSlip:share_token}', [BettingSlipController::class, 'destroy'])->name('slips.destroy')->middleware(['throttle:20,1', 'not-self-excluded']);
 Route::post('/slip/{bettingSlip:share_token}/bookmaker', [BettingSlipController::class, 'changeBookmaker'])->name('slips.bookmaker')->middleware(['throttle:10,1', 'not-self-excluded']);
 Route::delete('/slip/{bettingSlip:share_token}/selection/{selection}', [BettingSlipController::class, 'removeSelection'])->name('slips.remove-selection')->middleware(['throttle:10,1', 'not-self-excluded']);
 Route::get('/slip/{bettingSlip:share_token}/selections.txt', [BettingSlipController::class, 'selections'])->name('slips.selections');

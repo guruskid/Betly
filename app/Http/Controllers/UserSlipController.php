@@ -11,7 +11,7 @@ class UserSlipController extends Controller
     public function index(Request $request): View
     {
         $slips = BettingSlip::query()
-            ->with(['bookmaker', 'selections'])
+            ->with(['bookmaker', 'selections.fixture', 'selections.prediction.result'])
             ->where('user_id', $request->user()->id)
             ->latest()
             ->paginate(10);

@@ -1497,7 +1497,52 @@ class AppState extends ChangeNotifier {
     _slips = <RemoteSlip>[
       slip,
       ..._slips.where((item) => item.id != slip.id),
-    ].take(30).toList();
+    ].take(50).toList();
+  }
+
+  RemoteSlip? get pendingCelebration {
+    for (final slip in _slips) {
+      if (slip.isWon && slip.needsCelebration) {
+        return slip;
+      }
+    }
+    return null;
+  }
+
+  Future<RemoteSlip> keepSlip(RemoteSlip slip) async {
+    if (_usesDemoRepository) {
+      throw const AppException('Connect the Betly API to keep a slip.');
+    }
+    final updated = await _repository.keepSlip(slip.shareToken);
+    _rememberSlip(updated);
+    _notify();
+    return updated;
+  }
+
+  Future<void> deleteSlip(RemoteSlip slip) async {
+    if (_usesDemoRepository) {
+      throw const AppException('Connect the Betly API to delete a slip.');
+    }
+    await _repository.deleteSlip(slip.shareToken);
+    _slips = _slips.where((item) => item.id != slip.id).toList();
+    _notify();
+  }
+
+  Future<void> acknowledgeCelebration(RemoteSlip slip) async {
+    if (!slip.needsCelebration) {
+      return;
+    }
+    try {
+      await _repository.celebrateSlip(slip.shareToken);
+    } catch (_) {
+      // Dismiss locally even if the acknowledgement request is offline.
+    }
+    _slips = _slips
+        .map((item) => item.id == slip.id
+            ? item.copyWith(needsCelebration: false)
+            : item)
+        .toList();
+    _notify();
   }
 
   Future<SlipAnalysis> analyzeSlipForCurrentMode(

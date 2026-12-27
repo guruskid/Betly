@@ -23,18 +23,18 @@
             </button>
         </form>
 
-        <div class="relative overflow-hidden bg-[radial-gradient(circle_at_50%_-10%,rgba(31,122,77,.18),transparent_56%)] px-4 pb-4 pt-6 text-center">
+        <div class="relative overflow-hidden bg-[radial-gradient(circle_at_50%_-10%,rgba(31,122,77,.18),transparent_56%)] px-4 pb-4 pt-5 text-center">
             <span class="absolute left-8 top-7 h-2 w-2 rotate-12 rounded-[2px] bg-amber-400/70"></span>
             <span class="absolute right-10 top-10 h-1.5 w-3 -rotate-12 rounded-full bg-[#57b585]/70"></span>
             <span class="absolute left-14 top-28 h-1.5 w-1.5 rounded-full bg-[#1f7a4d]/50"></span>
             <span class="absolute right-9 top-28 h-2 w-2 rotate-45 rounded-[2px] bg-amber-300/80"></span>
 
-            <div class="relative mx-auto grid h-[124px] w-[124px] place-items-center">
+            <div class="relative mx-auto grid h-[178px] w-[178px] place-items-center">
                 <span class="absolute inset-0 rounded-full bg-[#1f7a4d]/10"></span>
-                <span class="absolute inset-[9px] rounded-full bg-[#1f7a4d]/10 ring-1 ring-[#1f7a4d]/15"></span>
-                <span class="absolute inset-[20px] rounded-full bg-[#1f7a4d]/10 ring-1 ring-[#1f7a4d]/15"></span>
-                <span class="betly-won-trophy relative grid h-[84px] w-[84px] place-items-center rounded-full bg-gradient-to-b from-[#237f54] to-[#15553a] shadow-[0_16px_34px_rgba(31,122,77,.34)] ring-4 ring-white">
-                    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" class="h-11 w-11 text-amber-200">
+                <span class="absolute inset-[12px] rounded-full bg-[#1f7a4d]/10 ring-1 ring-[#1f7a4d]/15"></span>
+                <span class="absolute inset-[28px] rounded-full bg-[#1f7a4d]/10 ring-1 ring-[#1f7a4d]/15"></span>
+                <span class="betly-won-trophy relative grid h-[118px] w-[118px] place-items-center rounded-full bg-gradient-to-b from-[#237f54] to-[#15553a] shadow-[0_16px_34px_rgba(31,122,77,.34)] ring-4 ring-white">
+                    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" class="h-16 w-16 text-amber-200">
                         <path d="M15 8h18v7c0 7.2-3.7 12-9 12s-9-4.8-9-12V8Z" fill="currentColor"/>
                         <path d="M15 11H9.5v3.5c0 4.3 2.4 7 6.4 7.5M33 11h5.5v3.5c0 4.3-2.4 7-6.4 7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
                         <path d="M24 27v6m-7 7h14m-11 0c0-4 1.7-7 4-7s4 3 4 7" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -42,11 +42,11 @@
                 </span>
             </div>
 
-            <div class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#edf4ee] px-3 py-1 text-[9px] font-bold uppercase tracking-[0.16em] text-[#1d7047] ring-1 ring-[#1f7a4d]/10">
+            <div class="mt-0 inline-flex items-center gap-1.5 rounded-full bg-[#edf4ee] px-3 py-1 text-[9px] font-bold uppercase tracking-[0.16em] text-[#1d7047] ring-1 ring-[#1f7a4d]/10">
                 <i data-lucide="check-circle-2" class="h-3 w-3"></i>
                 Winning slip
             </div>
-            <h2 id="slip-celebration-title" class="mt-2.5 font-display text-[27px] font-extrabold tracking-[-0.03em] text-[#1c1e19]">Slip won!</h2>
+            <h2 id="slip-celebration-title" class="mt-2 font-display text-[27px] font-extrabold tracking-[-0.03em] text-[#1c1e19]">Slip won!</h2>
             <p class="mx-auto mt-1 max-w-[250px] text-[12px] leading-relaxed text-[#6f7367]">
                 Every selection on your {{ $slip->bookmaker?->name ?? 'bookmaker' }} slip landed.
             </p>

@@ -56,7 +56,7 @@ class SlipCelebrationDialog extends StatelessWidget {
                 ),
               ),
               SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
@@ -76,7 +76,7 @@ class SlipCelebrationDialog extends StatelessWidget {
                       ),
                     ),
                     const _TrophyBadge(),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 11,
@@ -317,38 +317,38 @@ class _TrophyBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 118,
-      height: 118,
+      width: 168,
+      height: 168,
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
           Container(
-            width: 118,
-            height: 118,
+            width: 168,
+            height: 168,
             decoration: const BoxDecoration(
               color: Color(0x141F7A4D),
               shape: BoxShape.circle,
             ),
           ),
           Container(
-            width: 104,
-            height: 104,
+            width: 148,
+            height: 148,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(color: const Color(0x261F7A4D)),
             ),
           ),
           Container(
-            width: 90,
-            height: 90,
+            width: 128,
+            height: 128,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(color: const Color(0x1F1F7A4D)),
             ),
           ),
           Container(
-            width: 72,
-            height: 72,
+            width: 106,
+            height: 106,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: const LinearGradient(
@@ -367,7 +367,7 @@ class _TrophyBadge extends StatelessWidget {
             ),
             child: const Icon(
               Icons.emoji_events_rounded,
-              size: 40,
+              size: 56,
               color: Color(0xFFF5D78A),
             ),
           ),

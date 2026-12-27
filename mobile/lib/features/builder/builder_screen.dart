@@ -14,6 +14,7 @@ import '../../core/widgets/brand_band.dart';
 import '../../core/widgets/pills.dart';
 import '../../core/widgets/probability.dart';
 import '../../core/widgets/screen_header.dart';
+import '../../core/widgets/slip_celebration_dialog.dart';
 import '../../core/widgets/section_header.dart';
 import 'create_slip_screen.dart';
 import '../../data/app_exception.dart';
@@ -639,97 +640,7 @@ class _BuilderScreenState extends State<BuilderScreen> {
     final view = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        child: TweenAnimationBuilder<double>(
-          tween: Tween<double>(begin: 0.72, end: 1),
-          duration: const Duration(milliseconds: 520),
-          curve: Curves.easeOutBack,
-          builder: (context, scale, child) =>
-              Transform.scale(scale: scale, child: child),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(26),
-              gradient: const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: <Color>[Color(0xFF173224), Color(0xFF0C120E)],
-              ),
-              border: Border.all(color: const Color(0x66F5C451)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Container(
-                  height: 92,
-                  width: 92,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: const Color(0xFFF5C451).withValues(alpha: 0.16),
-                    border: Border.all(
-                      color: const Color(0xFFF5C451).withValues(alpha: 0.45),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.emoji_events_rounded,
-                    size: 52,
-                    color: Color(0xFFF5C451),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'ALL SELECTIONS WON',
-                  style: TextStyle(
-                    fontFamily: AppTheme.monoFamily,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.4,
-                    color: Color(0xFFF5C451),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Congratulations!',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Your ${slip.bookmaker} slip #${slip.id} won every leg.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontFamily: AppTheme.bodyFamily,
-                    fontSize: 12.5,
-                    height: 1.45,
-                    color: Color(0xFFCBD5D0),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    icon: const Icon(Icons.emoji_events_rounded, size: 18),
-                    label: const Text('View winning slip'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('Keep celebrating'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (context) => SlipCelebrationDialog(slip: slip),
     );
 
     if (!mounted) {

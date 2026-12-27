@@ -189,6 +189,7 @@ class AppServiceProvider extends ServiceProvider
 
             if ($user !== null) {
                 $celebrationSlip = BettingSlip::query()
+                    ->with('bookmaker')
                     ->where('user_id', $user->id)
                     ->where('status', BettingSlipStatus::Won->value)
                     ->latest('settled_at')

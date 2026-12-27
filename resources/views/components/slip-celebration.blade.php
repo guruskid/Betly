@@ -15,7 +15,7 @@
 @endonce
 
 <div class="betly-won-backdrop fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-ink-950/60 px-4 py-5 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="slip-celebration-title">
-    <div class="betly-won-card relative my-auto w-full max-w-[300px] overflow-hidden rounded-[26px] bg-[#fbfcf9] text-[#1c1e19] shadow-[0_32px_90px_rgba(4,18,12,.42)] ring-1 ring-black/5">
+    <div class="betly-won-card relative my-auto w-[86vw] max-w-[320px] overflow-hidden rounded-[26px] sm:w-[33.333vw] sm:min-w-[300px] sm:max-w-[420px] bg-[#fbfcf9] text-[#1c1e19] shadow-[0_32px_90px_rgba(4,18,12,.42)] ring-1 ring-black/5">
         <form method="POST" action="{{ route('slips.celebrate', $slip->share_token) }}" class="absolute right-4 top-4 z-10">
             @csrf
             <button type="submit" class="grid h-8 w-8 place-items-center rounded-full bg-white/80 text-[#6f7367] ring-1 ring-black/5 transition hover:bg-white hover:text-[#1c1e19]" aria-label="Dismiss celebration">

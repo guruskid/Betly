@@ -234,7 +234,7 @@ class BettingSlipSettlementTest extends TestCase
 
         $this->actingAs($user)->get(route('dashboard.slips'))
             ->assertOk()
-            ->assertSee('Every leg landed.')
+            ->assertSee('Slip won!')
             ->assertSee('View')
             ->assertSee('Delete');
 

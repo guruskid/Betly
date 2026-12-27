@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\Announcement;
+use App\Models\User;
 use App\Services\Billing\BachsGateway;
 use App\Services\Billing\PaymentGatewayManager;
 use App\Services\Billing\PaystackService;
@@ -28,6 +29,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -147,6 +149,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Gate::define('viewLogViewer', fn (?User $user): bool => $user?->isAdmin() ?? false);
+
         VerifyEmail::toMailUsing(function (object $notifiable, string $url): MailMessage {
             $expires = (int) config('auth.verification.expire', 60);
 
